@@ -15,3 +15,9 @@
 
 # Documentos y propuestas de «Generar casos» (panel)
 /.panel/*
+
+.env.local
+.env
+node_modules/
+.tmp.driveupload/
+scripts/estres/salida-playwright/
