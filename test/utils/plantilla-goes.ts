@@ -17,6 +17,7 @@ export type Bloque =
     | { tipo: 'salto' }
 
 // Una celda: texto simple, o con formato / color de fondo / enlace.
+// texto puede traer saltos de línea (\n): se muestran como líneas dentro de la celda.
 export type Celda = string | { texto: string, negrita?: boolean, relleno?: string, enlace?: string }
 
 export interface DatosReporte {
@@ -99,7 +100,7 @@ export async function generarConPlantilla(rutaPlantilla: string, datos: DatosRep
         return id
     }
     const run = (texto: string, o: { negrita?: boolean, cursiva?: boolean, color?: string, tam?: number } = {}) =>
-        `<w:r><w:rPr>${o.negrita ? '<w:b/><w:bCs/>' : ''}${o.cursiva ? '<w:i/><w:iCs/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}${o.tam ? `<w:sz w:val="${o.tam * 2}"/><w:szCs w:val="${o.tam * 2}"/>` : ''}</w:rPr><w:t xml:space="preserve">${esc(texto)}</w:t></w:r>`
+        `<w:r><w:rPr>${o.negrita ? '<w:b/><w:bCs/>' : ''}${o.cursiva ? '<w:i/><w:iCs/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}${o.tam ? `<w:sz w:val="${o.tam * 2}"/><w:szCs w:val="${o.tam * 2}"/>` : ''}</w:rPr><w:t xml:space="preserve">${texto.split('\n').map(esc).join('</w:t><w:br/><w:t xml:space="preserve">')}</w:t></w:r>`
     const parrafo = (contenido: string, pPr = '<w:spacing w:after="80"/>') => `<w:p><w:pPr>${pPr}</w:pPr>${contenido}</w:p>`
     const enlace = (texto: string, url: string, tam: number) =>
         `<w:hyperlink r:id="${nuevaRel('hyperlink', url, true)}"><w:r><w:rPr><w:color w:val="1F5FAD"/><w:u w:val="single"/><w:sz w:val="${tam * 2}"/><w:szCs w:val="${tam * 2}"/></w:rPr><w:t xml:space="preserve">${esc(texto)}</w:t></w:r></w:hyperlink>`
@@ -141,7 +142,9 @@ export async function generarConPlantilla(rutaPlantilla: string, datos: DatosRep
             case 'vinetas': return b.textos.map(t => parrafo(run(`•  ${t}`, { tam: 10.5 }), `<w:pStyle w:val="${LISTA}"/><w:spacing w:after="40"/>`)).join('')
             case 'tabla': return tabla(b)
             case 'imagen': return imagen(b)
-            case 'salto': return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
+            // Salto de página como «página nueva antes de este párrafo»: si la página
+            // anterior ya estaba llena, no deja una hoja en blanco de por medio.
+            case 'salto': return '<w:p><w:pPr><w:pageBreakBefore/><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>'
         }
     }).join('')
 

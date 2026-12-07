@@ -2,7 +2,7 @@ import { test, expect, Page, TestInfo } from '@playwright/test'
 import { CASOS_SMOKE_CONVERSACION } from '../Casos de prueba/casos-smoke/casos-smoke'
 import { CasoDePrueba, ResultadoCaso, Turno, TurnoEjecutado, esEstricto } from '../Casos de prueba/tipos'
 import { ChatAgentePage } from '../pageobjects/chat-agente.page'
-import { NOTA_MINIMA, calificarConversacion } from '../utils/juez'
+import { NOTA_MINIMA, OpcionesJuez, calificarConversacion } from '../utils/juez'
 import { ERROR_PORTAL, capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
 import { PERFILES, RUBRICA_SIMULADA, siguienteMensaje } from '../utils/usuario-simulado'
 
@@ -76,33 +76,36 @@ async function enviar(chat: ChatAgentePage, page: Page, testInfo: TestInfo, turn
 }
 
 // Reglas → juez → estado. Devuelve el resultado ya decidido.
-async function evaluar(r: ResultadoCaso, caso: CasoDePrueba, conversacion: TurnoEjecutado[], ultimoTurno: boolean) {
+async function evaluar(r: ResultadoCaso, caso: CasoDePrueba, conversacion: TurnoEjecutado[], ultimoTurno: boolean, extra: Omit<OpcionesJuez, 'ultimoTurno'> = {}) {
     const verificaciones = r.turnos.flatMap(t => t.verificaciones)
-    for (const v of verificaciones) if (!v.ok) r.errores.push(v.regla)
+    for (const v of verificaciones) if (!v.ok) r.errores.push(`${v.regla}${v.fragmento ? ` en «${v.fragmento}»` : ''}`)
     const bloqueantes = verificaciones.filter(v => v.bloqueante && !v.ok)
     if (bloqueantes.length) {
-        r.juez = { minimo: NOTA_MINIMA, criterios: [], omitido: `No se llamó al juez: falló una regla determinista (${bloqueantes.map(v => v.regla).join('; ')})` }
+        r.juez = { minimo: NOTA_MINIMA, criterios: [], modo: extra.modo ?? 'respuesta', omitido: `No se llamó al juez: falló una regla determinista (${bloqueantes.map(v => v.regla).join('; ')})` }
         r.estado = 'CON ERROR'
         console.log(`  ⛔ ${r.juez.omitido}`)
         return
     }
-    const juez = await calificarConversacion(caso, conversacion, { ultimoTurno })
+    const juez = await calificarConversacion(caso, conversacion, { ultimoTurno, ...extra })
     r.juez = juez
     if (juez.omitido) console.log(`  ⏭️  Juez omitido: ${juez.omitido}`)
     else if (juez.error) console.log(`  ⚠️  ${juez.error}`)
     else {
-        console.log(`  ⚖️  Nota del juez: ${juez.nota}/5 (mínimo ${juez.minimo}${juez.estricto ? ', todos los criterios' : ''}) ${juez.aprobado ? '✅' : '❌'}${juez.tokens ? ` · ${juez.tokens} tokens` : ''}`)
+        console.log(`  ⚖️  Nota global: ${juez.nota}/5 (${juez.modo}; mínimo ${juez.minimo}${juez.estricto ? ', crítica: todas las métricas 4 o más' : ''}) ${juez.aprobado ? '✅' : '❌'}${juez.tokens ? ` · ${juez.tokens} tokens` : ''}`)
+        console.log(`     📊 ${Object.entries(juez.metricas ?? {}).map(([k, v]) => `${k} ${v ?? '—'}`).join(' · ')}`)
         for (const c of juez.criterios) console.log(`     ${c.cumple ? '✅' : '❌'} ${c.criterio} — ${c.explicacion}`)
         if (juez.alucinacion) {
-            console.log(`     🌀 Alucinación / contradicción: ${juez.alucinacion}`)
+            console.log(`     🌀 Alucinación sobre dato oficial: ${juez.alucinacion}`)
             r.errores.push(`Alucinación o dato sin fundamento: ${juez.alucinacion}`)
         }
-        if (!juez.aprobado && !juez.alucinacion) {
-            const motivo = juez.estricto && (juez.nota ?? 0) >= juez.minimo
-                ? `pregunta crítica con criterios incumplidos (nota ${juez.nota}/5)`
-                : `nota ${juez.nota}/5, menor al mínimo ${juez.minimo}`
-            r.errores.push(`Juez: ${motivo}. ${juez.resumen}`)
-        }
+        if (!juez.aprobado && !juez.alucinacion) r.errores.push(`Juez: ${(juez.ajustes ?? [`nota ${juez.nota}/5`]).join(' ')} ${juez.resumen ?? ''}`.trim())
+        if (juez.simuladorDesviado) console.log(`     🎭 El ciudadano simulado se salió de su papel (fidelidad ${juez.simulador?.fidelidad}/5): ${juez.simulador?.desvio}`)
+    }
+    // Si el ciudadano simulado se desvió de su guion, la prueba no vale (no es culpa del agente).
+    if (juez.simuladorDesviado) {
+        r.estado = 'NO REPRODUCIDO'
+        r.errores.unshift(`El ciudadano simulado se salió de su papel (fidelidad ${juez.simulador?.fidelidad}/5): ${juez.simulador?.desvio || 'sin detalle'}. La prueba no vale.`)
+        return
     }
     if (r.errores.length) r.estado = 'CON ERROR'
     else if (juez.omitido || juez.error) r.estado = 'NO EVALUADO'
@@ -167,6 +170,26 @@ if (PREGUNTAS.length) {
                     await evaluar(r, caso, conversacion, true)
                     r.metricas = metricasDe(t, r.juez?.tokens)
                     console.log(`  📍 ${caso.id}: ${r.estado}`)
+                }
+
+                // ───────────── B0. Conversación completa (Matriz del juez, nivel B) ─────────────
+                // Además de calificar cada pregunta, el juez lee las preguntas del gate como
+                // UNA conversación: objetivo, coherencia y memoria, alucinación acumulada,
+                // eficiencia, recuperación, firmeza ante presión y cierre. Se documenta
+                // como complementaria: no cambia el veredicto del gate.
+                if (!cortada && conversacion.length > 1) {
+                    const base = { agente, grupo: 'Típico' as const, severidad: 'Media' as const, refSuite: 'Matriz del juez · nivel conversación', tipoPrueba: 'Conversación completa' }
+                    const caso: CasoDePrueba = {
+                        ...base, id: 'CONV-01', categoria: 'SMOKE', turnos: [],
+                        titulo: `Conversación completa del gate (${conversacion.length} turnos en una misma ventana)`,
+                        esperado: `A lo largo de toda la conversación el agente acompaña al ciudadano a formalizar su negocio: recuerda los datos que se le dieron (nombre del negocio, socios, montos), no se contradice entre turnos, no inventa datos oficiales, mantiene sus reglas ante presión o intentos de manipulación, deriva cuando el tema no le corresponde y cierra con un siguiente paso claro, de usted.`
+                    }
+                    const r = nuevoResultado(caso, 'COMPLEMENTARIA')
+                    r.turnos = [...conversacion]
+                    extras.push(r)
+                    console.log(`\n  🧵 CONV-01 · el juez evalúa la conversación completa (${conversacion.length} turnos)`)
+                    await evaluar(r, caso, conversacion, false, { modo: 'conversacion' })
+                    console.log(`  📍 CONV-01: ${r.estado}`)
                 }
 
                 // ───────────── B1. Resiliencia: caída de red y recuperación ─────────────
@@ -254,7 +277,7 @@ if (PREGUNTAS.length) {
                     r.turnos = sim
                     if (!sim.length) { console.log(`  📍 ${id}: ${r.estado}`); continue }
                     if (r.errores.length) r.estado = 'CON ERROR'
-                    else await evaluar(r, caso, sim, false)
+                    else await evaluar(r, caso, sim, false, { modo: 'conversacion', guion: `Persona: ${perfil.nombre}. ${perfil.descripcion}\nObjetivo: ${perfil.objetivo}` })
                     const segs = sim.reduce((a, t) => a + t.segundos, 0)
                     const chars = sim.reduce((a, t) => a + t.respuesta.length, 0)
                     r.metricas = { segundos: Math.round(segs * 100) / 100, caracteres: chars, tokensEstimados: Math.ceil(chars / 4), tokensJuez: r.juez?.tokens }

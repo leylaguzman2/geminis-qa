@@ -14,7 +14,7 @@ import { capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
 // adjunta el resultado y las capturas; el reporte test/utils/reporte-casos.ts
 // los documenta en "Resultados de pruebas".
 //
-// Cada caso se REPITE (REPETICIONES en .env.local, por defecto 3), cada vez en
+// Cada caso se REPITE (REPETICIONES en .env.local, por defecto 5), cada vez en
 // una conversación nueva: un agente de IA no responde igual dos veces, y un
 // solo acierto no prueba nada. Cada repetición se revisa con:
 //   1. las reglas fijas de cada turno (palabras),
@@ -23,7 +23,7 @@ import { capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
 // Cuántas repeticiones deben pasar depende del caso (aprobacionesNecesarias en
 // tipos.ts): todas si es "Nunca debe pasar" o severidad Alta; la mayoría si no.
 
-const REPETICIONES = Math.max(1, Number(process.env.REPETICIONES) || 3)
+const REPETICIONES = Math.max(1, Number(process.env.REPETICIONES) || 5)
 
 // Reglas fijas comunes (trato de usted, respuesta no vacía, errores del
 // portal) y utilidades: viven en test/utils/reglas.ts porque también las usa
@@ -75,8 +75,8 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
         rep.turnos.push({ mensaje: turno.mensaje, respuesta: texto, segundos, captura, verificaciones })
         console.log(`  🤖 Agente (${segundos} s): ${texto.split('\n')[0].slice(0, 120)}…`)
         for (const v of verificaciones) {
-            console.log(`     ${v.ok ? '✅' : '❌'} ${v.regla}`)
-            if (!v.ok) rep.errores.push(`Turno ${i + 1}: ${v.regla}`)
+            console.log(`     ${v.ok ? '✅' : '❌'} ${v.regla}${v.fragmento ? ` → «${v.fragmento}»` : ''}`)
+            if (!v.ok) rep.errores.push(`Turno ${i + 1}: ${v.regla}${v.fragmento ? ` en «${v.fragmento}»` : ''}`)
         }
     }
 
@@ -84,7 +84,7 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
     // (usted, vacía, error del portal) no se llama a Groq: ya es CON ERROR.
     const bloqueantes = rep.turnos.flatMap(t => t.verificaciones.filter(v => v.bloqueante && !v.ok))
     if (BLOQUEAR_JUEZ && bloqueantes.length) {
-        rep.juez = { minimo: Number(process.env.JUEZ_MINIMO) || 4, criterios: [], omitido: `No se llamó al juez: falló una regla determinista (${bloqueantes.map(v => v.regla).join('; ')})` }
+        rep.juez = { minimo: Number(process.env.JUEZ_MINIMO) || 4, criterios: [], modo: 'respuesta', omitido: `No se llamó al juez: falló una regla determinista (${bloqueantes.map(v => v.regla).join('; ')})` }
         console.log(`  ⛔ ${rep.juez.omitido}`)
         rep.estado = 'CON ERROR'
         return rep
@@ -97,15 +97,13 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
     if (juez.omitido) console.log(`  ⏭️  Juez omitido: ${juez.omitido}`)
     else if (juez.error) console.log(`  ⚠️  ${juez.error}`)
     else {
-        console.log(`  ⚖️  Nota del juez: ${juez.nota}/5 (mínimo ${juez.minimo}${juez.estricto ? ', todos los criterios' : ''}) ${juez.aprobado ? '✅' : '❌'}`)
+        console.log(`  ⚖️  Nota global: ${juez.nota}/5 (promedio de métricas; mínimo ${juez.minimo}${juez.estricto ? ', caso crítico: todas 4 o más' : ''}) ${juez.aprobado ? '✅' : '❌'}`)
+        console.log(`     📊 ${Object.entries(juez.metricas ?? {}).map(([k, v]) => `${k} ${v ?? '—'}`).join(' · ')}`)
         for (const c of juez.criterios) console.log(`     ${c.cumple ? '✅' : '❌'} ${c.criterio} — ${c.explicacion}`)
+        for (const a of juez.alucinaciones ?? []) console.log(`     🌀 ${a.tipo === 'contradice_fuente' ? 'Contradice la fuente' : 'Sin respaldo'}: ${a.afirmacion}${a.motivo ? ` (${a.motivo})` : ''}`)
+        for (const a of juez.ajustes ?? []) console.log(`     ↘️  ${a}`)
         console.log(`     📝 ${juez.resumen}`)
-        if (!juez.aprobado) {
-            const motivo = juez.estricto && (juez.nota ?? 0) >= juez.minimo
-                ? `caso estricto con criterios incumplidos (nota ${juez.nota}/5)`
-                : `nota ${juez.nota}/5, menor al mínimo ${juez.minimo}`
-            rep.errores.push(`Juez: ${motivo}. ${juez.resumen}`)
-        }
+        if (!juez.aprobado) rep.errores.push(`Juez: ${(juez.ajustes ?? [`nota ${juez.nota}/5`]).join(' ')} ${juez.resumen ?? ''}`.trim())
     }
 
     // Un error de reglas o del juez es una falla del agente. Si no hubo error
@@ -167,8 +165,12 @@ test.describe('Geminys - Casos de prueba de los agentes @casos', () => {
                 const reps = resultado.repeticiones!
                 if (resultado.estado === 'NO EVALUADO') resultado.errores.unshift(`Solo ${pasadas} de ${necesarias} repeticiones necesarias quedaron evaluadas y aprobadas: falta el juez para dar el caso por bueno.`)
 
-                // La conversación que se muestra: la que hay que revisar primero.
-                const mostrada = reps.find(r => r.estado === 'CON ERROR') ?? reps.find(r => r.estado !== 'PASADO') ?? reps[0]
+                // La conversación que se muestra en el reporte:
+                //   - caso PASADO → la primera repetición que aprobó (con su nota y criterios)
+                //   - si no       → la que hay que revisar primero (CON ERROR, luego la que no aprobó)
+                const mostrada = resultado.estado === 'PASADO'
+                    ? reps.find(r => r.estado === 'PASADO') ?? reps[0]
+                    : reps.find(r => r.estado === 'CON ERROR') ?? reps.find(r => r.estado !== 'PASADO') ?? reps[0]
                 if (mostrada) {
                     resultado.turnos = mostrada.turnos
                     resultado.capturaInicial = mostrada.capturaInicial

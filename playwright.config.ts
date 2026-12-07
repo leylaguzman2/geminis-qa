@@ -2,9 +2,14 @@ import { defineConfig } from '@playwright/test'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
-import { ARCHIVO_SESION } from './test/utils/sesion'
-
 dotenv.config({ path: path.resolve(__dirname, '.env.local'), quiet: true })
+// sesion.ts lee BASE_URL y CID_APP: se importa DESPUÉS de cargar .env.local.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { ARCHIVO_SESION, sesionEsDeEstePortal } = require('./test/utils/sesion') as typeof import('./test/utils/sesion')
+// La sesión guardada solo se reutiliza si es del portal e instancia actuales:
+// si se cambió BASE_URL (p. ej. al piloto de QA), npm run auth empieza limpio.
+const sesionVigente = fs.existsSync(ARCHIVO_SESION) &&
+    sesionEsDeEstePortal(r => fs.existsSync(r) ? fs.readFileSync(r, 'utf8') : null)
 
 export default defineConfig({
     testDir: './test',
@@ -27,7 +32,7 @@ export default defineConfig({
     workers: 1,
     fullyParallel: false,
     use: {
-        baseURL: process.env.BASE_URL || 'https://piloto.geminisv.com',
+        baseURL: process.env.BASE_URL || 'https://piloto-qa.geminisv.com',
         // Chrome instalado en la PC (no el Chromium de Playwright): Google
         // suele bloquear el inicio de sesión en navegadores automatizados.
         channel: 'chrome',
@@ -56,10 +61,10 @@ export default defineConfig({
             testMatch: /auth\.setup\.ts/,
             timeout: 600_000,
             // Sin video ni trace: así no queda grabado el inicio de sesión.
-            // Se parte de la sesión guardada (si hay) para no repetir el login.
+            // Se parte de la sesión guardada solo si es de este portal (ver arriba).
             use: {
                 headless: false, video: 'off', trace: 'off', screenshot: 'off',
-                storageState: fs.existsSync(ARCHIVO_SESION) ? ARCHIVO_SESION : undefined
+                storageState: sesionVigente ? ARCHIVO_SESION : undefined
             }
         },
         {

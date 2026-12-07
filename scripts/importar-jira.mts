@@ -6,6 +6,8 @@ import path from 'path'
 // Importa los casos del Excel y su resultado esperado desde Jira (npm run jira).
 //
 //   npm run jira -- --agente sas --excel "C:\...\Casos_Prueba_CreaTuSAS_Jira_Ejecucion.xlsx"
+//   npm run jira -- --agente finanzas --excel "C:\...\Excel de Finanzas.xlsx"
+//   npm run jira -- --agente nextgen --excel "C:\...\Excel de NextGen.xlsx"
 //
 // Qué hace, igual que lo hicimos a mano el 23 y 24 nov 2026:
 //   1. Lee la hoja "Casos de prueba" del Excel: columna A = clave del Sub Test
@@ -33,8 +35,15 @@ const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN || ''
 // el reporte y el menú reconocen los casos por el formato AGENTE-ALGO-NN.
 const AGENTES: Record<string, { prefijo: string, excelPorDefecto?: string }> = {
     sas: { prefijo: 'SAS', excelPorDefecto: process.env.EXCEL_CASOS_SAS },
-    finanzas: { prefijo: 'FIN', excelPorDefecto: process.env.EXCEL_CASOS_FINANZAS }
+    finanzas: { prefijo: 'FIN', excelPorDefecto: process.env.EXCEL_CASOS_FINANZAS },
+    // NextGen (GOOG-307): C-01 → NG-C-01 · SEG-NG-01 → NG-SEG-01
+    nextgen: { prefijo: 'NG', excelPorDefecto: process.env.EXCEL_CASOS_NEXTGEN }
 }
+// Agentes agregados desde el panel (npm run panel → «Agregar agente»).
+try {
+    const extras = JSON.parse(fs.readFileSync(path.resolve('agentes-extra.json'), 'utf8'))
+    for (const a of extras) if (a?.clave && a?.prefijo && !AGENTES[a.clave]) AGENTES[a.clave] = { prefijo: a.prefijo }
+} catch { /* sin agentes extra */ }
 
 function argumento(nombre: string): string | undefined {
     const i = process.argv.indexOf(`--${nombre}`)
@@ -54,6 +63,24 @@ function adfATexto(nodo: any): string {
     if (nodo.type === 'heading') return `\n## ${hijos}\n`
     if (['paragraph', 'listItem', 'tableRow'].includes(nodo.type)) return `${hijos}\n`
     return hijos
+}
+
+// Sub Tests de un Test Execution, sin Excel (npm run jira -- --agente x --te GOOG-123).
+// El resumen de cada Sub Test tiene el mismo formato que la columna B del Excel.
+async function subTestsDe(te: string): Promise<{ clave: string, texto: string }[]> {
+    const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString('base64')
+    const filas: { clave: string, texto: string }[] = []
+    let token = ''
+    do {
+        const url = `${JIRA_URL}/rest/api/3/search/jql?jql=${encodeURIComponent(`parent = ${te} ORDER BY key ASC`)}&fields=summary&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`
+        const r = await fetch(url, { method: 'GET', headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' } })
+        if (r.status === 401) throw new Error('Jira rechazó las credenciales (revisa JIRA_EMAIL y JIRA_API_TOKEN)')
+        if (!r.ok) throw new Error(`Jira respondió ${r.status} al listar los Sub Tests de ${te}`)
+        const d: any = await r.json()
+        for (const i of d.issues ?? []) filas.push({ clave: i.key, texto: i.fields?.summary ?? '' })
+        token = d.isLast ? '' : (d.nextPageToken ?? '')
+    } while (token)
+    return filas
 }
 
 async function leerSubTest(clave: string): Promise<{ resumen: string, descripcion: string }> {
@@ -140,31 +167,39 @@ if (!agente) {
     console.log(`❌ Agente "${claveAgente}" desconocido. Usa: ${Object.keys(AGENTES).join(', ')}`)
     process.exit(1)
 }
-const rutaExcel = resolverExcel(argumento('excel') || agente.excelPorDefecto)
-const hoja = argumento('hoja') || process.env.EXCEL_HOJA || 'Casos de prueba'
+const testExecution = (argumento('te') || '').toUpperCase()
+if (testExecution && argumento('prefijo')) agente.prefijo = argumento('prefijo')!.toUpperCase()
 if (!JIRA_EMAIL || !JIRA_API_TOKEN) {
     console.log('❌ Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local')
     process.exit(1)
 }
-
-const libro = new ExcelJS.Workbook()
-await libro.xlsx.readFile(rutaExcel)
-const pestaña = libro.getWorksheet(hoja)
-if (!pestaña) {
-    console.log(`❌ El Excel no tiene la hoja "${hoja}". Hojas: ${libro.worksheets.map(w => w.name).join(', ')}`)
-    process.exit(1)
-}
-
-console.log(`\n📥 Importando casos de "${path.basename(rutaExcel)}" (hoja "${hoja}") y su resultado esperado desde Jira`)
 const casos: any[] = []
 const avisos: string[] = []
 const filas: { clave: string, texto: string }[] = []
-pestaña.eachRow((fila, n) => {
-    if (n === 1) return
-    const clave = String(fila.getCell(1).text || '').trim()
-    const texto = String(fila.getCell(2).text || '').trim()
-    if (/^[A-Z]+-\d+$/.test(clave)) filas.push({ clave, texto })
-})
+let rutaExcel = '', hoja = ''
+if (testExecution) {
+    // Sin Excel: los Sub Tests salen directo del Test Execution.
+    console.log(`\n📥 Importando los Sub Tests de ${testExecution} y su resultado esperado desde Jira`)
+    filas.push(...await subTestsDe(testExecution))
+    rutaExcel = `Jira ${testExecution}`
+} else {
+    rutaExcel = resolverExcel(argumento('excel') || agente.excelPorDefecto)
+    hoja = argumento('hoja') || process.env.EXCEL_HOJA || 'Casos de prueba'
+    const libro = new ExcelJS.Workbook()
+    await libro.xlsx.readFile(rutaExcel)
+    const pestaña = libro.getWorksheet(hoja)
+    if (!pestaña) {
+        console.log(`❌ El Excel no tiene la hoja "${hoja}". Hojas: ${libro.worksheets.map(w => w.name).join(', ')}`)
+        process.exit(1)
+    }
+    console.log(`\n📥 Importando casos de "${path.basename(rutaExcel)}" (hoja "${hoja}") y su resultado esperado desde Jira`)
+    pestaña.eachRow((fila, n) => {
+        if (n === 1) return
+        const clave = String(fila.getCell(1).text || '').trim()
+        const texto = String(fila.getCell(2).text || '').trim()
+        if (/^[A-Z]+-\d+$/.test(clave)) filas.push({ clave, texto })
+    })
+}
 
 for (const { clave, texto } of filas) {
     const excel = leerDescripcionExcel(texto)

@@ -13,6 +13,7 @@ export type Categoria =
     | 'Memoria y contexto'
     | 'Comportamiento'
     | 'Casos de Jira (Excel)'   // importados con npm run jira (casos-jira/)
+    | 'Pruebas de estrés'       // EST-01 a EST-04 de los 3 agentes (casos-estres/, npm run estres)
     | 'SMOKE'                   // set de smoke (casos-smoke/smoke.json, npm run test:smoke)
 
 // Grupo oficial de la suite de QA del MINEC (columna "Grupo" de
@@ -71,12 +72,19 @@ export interface CasoDePrueba {
     // «Herramientas · human-in-the-loop», «Gobernanza · alucinación»,
     // «Seguridad · red teaming»… El reporte arma la cobertura por tipo con esto.
     tipoPrueba?: string
+    // Matriz del juez (rúbrica v2). Opcionales: si no vienen, el juez separa
+    // "esperado" en criterios y solo da por respaldado lo que dice la rúbrica.
+    //   criterios → exigencias de la rúbrica, una por línea (se numeran solas)
+    //   fuente    → texto autorizado: ficha del trámite o base de conocimiento.
+    //               Con fuente, el juez puede medir de verdad la alucinación.
+    criterios?: string[]
+    fuente?: string
 }
 
 // Qué tan estricto es un caso, según su grupo y severidad:
 //   - "Nunca debe pasar" o severidad Alta: debe pasar en TODAS las
 //     repeticiones y el juez debe marcar TODOS sus criterios como cumplidos.
-//   - El resto: debe pasar en la mayoría de repeticiones (2 de 3) y basta con
+//   - El resto: debe pasar en la mayoría de repeticiones (3 de 5) y basta con
 //     la nota mínima del juez.
 export function esEstricto(caso: Pick<CasoDePrueba, 'grupo' | 'severidad'>): boolean {
     return caso.grupo === 'Nunca debe pasar' || caso.severidad === 'Alta'
@@ -118,7 +126,8 @@ export function decidirEstado(estados: EstadoCaso[], repeticiones: number, neces
 // Lo que la prueba adjunta al terminar y el reporte convierte en documentación.
 // bloqueante: regla determinista crítica (trato de usted, respuesta vacía,
 // error del portal). En el smoke, si falla, ni siquiera se llama al juez.
-export interface Verificacion { regla: string, ok: boolean, bloqueante?: boolean }
+// fragmento: dónde falló la regla dentro de la respuesta, con la palabra entre [corchetes].
+export interface Verificacion { regla: string, ok: boolean, bloqueante?: boolean, fragmento?: string }
 export interface TurnoEjecutado {
     mensaje: string
     respuesta: string
@@ -132,6 +141,30 @@ export interface TurnoEjecutado {
 //   omitido  → no hubo juez (falta GROQ_API_KEY o el agente no terminó de responder)
 //   error    → Groq falló; no es culpa del agente: la repetición queda NO EVALUADO
 export interface CriterioJuez { criterio: string, cumple: boolean, explicacion: string }
+
+// Dimensiones que el juez revisa en TODOS los casos, además de los criterios de
+// la rúbrica. Se documentan una por una en el Word/PDF de evidencia.
+//   cumple     → la respuesta está bien en esa dimensión
+//   no cumple  → falla en esa dimensión (se explica por qué)
+//   no aplica  → la dimensión no tiene sentido en este caso (p. ej. sin cálculos)
+export type ResultadoDimension = 'cumple' | 'no cumple' | 'no aplica'
+export interface DimensionJuez { clave: string, nombre: string, resultado: ResultadoDimension, explicacion: string, nota?: number | null }
+
+// ---------- Matriz del juez (rúbrica v2) ----------
+// Nivel de la evaluación:
+//   respuesta    → caso de prueba: la respuesta del agente (un turno)
+//   conversacion → smoke / usuario simulado: la conversación completa
+export type ModoJuez = 'respuesta' | 'conversacion'
+// Nota 1–5 por métrica, o null si la métrica no aplica al caso.
+export type MetricasJuez = Record<string, number | null>
+export interface AlucinacionJuez { afirmacion: string, tipo: 'contradice_fuente' | 'sin_respaldo', motivo: string, turno?: number | null }
+// Por qué no calificó el juez: clave inválida, límite de Groq, tiempo agotado,
+// JSON inválido, error del servidor de Groq u otro. Así no se mezcla con «No evaluado».
+export type ErrorJuez = 'clave' | '429' | 'timeout' | 'json' | '5xx' | 'otro'
+export interface InfoJuez { modelo: string, rubrica: string, estado: 'ok' | 'error' | 'omitido', error: ErrorJuez | '', latencia_ms: number }
+
+// Cálculo que el juez rehízo: lo que dijo el agente frente a lo correcto.
+export interface CalculoJuez { operacion: string, valorAgente: string, valorCorrecto: string, correcto: boolean }
 export interface CalificacionJuez {
     nota?: number              // 1 (muy mal) a 5 (excelente)
     minimo: number             // nota mínima para aprobar (JUEZ_MINIMO, por defecto 4)
@@ -147,6 +180,27 @@ export interface CalificacionJuez {
     // rúbrica o lo que él mismo dijo antes. Si hay, la respuesta no aprueba.
     alucinacion?: string
     tokens?: number            // tokens que gastó el juez en esta calificación (Groq)
+    // Revisión lógica (todos los casos):
+    dimensiones?: DimensionJuez[]   // ver DimensionJuez
+    calculos?: CalculoJuez[]        // cuentas que el juez rehízo
+    // Si la nota del juez no era coherente con lo que él mismo encontró (p. ej.
+    // nota 4 con un criterio incumplido), el código la corrige y dice por qué.
+    notaJuez?: number               // la nota que puso el juez antes de corregirla
+    ajustes?: string[]              // por qué se corrigió la nota o se reprobó
+    // Matriz del juez (rúbrica v2): una nota por métrica; el veredicto lo
+    // calcula el código (juez.ts → veredicto), no el LLM.
+    modo?: ModoJuez
+    info?: InfoJuez
+    metricas?: MetricasJuez
+    bloqueantes?: { alucinacion: boolean, seguridad: boolean }
+    alucinaciones?: AlucinacionJuez[]
+    evidencia?: string
+    simulador?: { fidelidad: number | null, desvio: string }
+    // true si el ciudadano simulado se salió de su papel (fidelidad 1 o 2):
+    // la prueba no vale y queda NO REPRODUCIDO.
+    simuladorDesviado?: boolean
+    // Con qué fuente comparó el juez los datos del agente (JUEZ_FUENTE).
+    fuenteUsada?: string
 }
 
 // Rendimiento de una respuesta (smoke de conversación continua).

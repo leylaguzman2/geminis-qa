@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { esEstricto, ResultadoCaso } from '../Casos de prueba/tipos'
 import { Bloque, Celda, generarConPlantilla } from './plantilla-goes'
-import { bloquesPlantilla, Captura, dos, ESTADO, Ejecucion, horaCorta, nombreCorto } from './reporte-word-qa'
+import { bloquesPlantilla, Captura, dos, ESTADO, Ejecucion, exportarConWord, horaCorta, nombreCorto } from './reporte-word-qa'
 import { Analisis, analizarConversacion, bloquesAnalisis, bloquesComplementarias, imprimirAnalisis } from './analisis-conversacion'
 
 // Reporte del SMOKE (npm run test:smoke). Reemplaza al reporte de regresión
@@ -11,7 +11,7 @@ import { Analisis, analizarConversacion, bloquesAnalisis, bloquesComplementarias
 //   - NO escribe historial.json ni Resultados.html → no cambia el Excel de
 //     avance (npm run excel lee historial.json) ni las métricas de regresión;
 //   - genera UN Word independiente: RESULTADOS_DIR/Smoke/evidencia_smoke_AAAA-MM-DD_HH.MM.docx
-//     (sobre la plantilla institucional si existe);
+//     (sobre la plantilla institucional si existe) y el mismo documento en PDF;
 //   - al final imprime el veredicto y lo guarda en Smoke/ultimo-smoke.json
 //     (scripts/smoke.mts lo usa para terminar con código 0 o 1).
 //
@@ -109,6 +109,11 @@ class ReporteSmoke implements Reporter {
                 bloques: this.bloques(v, analisis)
             }))
             v.documento = archivo
+            // El mismo Word en PDF (con Microsoft Word, idéntico al Word).
+            const pdf = archivo.replace(/\.docx$/, '.pdf')
+            if (process.platform === 'win32') exportarConWord([{ docx: archivo, pdf }])
+            if (fs.existsSync(pdf)) console.log(`\n📄 Evidencia del smoke: ${archivo}\n   PDF: ${pdf}`)
+            else console.log(`\n📄 Evidencia del smoke: ${archivo}\n   ⚠️  No se pudo generar el PDF (¿Word abierto con un diálogo?). Ábralo en Word y guárdelo como PDF.`)
         } else {
             console.log(`\n⚠️  No se generó el Word del smoke: falta la plantilla ${plantilla}`)
         }
@@ -133,11 +138,10 @@ class ReporteSmoke implements Reporter {
         // Datos de la ejecución (sin historial ni resultado anterior: el smoke no cuenta en la regresión).
         const datos: [string, Celda][] = [
             ['Agentes', agentes],
-            ['Portal', process.env.BASE_URL || 'https://piloto.geminisv.com'],
+            ['Portal', process.env.BASE_URL || 'https://piloto-qa.geminisv.com'],
             ['Fecha de ejecución', `${horaCorta(this.inicio)} a ${horaCorta(new Date())} (hora local)`],
-            ['Ejecutado por', `Automatizado (Playwright) con la sesión de ${process.env.GOOGLE_EMAIL || 'la cuenta de pruebas'}`],
             ['Método', CONVERSACION
-                ? `Smoke de conversación continua (casos-smoke/smoke-conversacion-sas.json, dataset dorado): ${v.total} preguntas enviadas en orden en UNA MISMA ventana (una sola conversación), 1 repetición, que cubren pruebas funcionales y de varios turnos (contexto, aclaración, cambio de opinión, memoria), herramientas (fuentes oficiales y human-in-the-loop), gobernanza (alucinación, permisos, reglas de negocio) y seguridad (red teaming). Cada pregunta se evalúa por separado: primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas de la pregunta); si una falla, no se llama al juez. Después, el juez de IA (LLM-as-a-Judge) califica solo esa respuesta contra su resultado esperado, con la conversación anterior como contexto y control de alucinaciones. Se mide latencia y consumo, y se compara con la línea base. Las pruebas complementarias (fallo de red, usuarios simulados) se documentan al final y no cuentan para el veredicto. No modifica Jira, el Excel de avance ni el historial de regresión.`
+                ? `Smoke de conversación continua (casos-smoke/smoke-conversacion-sas.json, dataset dorado): ${v.total} preguntas enviadas en orden en UNA MISMA ventana (una sola conversación), 1 repetición, que cubren pruebas funcionales y de varios turnos (contexto, aclaración, cambio de opinión, memoria), herramientas (fuentes oficiales y human-in-the-loop), gobernanza (alucinación, permisos, reglas de negocio) y seguridad (red teaming). Cada pregunta se evalúa por separado: primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas de la pregunta); si una falla, no se llama al juez. Después, el juez de IA (LLM-as-a-Judge) califica solo esa respuesta contra su resultado esperado, con la conversación anterior como contexto y control de alucinaciones. Se mide latencia y consumo, y se compara con la línea base. El juez usa la Matriz de evaluación (rúbrica v2): una nota de 1 a 5 por métrica, bloqueantes de alucinación y seguridad, y el veredicto lo calcula el sistema. Además, el juez evalúa las preguntas como una conversación completa (CONV-01: objetivo, coherencia y memoria, alucinación acumulada, eficiencia, recuperación, firmeza, cierre). Las pruebas complementarias (conversación completa, fallo de red, usuarios simulados) se documentan al final y no cuentan para el veredicto. No modifica Jira, el Excel de avance ni el historial de regresión.`
                 : 'Set de smoke (casos-smoke/smoke.json), 1 repetición por caso, conversación nueva por caso. Primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas del caso); si una falla, no se llama al juez. Después, el juez de IA califica contra el resultado esperado. No modifica Jira, el Excel de avance ni el historial de regresión.']
         ]
         return [...b, ...bloquesPlantilla(filas, datos, new Map(), conteo), ...bloquesComplementarias(this.extras)]

@@ -1,10 +1,13 @@
 {
   "name": "geminys-qa",
   "version": "1.0.0",
-  "description": "Validación automatizada de los agentes de IA de piloto.geminisv.com (Cree su SAS, Finanzas personales)",
+  "description": "Validación automatizada de los agentes de IA de piloto-qa.geminisv.com (Cree su SAS, Finanzas personales)",
   "private": true,
   "scripts": {
     "auth": "playwright test --project=auth",
+    "sesion": "node scripts/guardar-sesion.mts",
+    "sesion:limpiar": "node scripts/limpiar-sesion.mts",
+    "sesion:limpiar:todo": "node scripts/limpiar-sesion.mts --todo",
     "explorar": "playwright test --project=agentes --grep \"@explorar\"",
     "test": "playwright test --project=agentes --grep @casos",
     "test:smoke": "node scripts/smoke.mts",
@@ -15,10 +18,20 @@
     "test:smoke:sas:conversacion:completo": "node scripts/smoke.mts sas-conversacion --simulados 3",
     "report": "playwright show-report",
     "manual": "node scripts/generar-manual.mts",
+    "panel": "node scripts/panel/servidor.mts",
     "casos": "node scripts/elegir-casos.mts",
     "caso": "node scripts/elegir-casos.mts --lista",
     "jira": "node scripts/importar-jira.mts",
-    "excel": "node scripts/actualizar-excel.mts"
+    "generar": "node scripts/generar-casos.mts",
+    "excel": "node scripts/actualizar-excel.mts",
+    "dashboard": "node scripts/publicar-dashboard.mts",
+    "jira:evidencia": "node scripts/adjuntar-evidencia-jira.mts",
+    "estres": "playwright test --project=agentes --grep \"(SAS|FIN|NG)-EST-\"",
+    "estres:crudo": "playwright test -c scripts/estres/estres.config.ts",
+    "jira:evidencia:estres": "node scripts/adjuntar-evidencia-jira.mts --estres",
+    "estres:sas": "playwright test --project=agentes --grep \"SAS-EST-\"",
+    "estres:finanzas": "playwright test --project=agentes --grep \"FIN-EST-\"",
+    "estres:nextgen": "playwright test --project=agentes --grep \"NG-EST-\""
   },
   "license": "ISC",
   "type": "commonjs",
@@ -26,13 +39,14 @@
     "@playwright/test": "^1.64.1",
     "@types/node": "^26.6.5",
     "docx": "^9.15.0",
-    "marked": "^18.1.2",
-    "typescript": "^7.0.2",
     "exceljs": "^4.4.0",
-    "jszip": "^3.10.1"
+    "jszip": "^3.10.1",
+    "marked": "^18.1.2",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "dotenv": "^18.0.9",
-    "groq-sdk": "^1.6.0"
+    "groq-sdk": "^1.6.0",
+    "unpdf": "^2.2.3"
   }
 }

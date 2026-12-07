@@ -12,3 +12,6 @@
 .env.local
 .env
 .env.*.local
+
+# Documentos y propuestas de «Generar casos» (panel)
+/.panel/*

@@ -1,6 +1,7 @@
 import { CASOS_SAS } from './casos-sas/casos-sas'
 import { CASOS_FINANZAS } from './casos-finanzas/casos-finanzas'
 import { CASOS_JIRA } from './casos-jira/casos-jira'
+import { CASOS_ESTRES } from './casos-estres/casos-estres'
 import { CASOS_SMOKE, ES_SMOKE } from './casos-smoke/casos-smoke'
 
 // Junta los casos de todos los agentes en una sola lista: la prueba
@@ -15,5 +16,7 @@ export const CASOS_DE_PRUEBA = ES_SMOKE ? CASOS_SMOKE : [
     ...CASOS_SAS,
     ...CASOS_FINANZAS,
     // Casos del Excel con su resultado esperado de Jira (npm run jira)
-    ...CASOS_JIRA
+    ...CASOS_JIRA,
+    // Pruebas de estrés de Cree su SAS (Sub Tests GOOG-296 a GOOG-299, npm run estres)
+    ...CASOS_ESTRES
 ]

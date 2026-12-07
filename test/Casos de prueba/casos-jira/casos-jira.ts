@@ -14,7 +14,8 @@ import { CasoDePrueba, Grupo, Severidad } from '../tipos'
 interface CasoImportado {
     id: string, agente: keyof typeof AGENTES, jira: string, codigoExcel: string,
     grupo: Grupo, severidad: Severidad, titulo: string, mensaje: string,
-    esperado: string, precondicion: string, estadoCaso: string, fuente: string
+    esperado: string, precondicion: string, estadoCaso: string, fuente: string,
+    criterios?: string[]   // casos creados desde un documento (npm run generar)
 }
 
 function leerImportados(): CasoImportado[] {
@@ -36,5 +37,6 @@ export const CASOS_JIRA: CasoDePrueba[] = leerImportados()
         titulo: c.titulo,
         // Sin rúbrica no hay juez útil: se avisa en lugar de inventar una.
         esperado: c.esperado || 'Sin resultado esperado en Jira: revisar el Sub Test antes de ejecutar este caso.',
+        ...(c.criterios?.length ? { criterios: c.criterios } : {}),
         turnos: [{ mensaje: c.mensaje }]
     }))

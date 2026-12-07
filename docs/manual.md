@@ -1,6 +1,6 @@
 # Manual Geminys QA
 
-**Validación automatizada de los agentes de IA de piloto.geminisv.com**
+**Validación automatizada de los agentes de IA de piloto-qa.geminisv.com**
 
 Agentes a validar: **Cree su SAS** y **Finanzas personales**
 
@@ -93,17 +93,17 @@ navegadores automatizados. Con el Chrome instalado en la PC (`channel: 'chrome'`
 
 ### Lo que descubrimos
 
-El sitio tiene **dos inicios de sesión seguidos**:
+**Sitio actual: `piloto-qa.geminisv.com`.** El inicio de sesión es un formulario de
+`sso-godi-qa.geminisv.com` (Keycloak) con **"Correo institucional"**, **"Contraseña"** y el botón
+**"Iniciar sesión"**. Al terminar abre Gemini Enterprise en la instancia de QA
+(`vertexaisearch.cloud.google/.../cid/afc0f7ef-...`).
 
-1. **Google IAP ("Gobierno Digital - Dev")**: protege todo el dominio. Se entra con la cuenta
-   de Google autorizada (con verificación en dos pasos).
-2. **La app "Gemini Enterprise"**: pantalla *"Iniciar sesión · Gobierno de El Salvador"* con el
-   botón *"Inicia sesión como …"* para la cuenta institucional.
+*Sitio antiguo (`piloto.geminisv.com`), como referencia:* tenía dos inicios de sesión seguidos,
+Google IAP ("Gobierno Digital - Dev", con aviso en el celular) y luego el botón
+*"Inicia sesión como …"*. El código lo sigue soportando por si se vuelve a usar.
 
-El inicio de sesión está **automatizado**. Lo único que no se puede automatizar es el **aviso
-de Google en el celular** ("¿Estás intentando iniciar sesión?"), que debe aprobar una persona.
-Playwright guarda las cookies en `auth/sesion.json` para que las pruebas entren sin volver a
-iniciar sesión.
+El inicio de sesión está **automatizado**. Playwright guarda las cookies en `auth/sesion.json`
+para que las pruebas entren sin volver a iniciar sesión.
 
 ### Configuración (una sola vez)
 
@@ -113,6 +113,7 @@ En `.env.local` (no se sube a git):
 GOOGLE_EMAIL=leyla.guzman@goes.gob.sv
 GOOGLE_PASSWORD=la-contraseña-de-la-cuenta
 ```
+
 
 ### Cómo funciona
 
@@ -124,10 +125,9 @@ dependencia del proyecto `agentes` en `playwright.config.ts`). Cada vez que corr
 2. **Si la sesión sigue vigente**, entra directo (unos 6 segundos) y no pide nada:
    `✅ La sesión guardada sigue vigente`.
 3. **Si expiró**, hace el login solo:
-   - `📧` escribe el correo y `🔑` la contraseña en Google;
-   - `📱` **muestra en consola que apruebes el aviso en tu celular** y espera hasta 9 minutos;
-   - `🏛️` pulsa *"Inicia sesión como …"* en la pantalla de Gemini Enterprise.
-4. Cuando abre Gemini Enterprise (`vertexaisearch.cloud.google`), guarda la sesión y siguen las pruebas.
+   - `🏛️` escribe el correo institucional y la contraseña en el login de QA y pulsa "Iniciar sesión";
+   - si el login rechaza los datos, se detiene y muestra el mensaje del sitio (no reintenta en bucle).
+4. Cuando abre Gemini Enterprise en la instancia de QA (`cid/afc0f7ef-...`), guarda la sesión y siguen las pruebas.
 
 También se puede correr solo el login con `npm run auth`.
 
@@ -147,6 +147,7 @@ cambia, se puede indicar otra en `.env.local` con `AGENTES_URL=...`.
   corre `npm run auth`.
 - **Si dejas la contraseña vacía**, el login sigue funcionando, pero tienes que escribir los datos
   a mano en la ventana de Chrome.
+- El correo no debe llevar espacios: `leyla.guzman @goes.gob.sv` hace fallar el login.
 - **La cuenta debe estar autorizada** en "Gobierno Digital - Dev". Si aparece *"You don't have
   access"*, hay que pedir acceso a quien administra el sitio.
 - **La sesión expira.** Si las pruebas terminan en una pantalla de login, repite `npm run auth`.
@@ -159,6 +160,8 @@ cambia, se puede indicar otra en `.env.local` con `AGENTES_URL=...`.
 | La exploración mostraba otra vez "Iniciar sesión" | La prueba de login terminaba al pasar el primer login (IAP), sin esperar el de la app | La prueba ahora espera a que abra Gemini Enterprise (`vertexaisearch.cloud.google`) |
 | La prueba rechazó la sesión aunque ya se veían los agentes | Esperaba que la app estuviera en `geminisv.com`, pero vive en `vertexaisearch.cloud.google`. Además, el login se hizo en el Chrome personal y no en la ventana de la prueba | Se corrigió el dominio esperado y se aclaró que todo se hace en la ventana que abre la prueba |
 | Los agentes no aparecían como "Crea tu SAS" y "Finanzas Personales" | Sus nombres reales en la app son **"Cree su SAS"** y **"Finanzas personales"** (con *p* minúscula) | Se corrigieron los nombres en el proyecto |
+| Al cambiar a `piloto-qa.geminisv.com` las pruebas seguían abriendo el sitio antiguo | Con la sesión guardada, la prueba no pasa por la entrada: va directo a la página de agentes (`URL_AGENTES`), que tenía la instancia antigua (`cid/6629224b-...`). Cada entrada lleva a una instancia distinta de Gemini Enterprise | `URL_AGENTES` ahora apunta a la instancia de QA (`cid/afc0f7ef-89b5-416d-9a13-24078d5dc155`). Hay que volver a iniciar sesión con `npm run auth` y revisar los ids de los agentes en la nueva instancia |
+| `npm run auth` seguía mostrando el sitio antiguo | Partía de la sesión guardada del piloto antiguo y solo revisaba el dominio (`vertexaisearch.cloud.google`), que es el mismo para las dos instancias. Además `URL_AGENTES` tenía un `?csesidx=...` de la sesión antigua | El login ahora exige también el `cid` de QA (`CID_APP` en `test/utils/sesion.ts`), se quitó el `csesidx` y la sesión antigua se apartó como `auth/sesion-piloto-antiguo.json` para empezar limpio |
 
 ---
 
@@ -483,7 +486,7 @@ Revisión contra la estrategia de pruebas del MINEC y la suite de QA
 
 | Cambio | Por qué |
 |---|---|
-| **Repeticiones** (`REPETICIONES`, por defecto 3): cada caso corre varias veces, cada una en una conversación nueva | Un agente de IA no responde igual dos veces: un solo acierto no prueba nada |
+| **Repeticiones** (`REPETICIONES`, por defecto 5; los críticos deben pasar todas y el resto 3 de 5): cada caso corre varias veces, cada una en una conversación nueva | Un agente de IA no responde igual dos veces: un solo acierto no prueba nada |
 | **Grupo, severidad y origen** en cada caso (`grupo`, `severidad`, `refSuite`) | Hablar el mismo idioma que la suite de QA y poder auditar de dónde sale cada caso |
 | **Casos estrictos**: "Nunca debe pasar" o severidad Alta deben pasar en **todas** las repeticiones y el juez debe marcar **todos** los criterios como cumplidos | Una falla grave no se compensa con un promedio alto |
 | **Nuevo estado NO EVALUADO** | Antes, sin juez, un caso sin reglas fijas quedaba PASADO sin que nadie lo revisara |
@@ -539,7 +542,7 @@ comparando sus notas con las de una persona en unos 30 casos.
 | Comando | Qué hace |
 |---|---|
 | `npm install` | Instala las dependencias |
-| `npm run auth` | Inicio de sesión automático (aprobar el aviso en el celular) y guarda la sesión |
+| `npm run auth` | Inicio de sesión automático (login de QA con correo y contraseña) y guarda la sesión |
 | `npm run explorar` | Captura la estructura del sitio (`@explorar`) |
 | `npm run casos` | **Menú:** elegir agente y caso, ejecutar y documentar el resultado |
 | `npm run caso` | Lista cada caso con su comando; `npm run caso <ID>` lo ejecuta directo |

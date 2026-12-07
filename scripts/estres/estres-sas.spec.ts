@@ -44,9 +44,10 @@ test('Pruebas de estrés · Cree su SAS', async ({ page }) => {
         try {
             await chat.abrir(AGENTES.sas)
         } catch (e) {
-            fs.writeFileSync(path.join(SALIDA, 'SESION_EXPIRADA.txt'), page.url())
-            await page.screenshot({ path: path.join(SALIDA, 'sesion-expirada.png') })
-            throw new Error(`⛔ No se pudo abrir el agente (¿sesión expirada?): ${page.url()}`)
+            const url = page.isClosed() ? '(ventana cerrada)' : page.url()
+            fs.writeFileSync(path.join(SALIDA, 'SESION_EXPIRADA.txt'), url)
+            if (!page.isClosed()) await page.screenshot({ path: path.join(SALIDA, 'sesion-expirada.png') }).catch(() => {})
+            throw new Error(`⛔ No se pudo abrir el agente ${AGENTES.sas.nombre} (id ${AGENTES.sas.id}). Revise la sesión (npm run sesion) y AGENTE_SAS_ID en .env.local. Página: ${url}\n   Motivo: ${String(e).split('\n')[0]}`)
         }
         for (const [id, mensaje] of conv.mensajes) {
             console.log(`  💬 ${id}: ${mensaje.slice(0, 80)}…`)

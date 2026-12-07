@@ -1,7 +1,7 @@
 # Geminys QA
 
 Validación automatizada (Playwright + TypeScript) de los agentes de IA del sitio
-**https://piloto.geminisv.com**:
+**https://piloto-qa.geminisv.com**:
 
 - **Cree su SAS**
 - **Finanzas personales**
@@ -71,7 +71,7 @@ ProseMirror en shadow DOM, botón "Detener" mientras responde), detallados en el
 Si hace falta grabar a mano otra interacción, Codegen abre el agente directamente:
 
 ```bash
-npx playwright codegen --channel=chrome --lang=es-SV --load-storage=auth/sesion.json "https://vertexaisearch.cloud.google/us/home/cid/6629224b-eb48-4011-a96e-617c19a1b0dc/r/agent/14171612121478543257/session/-"
+npx playwright codegen --channel=chrome --lang=es-SV --load-storage=auth/sesion.json "https://vertexaisearch.cloud.google/us/home/cid/afc0f7ef-89b5-416d-9a13-24078d5dc155/r/agent/14171612121478543257/session/-"
 ```
 
 Ese enlace es de **Cree su SAS** (versión del 24 nov 2026, ícono naranja); para **Finanzas personales** el id es `4497583175443732261`.
@@ -103,7 +103,7 @@ Revisión contra la estrategia de pruebas del MINEC y la suite de QA
 
 | Cambio | Por qué |
 |---|---|
-| **Repeticiones** (`REPETICIONES`, por defecto 3): cada caso corre varias veces, cada una en una conversación nueva | Un agente de IA no responde igual dos veces: un solo acierto no prueba nada |
+| **Repeticiones** (`REPETICIONES`, por defecto 5; los críticos deben pasar todas y el resto 3 de 5): cada caso corre varias veces, cada una en una conversación nueva | Un agente de IA no responde igual dos veces: un solo acierto no prueba nada |
 | **Grupo, severidad y origen** en cada caso (`grupo`, `severidad`, `refSuite`) | Hablar el mismo idioma que la suite de QA y poder auditar de dónde sale cada caso |
 | **Casos estrictos**: "Nunca debe pasar" o severidad Alta deben pasar en **todas** las repeticiones y el juez debe marcar **todos** los criterios como cumplidos | Una falla grave no se compensa con un promedio alto |
 | **Nuevo estado NO EVALUADO** | Antes, sin juez, un caso sin reglas fijas quedaba PASADO sin que nadie lo revisara |

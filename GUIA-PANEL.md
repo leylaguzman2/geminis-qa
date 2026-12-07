@@ -1,0 +1,74 @@
+# Panel de ejecución QA · guía para el equipo
+
+El panel es una página en su navegador para ejecutar los casos de prueba de los
+agentes sin escribir comandos. Corre en **su** computadora y usa **su** cuenta
+institucional de Gemini Enterprise.
+
+## Instalación (una sola vez)
+
+> Después de copiar esta versión ejecute `npm install` una vez (agrega la librería que lee PDF).
+
+
+1. Instale **Node.js 24** (https://nodejs.org) y **Google Chrome**.
+2. Copie la carpeta `geminys-qa` en su computadora (por ejemplo, en el Escritorio).
+3. Abra **PowerShell** en esa carpeta y ejecute:
+
+       npm install
+       npx playwright install chromium
+
+4. Copie `.env.example` como `.env.local` y complete **sus** datos:
+   - `QA_USUARIO` = su correo @goes.gob.sv
+   - `GROQ_API_KEY` = su clave de Groq (https://console.groq.com/keys)
+   - `JIRA_EMAIL` y `JIRA_API_TOKEN` = su usuario y token de Jira
+     (https://id.atlassian.com/manage-profile/security/api-tokens)
+   - `PANEL_REGISTRO` = la carpeta compartida del equipo (opcional, para el historial)
+   Nunca comparta este archivo: tiene sus claves.
+5. Guarde su sesión de Gemini Enterprise:
+
+       npm run sesion
+
+   Se abre Chrome: inicie sesión con su cuenta institucional y siga las indicaciones.
+   Repítalo cuando la sesión venza.
+
+## Uso diario
+
+    npm run panel
+
+Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras lo usa.
+
+- **Ejecutar**: elija el agente, qué ejecutar (un caso, varios, un bloque de 5,
+  todos o el smoke), las repeticiones y contra qué compara el juez. Pulse Ejecutar.
+- **Generar casos**: lea un PDF o Word (de cualquier carpeta, también de Google
+  Drive para escritorio) y el panel propone casos nuevos comparándolos con los Sub
+  Tests que ya están en Jira (solo lectura). También avisa de casos existentes que
+  el documento pudo haber cambiado (esos no se tocan: se revisan en Jira).
+  Revise y edite cada caso, pulse «Vista previa» y luego «Confirmar creación en Jira».
+  Solo se crean Sub Tests nuevos en el Test Execution del agente; no cambia estados
+  ni edita casos existentes. Los creados aparecen de inmediato en «Ejecutar».
+  Usa Groq: un documento largo gasta parte de la cuota diaria. Un Google Docs se
+  descarga antes como PDF o Word (Archivo › Descargar).
+  Desde PowerShell: `npm run generar -- --agente finanzas --documento "ruta.pdf"`.
+- **En curso**: avance, contadores y consola en vivo. Puede detener la ejecución.
+- **Consola**: cualquier comando del proyecto (`npm run …`), con la salida en vivo.
+- **Resultados**: estado de cada caso con su PDF y Word (plantilla GOES), publicar
+  en el dashboard y subir la evidencia PASADO a Jira (primero la vista previa,
+  luego «Confirmar subida»).
+- **Al terminar** (casillas en Ejecutar; recuerdan su última elección):
+  - *Actualizar el Excel de casos*: corre `npm run excel` con el Excel del agente
+    (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN` en `.env.local`).
+    El Excel debe estar cerrado; se guarda una copia de respaldo.
+  - *Publicar en el dashboard*: corre `npm run dashboard`. Necesita `DASHBOARD_CARPETA`
+    (carpeta de Google Drive para escritorio). Espere a que Drive sincronice y pulse
+    «Actualizar» en el dashboard.
+  - Ambas cosas también están como botones en **Resultados**.
+- **Historial**: ejecuciones de todo el equipo (si usan la misma `PANEL_REGISTRO`).
+- **Agregar agente**: nombre, ID del agente en Gemini, Test Execution de Jira,
+  prefijo y ficha. Sus casos se traen de los Sub Tests (Jira solo se lee).
+
+## Seguridad
+
+- El panel solo se abre en su computadora (127.0.0.1); nadie de la red puede entrar.
+- La consola solo acepta comandos del proyecto (`npm run …`), no comandos de Windows.
+- Jira solo se lee; únicamente «Confirmar subida» agrega un comentario con el PDF
+  a los Sub Tests PASADO, y nunca cambia estados.
+- Una ejecución a la vez por computadora.

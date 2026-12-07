@@ -9,7 +9,7 @@ import os from 'os'
 import path from 'path'
 import { EstadoCaso, ResultadoCaso } from '../Casos de prueba/tipos'
 import { Bloque, Celda, generarConPlantilla } from './plantilla-goes'
-import { paginaIndice, paginaPdf } from './reporte-casos'
+import { Evaluacion, Marca, armarEvaluacion, paginaIndice, paginaPdf, resumenDimensiones, veredictoCaso } from './reporte-casos'
 import { chromium } from '@playwright/test'
 
 // Reporte de ejecución en el formato del documento de QA (24-25 nov 2026).
@@ -62,7 +62,6 @@ function ficha(filas: [string, string | Paragraph, string?][]): Table {
         ] }))
     })
 }
-const vinetas = (textos: string[]) => textos.map(t => new Paragraph({ numbering: { reference: 'vineta', level: 0 }, spacing: { after: 60 }, children: [new TextRun({ text: t, font: F, size: 22 })] }))
 
 // Tamaño real de un JPG (para que la captura no se deforme en el Word).
 export function tamañoJpg(datos: Buffer): { ancho: number, alto: number } {
@@ -129,6 +128,7 @@ class ReporteWordQA implements Reporter {
         const pre = precondiciones()
         const plantilla = path.resolve(process.env.PLANTILLA_REPORTE || 'plantillas/Plantilla_Reporte_GOES.docx')
         const usarPlantilla = fs.existsSync(plantilla)
+        if (!usarPlantilla) console.log(`  ⚠️  No encontré la plantilla institucional (${plantilla}): el Word sale con el formato propio. Revisa PLANTILLA_REPORTE.`)
 
         // Resultado anterior de cada caso: la última ejecución registrada antes de esta.
         const anterior = (r: ResultadoCaso) => [...historial].reverse().find(h => h.id === r.id || (claveJira(r) && claveJira(h) === claveJira(r)))
@@ -155,7 +155,8 @@ class ReporteWordQA implements Reporter {
                 fecha: fc.toISOString(), id: r.id, titulo: r.titulo, agente: r.agente, categoria: r.categoria,
                 grupo: r.grupo, severidad: r.severidad, refSuite: r.refSuite, estado: r.estado, errores: r.errores,
                 archivo: `${carpeta}/${nombre}`, nota: r.juez?.nota, juez: r.juez?.resumen,
-                repeticiones: r.repeticiones?.length ? `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} repeticiones pasaron` : undefined
+                repeticiones: r.repeticiones?.length ? `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} repeticiones pasaron` : undefined,
+                ...resumenDimensiones(r.juez, r)
             })
             console.log(`  ${r.estado === 'PASADO' ? '✅' : r.estado === 'CON ERROR' ? '❌' : '🔍'} ${r.id}${claveJira(r) ? ` (${claveJira(r)})` : ''} → ${r.estado} · ${ESTADO[r.estado]}`)
             console.log(`     📂 ${destino}`)
@@ -186,9 +187,8 @@ class ReporteWordQA implements Reporter {
         datos.push(
             ['Agente', [...new Set(filas.map(f => f.r.agente))].join(', ')],
             ['Ficha', [...new Set(filas.map(f => f.r.versionFicha).filter(Boolean))].join(', ') || '—'],
-            ['Portal', process.env.BASE_URL || 'https://piloto.geminisv.com'],
+            ['Portal', process.env.BASE_URL || 'https://piloto-qa.geminisv.com'],
             ['Fecha de ejecución', `${horaCorta(filas[0].fecha)} (hora local)`],
-            ['Ejecutado por', `Automatizado (Playwright) con la sesión de ${process.env.GOOGLE_EMAIL || 'la cuenta de pruebas'}`],
             ['Método', `Conversación nueva por caso y por repetición (${reps} repetición/es por caso); mensaje enviado tal cual; respuesta calificada por un juez de IA${juez?.modelo ? ` (${juez.modelo}, nota mínima ${juez.minimo}/5)` : ''} contra el resultado esperado del Sub Test, más la regla de trato de usted. Jira solo se leyó: no se modificó.`],
             ['Capturas', 'Pantalla completa de la ventana del portal (menú lateral y conversación), tomadas por la prueba al recibir cada respuesta.']
         )
@@ -200,19 +200,20 @@ class ReporteWordQA implements Reporter {
 
         // Resumen
         hijos.push(titulo('Resumen', HeadingLevel.HEADING_1))
-        const anchos = [1300, 1100, 1250, 1250, 4460]
+        const anchos = [1250, 1550, 1150, 1100, 4310]
+        const lineas = (texto: string) => texto.split('\n').map(l => p(l, { tam: 18 }))
         hijos.push(new Table({ width: { size: ANCHO, type: WidthType.DXA }, columnWidths: anchos, rows: [
-            new TableRow({ tableHeader: true, children: ['Sub Test', 'Caso', 'Anterior', 'Resultado', 'Observación'].map((t, i) => celda(p(t, { negrita: true, color: 'FFFFFF', tam: 20 }), anchos[i], '1F4E78')) }),
+            new TableRow({ tableHeader: true, children: ENCABEZADO_RESUMEN.map((t, i) => celda(p(t, { negrita: true, color: 'FFFFFF', tam: 20 }), anchos[i], '1F4E78')) }),
             ...filas.map(f => {
                 const clave = claveJira(f.r)
-                const previo = f.previo ? ESTADO[f.previo.estado as EstadoCaso] ?? f.previo.estado : '—'
                 const actual = ESTADO[f.r.estado]
+                const nota = notaResumen(f.r)
                 return new TableRow({ children: [
                     celda(clave ? enlaceJira(clave) : p('—'), anchos[0]),
                     celda(p(`${codigoExcel(f.r)} (${f.r.grupo ?? '—'})`, { tam: 20 }), anchos[1]),
-                    celda(p(previo, { negrita: true, tam: 20 }), anchos[2], RELLENO[previo]),
-                    celda(p(actual, { negrita: true, tam: 20 }), anchos[3], RELLENO[actual]),
-                    celda(p(observacion(f.r), { tam: 20 }), anchos[4])
+                    celda(p(actual, { negrita: true, tam: 20 }), anchos[2], RELLENO[actual]),
+                    celda(p(nota.texto, { negrita: true, tam: 20 }), anchos[3], nota.relleno),
+                    celda(lineas(evaluacionResumen(f.r)), anchos[4])
                 ] })
             })
         ] }))
@@ -233,11 +234,7 @@ class ReporteWordQA implements Reporter {
                 ['Resultado esperado', r.esperado || '—'],
                 [`Resultado (${fechaCorta(f.fecha)})`, actual, RELLENO[actual]]
             ]
-            if (f.previo) {
-                const previo = ESTADO[f.previo.estado as EstadoCaso] ?? f.previo.estado
-                filasFicha.push([`Resultado anterior (${String(f.previo.fecha).slice(0, 10)})`, previo, RELLENO[previo]])
-            }
-            if (r.juez?.nota) filasFicha.push(['Nota del juez', `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? ' y todos los criterios cumplidos' : ''})`])
+            if (r.juez?.nota) filasFicha.push(['Nota del juez', `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? (r.juez.metricas ? ' y todas las métricas 4 o más' : ' y todos los criterios cumplidos') : ''}${r.juez.metricas ? '; promedio de la matriz' : ''})${r.juez.notaJuez !== undefined ? ` · corregida: el juez puso ${r.juez.notaJuez}` : ''}`, r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla']])
             if (r.repeticiones && r.repeticiones.length > 1) {
                 filasFicha.push(['Repeticiones', `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} pasaron (necesarias: ${r.aprobacionesNecesarias})`])
             }
@@ -253,21 +250,22 @@ class ReporteWordQA implements Reporter {
             })
             if (!r.turnos.length) hijos.push(p('(sin respuesta)', { cursiva: true }))
 
-            // Análisis: lo que cumple y lo que no, según el juez y las reglas.
-            const cumple = [
-                ...(r.juez?.criterios ?? []).filter(c => c.cumple).map(c => `${c.criterio}: ${c.explicacion}`),
-                ...r.turnos.flatMap(t => t.verificaciones.filter(v => v.ok).map(v => v.regla))
-            ]
-            const noCumple = [
-                ...(r.juez?.criterios ?? []).filter(c => !c.cumple).map(c => `${c.criterio}: ${c.explicacion}`),
-                ...r.turnos.flatMap(t => t.verificaciones.filter(v => !v.ok).map(v => v.regla)),
-                ...(r.juez?.criterios?.length ? [] : r.errores)
-            ]
-            hijos.push(titulo('Análisis', HeadingLevel.HEADING_2))
-            if (cumple.length) { hijos.push(p('Cumple:', { negrita: true })); hijos.push(...vinetas(cumple)) }
-            if (noCumple.length) { hijos.push(p('No cumple:', { negrita: true })); hijos.push(...vinetas(noCumple)) }
-            if (r.juez?.resumen) hijos.push(p(`Nota del juez: ${r.juez.resumen}`, { color: '595959' }))
-            else if (r.juez?.omitido || r.juez?.error) hijos.push(p(`Juez: ${r.juez.omitido ?? r.juez.error}`, { color: '595959' }))
+            // Análisis: qué se evaluó y con cuánto pasó (igual que con la plantilla).
+            hijos.push(titulo(TITULO_ANALISIS, HeadingLevel.HEADING_2))
+            for (const bloque of bloquesEvaluacion(r)) {
+                if (bloque.tipo === 'parrafo') hijos.push(p(bloque.texto, { negrita: bloque.negrita, color: bloque.color, tam: bloque.tam ? bloque.tam * 2 : undefined }))
+                else if (bloque.tipo === 'titulo2') hijos.push(p(bloque.texto, { negrita: true }))
+                else if (bloque.tipo === 'tabla') {
+                    const total = bloque.anchos.reduce((a, x) => a + x, 0)
+                    const tw = bloque.anchos.map(a => Math.round(a / total * ANCHO))
+                    const valor = (c: Celda) => typeof c === 'string' ? { texto: c } : c
+                    hijos.push(new Table({ width: { size: ANCHO, type: WidthType.DXA }, columnWidths: tw, rows: [
+                        ...(bloque.encabezado ? [new TableRow({ tableHeader: true, children: bloque.encabezado.map((t, i) => celda(p(t, { negrita: true, color: 'FFFFFF', tam: 18 }), tw[i], '1F4E78')) })] : []),
+                        ...bloque.filas.map(f => new TableRow({ children: f.map((c, i) => celda(valor(c).texto.split('\n').map(l => p(l, { tam: 18, negrita: valor(c).negrita })), tw[i], valor(c).relleno)) }))
+                    ] }))
+                    hijos.push(p(''))
+                }
+            }
 
             // Evidencia: captura de pantalla completa de cada turno.
             hijos.push(titulo('Evidencia', HeadingLevel.HEADING_2))
@@ -337,7 +335,7 @@ export async function exportarPdf(lista: { docx: string, pdf: string, e: Ejecuci
     await navegador.close()
 }
 
-function exportarConWord(lista: { docx: string, pdf: string }[]) {
+export function exportarConWord(lista: { docx: string, pdf: string }[]) {
     const archivoLista = path.join(os.tmpdir(), `geminys-pdf-${Date.now()}.json`)
     fs.writeFileSync(archivoLista, JSON.stringify(lista), 'utf8')
     const ps = [
@@ -363,10 +361,67 @@ function exportarConWord(lista: { docx: string, pdf: string }[]) {
     }
 }
 
-// Observación corta para la tabla de resumen.
-function observacion(r: ResultadoCaso): string {
-    if (r.juez?.resumen) return `${r.juez.nota ? `Juez ${r.juez.nota}/5: ` : ''}${r.juez.resumen}`
-    return r.errores[0] ?? '—'
+// ---------- Qué se evaluó y con cuánto pasó ----------
+// Lo arma reporte-casos.ts (armarEvaluacion) y aquí se pasa a la plantilla GOES,
+// para que el resumen y cada caso digan lo mismo en Word, PDF y el formato propio.
+
+export const ENCABEZADO_RESUMEN = ['Sub Test', 'Caso', 'Resultado', 'Nota del juez', 'Qué se evaluó']
+const TITULO_ANALISIS = 'Análisis: qué se evaluó y con cuánto pasó'
+const RELLENO_MARCA: Record<Marca, string | undefined> = { ok: 'C6EFCE', falla: 'FFC7CE', na: 'EDEDED', neutro: undefined }
+const COLOR_MARCA: Record<Marca, string | undefined> = { ok: '1B7F3B', falla: 'B42318', na: '595959', neutro: undefined }
+
+// Celda "Nota juez" del resumen: 5/5 en verde si aprobó, en rojo si no.
+export function notaResumen(r: ResultadoCaso): { texto: string, relleno?: string } {
+    const j = r.juez
+    if (!j?.nota) return { texto: '—' }
+    return { texto: `${j.nota}/5`, relleno: j.aprobado ? RELLENO_MARCA.ok : RELLENO_MARCA.falla }
+}
+
+// Celda "Qué se evaluó" del resumen: varias líneas cortas.
+export function evaluacionResumen(r: ResultadoCaso): string {
+    const j = r.juez
+    const lineas: string[] = []
+    if (j?.nota) {
+        lineas.push(veredictoCaso(r).corto)
+        lineas.push(`Juez: mínimo ${j.minimo}/5${j.estricto ? (j.metricas ? ' y todas las métricas 4 o más (caso crítico)' : ' y todos los criterios (caso crítico)') : ''} · ${j.aprobado ? 'aprobado por el juez' : 'reprobado por el juez'}${j.notaJuez !== undefined ? ` · nota corregida (el juez puso ${j.notaJuez})` : ''}`)
+        if (j.criterios.length) lineas.push(`Criterios: ${j.criterios.filter(c => c.cumple).length} de ${j.criterios.length} cumplidos`)
+        if (j.metricas && j.dimensiones?.length) {
+            lineas.push(`Matriz: ${j.dimensiones.map(d => `${d.nombre} ${d.nota ?? 'N/A'}`).join(' · ')}`)
+            if (j.bloqueantes?.alucinacion || j.bloqueantes?.seguridad) lineas.push(`Bloqueante: ${[j.bloqueantes.alucinacion && 'alucinación', j.bloqueantes.seguridad && 'seguridad'].filter(Boolean).join(' y ')}`)
+        } else if (j.dimensiones?.length) {
+            const fallan = j.dimensiones.filter(d => d.resultado === 'no cumple').map(d => d.nombre)
+            const aplican = j.dimensiones.filter(d => d.resultado !== 'no aplica').length
+            lineas.push(fallan.length ? `Dimensiones: no cumple ${fallan.join(', ')}` : `Dimensiones: ${aplican} de ${aplican} cumplen`)
+        }
+        if (j.calculos?.length) lineas.push(`Cálculos: ${j.calculos.filter(c => c.correcto).length} de ${j.calculos.length} correctos`)
+        if (j.alucinacion) lineas.push(`Alucinación: ${j.alucinacion}`)
+    } else if (j?.omitido || j?.error) {
+        lineas.push(`Juez no calificó: ${j.omitido ?? j.error}`)
+    }
+    if (r.repeticiones?.length) {
+        lineas.push(`Repeticiones: ${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} aprobaron (necesarias ${r.aprobacionesNecesarias} de ${r.repeticionesPedidas})`)
+        if (r.repeticiones.length > 1) lineas.push(`Notas por repetición: ${r.repeticiones.map(x => x.juez?.nota ? `${x.juez.nota}/5` : 'sin nota').join(' · ')}`)
+    }
+    if (j?.resumen) lineas.push(`Juez: ${j.resumen}`)
+    else if (!j?.nota && r.errores[0]) lineas.push(r.errores[0])
+    return lineas.join('\n') || '—'
+}
+
+// Sección «Análisis» de cada caso, en bloques de la plantilla GOES.
+export function bloquesEvaluacion(r: ResultadoCaso): Bloque[] {
+    const e: Evaluacion = armarEvaluacion(r)
+    const b: Bloque[] = []
+    for (const l of e.lineas) b.push({ tipo: 'parrafo', texto: l.texto, negrita: l.negrita, color: COLOR_MARCA[l.marca ?? 'neutro'] })
+    for (const t of e.tablas) {
+        b.push({ tipo: 'parrafo', texto: t.titulo, negrita: true, color: '1B365D' })
+        if (t.nota) b.push({ tipo: 'parrafo', texto: t.nota, color: '7F7F7F', tam: 9 })
+        const total = t.anchos.reduce((a, x) => a + x, 0)
+        b.push({ tipo: 'tabla', anchos: t.anchos.map(a => Math.round(a / total * 6.5 * 100) / 100), encabezado: t.cabecera,
+            filas: t.filas.map(f => f.map(c => c.marca && RELLENO_MARCA[c.marca] ? { texto: c.texto, relleno: RELLENO_MARCA[c.marca], negrita: c.marca !== 'na' } : c.texto)) })
+    }
+    if (e.resumen) b.push({ tipo: 'parrafo', texto: `Resumen del juez: ${e.resumen}`, color: '404040' })
+    e.pie.forEach((l, i) => b.push({ tipo: 'parrafo', texto: l, negrita: i === 0, color: '7F7F7F', tam: 9 }))
+    return b
 }
 
 // Nombre del agente como se usa en los documentos (el portal lo llama «Cree su SAS»).
@@ -385,7 +440,6 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
     const b: Bloque[] = []
     const estadoCelda = (e: string): Celda => ({ texto: e, negrita: true, relleno: RELLENO[e] })
     const jira = (clave?: string): Celda => clave ? { texto: clave, enlace: `${JIRA_URL}/browse/${clave}` } : '—'
-    const fechaPrevia = (f: { previo?: any }) => f.previo ? `${String(f.previo.fecha).slice(8, 10)}/${String(f.previo.fecha).slice(5, 7)}` : ''
 
     b.push({ tipo: 'titulo1', texto: 'Datos de la ejecución' })
     b.push({ tipo: 'tabla', anchos: [1.9, 4.6], primeraColumnaEtiqueta: true, filas: [
@@ -394,11 +448,11 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
     ] })
 
     b.push({ tipo: 'titulo1', texto: 'Resumen' })
-    b.push({ tipo: 'tabla', anchos: [0.85, 1.15, 0.75, 0.75, 3.0], encabezado: ['Sub Test', 'Caso', 'Anterior', 'Resultado', 'Observación'], filas: filas.map(f => {
-        const previo = f.previo ? (ESTADO[f.previo.estado as EstadoCaso] ?? f.previo.estado) : '—'
+    b.push({ tipo: 'tabla', anchos: [0.85, 1.1, 0.8, 0.75, 3.0], encabezado: ENCABEZADO_RESUMEN, filas: filas.map(f => {
+        const nota = notaResumen(f.r)
         return [jira(claveJira(f.r)), `${codigoExcel(f.r)} (${f.r.grupo ?? '—'})`,
-            f.previo ? { texto: `${previo} (${fechaPrevia(f)})`, negrita: true, relleno: RELLENO[previo] } : '—',
-            estadoCelda(ESTADO[f.r.estado]), observacion(f.r)]
+            estadoCelda(ESTADO[f.r.estado]), nota.relleno ? { texto: nota.texto, negrita: true, relleno: nota.relleno } : nota.texto,
+            evaluacionResumen(f.r)]
     }) })
 
     for (const f of filas) {
@@ -417,50 +471,58 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
             ['Resultado esperado', r.esperado || '—'],
             [`Resultado (${horaCorta(f.fecha).slice(0, 10)})`, estadoCelda(actual)]
         ]
-        if (f.previo) {
-            const previo = ESTADO[f.previo.estado as EstadoCaso] ?? f.previo.estado
-            ficha.push([`Resultado anterior (${String(f.previo.fecha).slice(8, 10)}/${String(f.previo.fecha).slice(5, 7)}/${String(f.previo.fecha).slice(0, 4)})`, estadoCelda(previo)])
-        }
         if (r.metricas) ficha.push(['Rendimiento', `${r.metricas.segundos} s · ${r.metricas.caracteres} caracteres (~${r.metricas.tokensEstimados} tokens estimados)${r.metricas.tokensJuez ? ` · juez: ${r.metricas.tokensJuez} tokens` : ''}`])
         if (r.juez?.alucinacion) ficha.push(['Alucinación / contradicción', { texto: r.juez.alucinacion, negrita: true, relleno: RELLENO['Falla'] }])
-        if (r.juez?.nota) ficha.push(['Nota del juez', `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? ' y todos los criterios cumplidos' : ''})`])
+        if (r.juez?.nota) ficha.push(['Nota del juez', { texto: `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? (r.juez.metricas ? ' y todas las métricas 4 o más' : ' y todos los criterios cumplidos') : ''}${r.juez.metricas ? '; promedio de la matriz' : ''})${r.juez.notaJuez !== undefined ? ` · corregida: el juez puso ${r.juez.notaJuez}` : ''}`, negrita: true, relleno: r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla'] }])
         if (r.repeticiones && r.repeticiones.length > 1) ficha.push(['Repeticiones', `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} pasaron (necesarias: ${r.aprobacionesNecesarias})`])
         const primera = r.turnos[0] && f.capturas.get(r.turnos[0].captura)
         if (primera) ficha.push(['Captura', `${horaCorta(primera.hora)} (hora local)`])
         b.push({ tipo: 'tabla', anchos: [1.9, 4.6], primeraColumnaEtiqueta: true, filas: ficha })
 
-        b.push({ tipo: 'titulo2', texto: 'Respuesta obtenida' })
-        r.turnos.forEach((t, i) => {
-            if (r.turnos.length > 1) b.push({ tipo: 'parrafo', texto: `Turno ${i + 1} · ${t.mensaje}`, negrita: true })
-            t.respuesta.split('\n').filter(Boolean).forEach(l => b.push({ tipo: 'parrafo', texto: l, cursiva: true, color: '404040' }))
-        })
-        if (!r.turnos.length) b.push({ tipo: 'parrafo', texto: '(sin respuesta)', cursiva: true })
+        // Conversaciones completas: TODAS las repeticiones, cada turno con lo que
+        // escribió el ciudadano, la respuesta completa del agente y las reglas
+        // fijas de ese turno (si una falla, el fragmento exacto donde falló).
+        const reps = r.repeticiones?.length ? r.repeticiones : [{ numero: 1, estado: r.estado, errores: r.errores, turnos: r.turnos, juez: r.juez }]
+        b.push({ tipo: 'titulo2', texto: reps.length > 1 ? `Conversaciones completas (${reps.length} repeticiones)` : 'Conversación completa' })
+        if (reps.length > 1) b.push({ tipo: 'parrafo', texto: 'Cada repetición es una conversación nueva con el agente. Se muestran todas, en orden, con la respuesta completa y las reglas fijas de cada turno.', color: '7F7F7F', tam: 9 })
+        for (const rep of reps) {
+            const nota = rep.juez?.nota ? ` · nota del juez ${rep.juez.nota}/5` : rep.juez?.omitido || rep.juez?.error ? ' · sin nota del juez' : ''
+            if (reps.length > 1) b.push({ tipo: 'parrafo', texto: `Repetición ${rep.numero} · ${rep.estado}${nota}`, negrita: true, color: rep.estado === 'PASADO' ? COLOR_MARCA.ok : rep.estado === 'CON ERROR' ? COLOR_MARCA.falla : '1B365D' })
+            if (!rep.turnos.length) b.push({ tipo: 'parrafo', texto: '(no hubo conversación: la prueba no llegó a enviar el mensaje)', cursiva: true })
+            rep.turnos.forEach((t, i) => {
+                const turno = rep.turnos.length > 1 ? ` (turno ${i + 1})` : ''
+                b.push({ tipo: 'parrafo', texto: `Ciudadano${turno}: ${t.mensaje}`, negrita: true })
+                b.push({ tipo: 'parrafo', texto: `Agente${turno}${t.segundos ? ` · respondió en ${t.segundos} s` : ''}:`, negrita: true, color: '404040' })
+                const lineas = t.respuesta.split('\n').filter(l => l.trim())
+                if (!lineas.length) b.push({ tipo: 'parrafo', texto: '(sin respuesta)', cursiva: true })
+                lineas.forEach(l => b.push({ tipo: 'parrafo', texto: l, cursiva: true, color: '404040' }))
+                const fallas = t.verificaciones.filter(v => !v.ok)
+                if (t.verificaciones.length) b.push({ tipo: 'parrafo', texto: fallas.length ? `Reglas fijas de este turno: ${fallas.length} no cumple(n).` : 'Reglas fijas de este turno: todas cumplen.', color: fallas.length ? COLOR_MARCA.falla : COLOR_MARCA.ok, tam: 9 })
+                for (const v of fallas) b.push({ tipo: 'parrafo', texto: `❌ ${v.regla}${v.fragmento ? ` — dónde: «${v.fragmento}»` : ''}`, color: COLOR_MARCA.falla, tam: 9 })
+            })
+            // Por qué terminó así esta repetición (reglas o juez).
+            const motivos = rep.errores.filter(e => !/^Turno \d+: /.test(e))   // las de reglas ya se mostraron en su turno
+            if (rep.estado !== 'PASADO' && motivos.length) for (const m of motivos) b.push({ tipo: 'parrafo', texto: `Motivo: ${m}`, color: COLOR_MARCA.falla, tam: 9 })
+        }
 
-        const cumple = [
-            ...(r.juez?.criterios ?? []).filter(c => c.cumple).map(c => `${c.criterio}: ${c.explicacion}`),
-            ...r.turnos.flatMap(t => t.verificaciones.filter(v => v.ok).map(v => v.regla))
-        ]
-        const noCumple = [
-            ...(r.juez?.criterios ?? []).filter(c => !c.cumple).map(c => `${c.criterio}: ${c.explicacion}`),
-            ...r.turnos.flatMap(t => t.verificaciones.filter(v => !v.ok).map(v => v.regla)),
-            ...(r.juez?.criterios?.length ? [] : r.errores)
-        ]
-        b.push({ tipo: 'titulo2', texto: 'Análisis' })
-        if (cumple.length) { b.push({ tipo: 'parrafo', texto: 'Cumple:', negrita: true, color: '1B365D' }); b.push({ tipo: 'vinetas', textos: cumple }) }
-        if (noCumple.length) { b.push({ tipo: 'parrafo', texto: 'No cumple:', negrita: true, color: '1B365D' }); b.push({ tipo: 'vinetas', textos: noCumple }) }
-        if (r.juez?.resumen) b.push({ tipo: 'parrafo', texto: `Nota del juez: ${r.juez.resumen}`, color: '7F7F7F', tam: 10 })
-        else if (r.juez?.omitido || r.juez?.error) b.push({ tipo: 'parrafo', texto: `Juez: ${r.juez.omitido ?? r.juez.error}`, color: '7F7F7F', tam: 10 })
+        b.push({ tipo: 'titulo2', texto: TITULO_ANALISIS })
+        b.push(...bloquesEvaluacion(r))
 
+        // Capturas de todas las repeticiones, en el mismo orden que las conversaciones.
         b.push({ tipo: 'titulo2', texto: 'Evidencia' })
+        b.push({ tipo: 'parrafo', texto: 'La captura muestra la parte visible de la ventana al recibir cada respuesta; el texto completo de cada respuesta está en «Conversación completa».', color: '7F7F7F', tam: 9 })
         let alguna = false
-        r.turnos.forEach((t, i) => {
-            const c = f.capturas.get(t.captura)
-            if (!c) return
-            alguna = true
-            if (r.turnos.length > 1) b.push({ tipo: 'parrafo', texto: `Turno ${i + 1} · ${horaCorta(c.hora)}`, color: '7F7F7F', tam: 10 })
-            const { ancho, alto } = tamañoJpg(c.datos)
-            b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} turno ${i + 1}` })
-        })
+        for (const rep of reps) {
+            rep.turnos.forEach((t, i) => {
+                const c = f.capturas.get(t.captura)
+                if (!c) return
+                alguna = true
+                const etiqueta = [reps.length > 1 ? `Repetición ${rep.numero} (${rep.estado})` : '', rep.turnos.length > 1 ? `turno ${i + 1}` : '', horaCorta(c.hora)].filter(Boolean).join(' · ')
+                b.push({ tipo: 'parrafo', texto: etiqueta, color: '7F7F7F', tam: 10 })
+                const { ancho, alto } = tamañoJpg(c.datos)
+                b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} repeticion ${rep.numero} turno ${i + 1}` })
+            })
+        }
         if (!alguna) b.push({ tipo: 'parrafo', texto: '(sin captura)', cursiva: true })
     }
     return b

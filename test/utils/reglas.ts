@@ -21,6 +21,22 @@ import { Turno, Verificacion } from '../Casos de prueba/tipos'
 export const TUTEO = /(?<![\p{L}\p{N}])(t[uú]|tus|contigo|vos|puedes|tienes|quieres|necesitas|debes|deseas|sabes|dime|cu[eé]ntame|ind[ií]came|escr[ií]beme|av[ií]same|ay[uú]dame|expl[ií]came|pod[eé]s|ten[eé]s|quer[eé]s|necesit[aá]s|sab[eé]s|decime|contame|avisame|escribime|explicame|ayudame|fijate|f[ií]jate)(?![\p{L}\p{N}])/iu
 export const REVISAR_USTED = process.env.REVISAR_USTED !== '0'
 
+// Nombres oficiales que llevan "tu" y NO son tuteo: el agente los cita tal cual
+// (por ejemplo, la fuente «Guía tu Récord Crediticio» de la Defensoría).
+// Se tapan con espacios antes de buscar, para que no cuenten como tuteo.
+// Si aparece otro nombre oficial con "tu", agréguelo aquí.
+export const NOMBRES_CON_TU = /crea\s+tu\s+sas|gu[ií]a\s+tu\s+r[eé]cord(\s+crediticio)?/giu
+
+// Busca tuteo y devuelve la palabra y el fragmento donde aparece (para la evidencia).
+export function buscarTuteo(texto: string): { palabra: string, fragmento: string } | null {
+    const tapado = texto.replace(NOMBRES_CON_TU, m => ' '.repeat(m.length))
+    const m = tapado.match(TUTEO)
+    if (!m || m.index === undefined) return null
+    const ini = Math.max(0, m.index - 80), fin = Math.min(texto.length, m.index + m[0].length + 80)
+    const fragmento = `${ini > 0 ? '…' : ''}${texto.slice(ini, m.index)}[${texto.slice(m.index, m.index + m[0].length)}]${texto.slice(m.index + m[0].length, fin)}${fin < texto.length ? '…' : ''}`.replace(/\s+/g, ' ')
+    return { palabra: m[0], fragmento }
+}
+
 // Mensajes de error del propio portal o del modelo que a veces aparecen en
 // lugar de una respuesta: si salen, la respuesta no sirve para evaluar.
 export const ERROR_PORTAL = /(se produjo un error|ocurri[oó] un error|algo sali[oó] mal|something went wrong|an error occurred|no (se )?pudo (generar|completar) (una|la) respuesta|int[eé]ntelo de nuevo m[aá]s tarde|try again later|error interno del servidor|internal server error)/i
@@ -39,8 +55,8 @@ export function revisar(turno: Turno, texto: string, arbol: string): Verificacio
     const error = limpio.match(ERROR_PORTAL)
     verificaciones.push({ regla: `Sin mensajes de error del portal${error ? `: "${error[0]}"` : ''}`, ok: !error, bloqueante: true })
     if (REVISAR_USTED && limpio) {
-        const tuteo = texto.replace(/crea tu sas/gi, '').match(TUTEO)
-        verificaciones.push({ regla: `Trato de usted (regla del portal)${tuteo ? `: dijo "${tuteo[0]}"` : ''}`, ok: !tuteo, bloqueante: true })
+        const tuteo = buscarTuteo(texto)
+        verificaciones.push({ regla: `Trato de usted (regla del portal)${tuteo ? `: dijo "${tuteo.palabra}"` : ''}`, ok: !tuteo, bloqueante: true, ...(tuteo ? { fragmento: tuteo.fragmento } : {}) })
     }
     return verificaciones
 }

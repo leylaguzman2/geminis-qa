@@ -1,5 +1,6 @@
 import { chromium } from '@playwright/test'
 import { spawn } from 'child_process'
+import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import readline from 'readline/promises'
@@ -17,11 +18,18 @@ import readline from 'readline/promises'
 // de todos los días. Ese perfil y auth/sesion.json están en .gitignore: nunca
 // se comparten (tienen las cookies de la cuenta).
 
+dotenv.config({ path: path.resolve('.env.local'), quiet: true })
+
 const ARCHIVO_SESION = 'auth/sesion.json'
-const PERFIL = path.resolve('auth/perfil-chrome')
+const ARCHIVO_INFO_SESION = 'auth/sesion-info.json'
 const PUERTO = 9222
-const ENTRADA = 'https://piloto.geminisv.com'
+const ENTRADA = (process.env.BASE_URL || 'https://piloto-qa.geminisv.com').replace(/\/+$/, '')
 const HOST_APP = 'vertexaisearch.cloud.google'
+// Instancia de Gemini Enterprise de ese portal (mismo valor que test/utils/sesion.ts).
+const CID_APP = process.env.CID_APP || 'afc0f7ef-89b5-416d-9a13-24078d5dc155'
+// Un perfil de Chrome por portal: el perfil del piloto antiguo guardaba su
+// login y hacía que se volviera a guardar la sesión vieja.
+const PERFIL = path.resolve(`auth/perfil-chrome-${new URL(ENTRADA).hostname}`)
 
 // Dónde suele estar Chrome en Windows (y en Mac/Linux, por si acaso).
 function buscarChrome(): string | null {
@@ -55,9 +63,9 @@ spawn(chrome, [
     ENTRADA
 ], { detached: true, stdio: 'ignore' }).unref()
 
-console.log(`\n👉 En esa ventana de Chrome:`)
-console.log(`   1. Inicie sesión con su cuenta del GOES (y apruebe el aviso en el celular).`)
-console.log(`   2. Pulse "Inicia sesión como ..." si aparece.`)
+console.log(`\n👉 En esa ventana de Chrome (${ENTRADA}):`)
+console.log(`   1. Inicie sesión con su correo institucional y la contraseña nueva.`)
+console.log(`   2. Si aparece «Elegir una cuenta», elija la sesión de QA.`)
 console.log(`   3. Espere a ver la página de Gemini Enterprise con los agentes.`)
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 await rl.question('\n✅ Cuando ya vea los agentes, vuelva aquí y presione Enter... ')
@@ -66,16 +74,20 @@ rl.close()
 try {
     const navegador = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO}`)
     const contexto = navegador.contexts()[0]
+    // Solo se guarda si hay una pestaña en la instancia de ESTE portal: así no
+    // se vuelve a guardar por error la sesión del piloto antiguo.
     const enLaApp = contexto.pages().some(p => {
-        try { return new URL(p.url()).hostname === HOST_APP } catch { return false }
+        try { const u = new URL(p.url()); return u.hostname === HOST_APP && u.pathname.includes(`/cid/${CID_APP}`) } catch { return false }
     })
     if (!enLaApp) {
-        console.log(`⚠️  No veo ninguna pestaña en ${HOST_APP}. Se guarda la sesión igual,`)
-        console.log('   pero si "npm run caso" vuelve a pedir inicio de sesión, repita "npm run sesion"')
-        console.log('   y espere a ver los agentes antes de presionar Enter.')
+        console.log(`❌ No veo ninguna pestaña de Gemini Enterprise del portal ${ENTRADA} (instancia ${CID_APP}).`)
+        console.log('   No se guardó nada (la sesión anterior queda igual). Espere a ver los agentes')
+        console.log('   y vuelva a ejecutar: npm run sesion')
+        process.exit(1)
     }
     await contexto.storageState({ path: ARCHIVO_SESION })
-    console.log(`💾 Sesión guardada en ${ARCHIVO_SESION}. Ya puede cerrar esa ventana de Chrome.`)
+    fs.writeFileSync(ARCHIVO_INFO_SESION, JSON.stringify({ entrada: ENTRADA, cid: CID_APP, guardada: new Date().toISOString() }, null, 2))
+    console.log(`💾 Sesión de ${ENTRADA} guardada en ${ARCHIVO_SESION}. Ya puede cerrar esa ventana de Chrome.`)
     console.log('▶️  Siguiente paso: npm run caso FIN-RAZ-04')
     process.exit(0)
 } catch (e) {
