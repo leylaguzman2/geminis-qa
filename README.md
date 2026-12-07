@@ -6,6 +6,51 @@ Validación automatizada (Playwright + TypeScript) de los agentes de IA del siti
 - **Cree su SAS**
 - **Finanzas personales**
 
+## Cómo empezar (para nuevas personas)
+
+Cada persona usa **su propia cuenta institucional y sus propias claves**. Nunca compartas tu `.env.local` ni la carpeta `auth/`.
+
+**Requisitos:** [Node.js](https://nodejs.org) (versión LTS), Google Chrome y Git.
+
+1. **Clonar e instalar**
+
+   ```bash
+   git clone https://github.com/leylaguzman2/geminis-qa.git
+   cd geminis-qa
+   npm install
+   ```
+
+2. **Configurar tus datos.** Copia `.env.example` a `.env.local` (`copy .env.example .env.local` en Windows) y llena:
+   - `GOOGLE_EMAIL` y `GOOGLE_PASSWORD`: tu cuenta institucional con acceso a los agentes del portal.
+   - `GROQ_API_KEY`: tu propia clave gratuita de [console.groq.com/keys](https://console.groq.com/keys) (la usa el juez).
+   - `JIRA_EMAIL` y `JIRA_API_TOKEN`: solo si vas a leer casos desde Jira ([crear token](https://id.atlassian.com/manage-profile/security/api-tokens)).
+   - `RESULTADOS_DIR`, `MANUAL_DIR` y `EXCEL_CASOS_SAS`: cambia las rutas por carpetas de tu computadora.
+   - `AGENTE_SAS_ID`, `AGENTE_FINANZAS_ID` y `AGENTE_NEXTGEN_ID`: confirma que coinciden con el enlace del agente en el portal (`.../r/agent/<ID>/session/-`), porque cambian cuando se publica una versión nueva.
+
+3. **Iniciar sesión**
+
+   ```bash
+   npm run auth
+   ```
+
+   Aprueba en tu celular el aviso de Google cuando la consola lo pida (📱). La sesión queda guardada en `auth/` (solo en tu computadora).
+
+4. **Ejecutar casos**
+
+   | Qué | Comando |
+   |---|---|
+   | Un caso | `npm run caso SAS-C-01` |
+   | Elegir casos de una lista | `npm run casos` |
+   | Smoke de un agente | `npm run test:smoke:sas` · `npm run test:smoke:finanzas` · `npm run test:smoke:nextgen` |
+   | Todos los casos | `npm test` |
+   | Ver el reporte | `npm run report` |
+
+   Los resultados (Word, PDF y capturas) quedan en la carpeta de `RESULTADOS_DIR`.
+
+5. **Mantenerte al día:** antes de trabajar, ejecuta `git pull` para traer los cambios más recientes.
+
+El detalle de cada paso y los problemas conocidos están en [docs/manual.md](docs/manual.md).
+
 ## ¿Qué significa "validar un agente"?
 
 En el proyecto anterior (portalMarn) la IA de las pruebas solo tenía que **llegar al final**
