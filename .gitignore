@@ -1,0 +1,14 @@
+/node_modules
+/playwright-report/*
+/evidencias/*
+/test-results/*
+/resultados/*
+
+# Sesión de Google (cookies de la cuenta) - NO COMMITEAR
+/auth/*
+!/auth/.gitkeep
+
+# Environment files - NO COMMITEAR CREDENCIALES
+.env.local
+.env
+.env.*.local

@@ -1,0 +1,38 @@
+{
+  "name": "geminys-qa",
+  "version": "1.0.0",
+  "description": "Validación automatizada de los agentes de IA de piloto.geminisv.com (Cree su SAS, Finanzas personales)",
+  "private": true,
+  "scripts": {
+    "auth": "playwright test --project=auth",
+    "explorar": "playwright test --project=agentes --grep \"@explorar\"",
+    "test": "playwright test --project=agentes --grep @casos",
+    "test:smoke": "node scripts/smoke.mts",
+    "test:smoke:sas": "node scripts/smoke.mts sas",
+    "test:smoke:finanzas": "node scripts/smoke.mts finanzas",
+    "test:smoke:nextgen": "node scripts/smoke.mts nextgen",
+    "test:smoke:sas:conversacion": "node scripts/smoke.mts sas-conversacion",
+    "test:smoke:sas:conversacion:completo": "node scripts/smoke.mts sas-conversacion --simulados 3",
+    "report": "playwright show-report",
+    "manual": "node scripts/generar-manual.mts",
+    "casos": "node scripts/elegir-casos.mts",
+    "caso": "node scripts/elegir-casos.mts --lista",
+    "jira": "node scripts/importar-jira.mts",
+    "excel": "node scripts/actualizar-excel.mts"
+  },
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.5",
+    "docx": "^9.15.0",
+    "marked": "^18.1.2",
+    "typescript": "^7.0.2",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.1"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.9",
+    "groq-sdk": "^1.6.0"
+  }
+}
