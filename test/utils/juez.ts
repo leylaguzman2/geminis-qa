@@ -318,7 +318,11 @@ export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEje
                 tokens: tokensGroq() - antes
             }
         } catch (e) {
-            const mensaje = (e instanceof Error ? e.message : String(e)).split('\n')[0]
+            const crudo = (e instanceof Error ? e.message : String(e)).split('\n')[0]
+            // El 400 de Groq trae todo lo generado (failed_generation): en el reporte basta el motivo.
+            const mensaje = /json_validate_failed|Failed to generate JSON/i.test(crudo)
+                ? 'Groq rechazó por formato el JSON que generó el juez (json_validate_failed) en todos los intentos; no se pudo reparar.'
+                : crudo.length > 300 ? `${crudo.slice(0, 300)}…` : crudo
             const tipo: ErrorJuez = e instanceof ErrorJson ? 'json' : clasificarErrorGroq(e)
             if (tipo === 'json' && intento < INTENTOS) { console.log(`  ⚠️  Juez: ${mensaje}; reintentando…`); continue }
             const textoTipo: Record<ErrorJuez, string> = { clave: 'clave de Groq inválida', '429': 'límite de solicitudes de Groq', timeout: 'Groq no contestó a tiempo', json: 'el juez no devolvió el JSON pedido', '5xx': 'error del servidor de Groq', otro: 'error inesperado' }

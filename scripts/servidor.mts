@@ -1,0 +1,436 @@
+import { spawn, spawnSync, ChildProcess } from 'child_process'
+import dotenv from 'dotenv'
+import fs from 'fs'
+import http from 'http'
+import os from 'os'
+import path from 'path'
+import { fileURLToPath } from 'url'
+
+// Panel de ejecución (npm run panel)
+//
+// Abre en el navegador una página para ejecutar los casos de prueba sin usar
+// la consola: elegir agente, un caso, varios, un bloque de 5, todos o el smoke,
+// ver la ejecución en vivo, abrir la evidencia y publicar.
+//
+// Las pruebas corren en ESTA computadora con la sesión de Gemini de quien la
+// usa (npm run sesion). Por eso cada persona corre su propio panel: así cada
+// quien prueba con su cuenta institucional.
+//
+// Seguridad:
+//   - El panel solo escucha en 127.0.0.1 (esta computadora); nadie de la red entra.
+//   - La consola solo acepta "npm run <script del package.json>" con argumentos
+//     simples (letras, números, guiones, comillas, puntos). Nada de &, |, ;, >.
+//   - No muestra ni pide claves: usa las de .env.local de cada persona.
+//
+// Opciones en .env.local:
+//   PANEL_PUERTO=4000                  puerto local
+//   QA_USUARIO=nombre.apellido@goes.gob.sv   cómo aparece quien ejecuta en el historial
+//   PANEL_REGISTRO=<carpeta>           dónde se guarda el historial del equipo
+//                                      (una carpeta compartida de Drive para ver a todos;
+//                                      por defecto, la carpeta de resultados)
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true })
+
+const PUERTO = Number(process.env.PANEL_PUERTO) || 4000
+const RAIZ = process.cwd()
+const RESULTADOS = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
+const REGISTRO = path.resolve(process.env.PANEL_REGISTRO || RESULTADOS)
+const USUARIO = (process.env.QA_USUARIO || os.userInfo().username).trim()
+const EXTRAS = path.join(RAIZ, 'agentes-extra.json')
+const WIN = process.platform === 'win32'
+const BASE_PW = 'npx playwright test --project=agentes'
+
+// ---------- utilidades ----------
+const leerJson = (archivo: string, defecto: any) => { try { return JSON.parse(fs.readFileSync(archivo, 'utf8')) } catch { return defecto } }
+const responder = (res: http.ServerResponse, codigo: number, cuerpo: any) => {
+    res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(cuerpo))
+}
+const leerCuerpo = (req: http.IncomingMessage) => new Promise<any>((ok) => {
+    let datos = ''
+    req.on('data', (c) => { datos += c; if (datos.length > 1e6) req.destroy() })
+    req.on('end', () => { try { ok(JSON.parse(datos || '{}')) } catch { ok({}) } })
+})
+const scripts = () => Object.keys(leerJson(path.join(RAIZ, 'package.json'), {}).scripts ?? {})
+
+// ---------- agentes ----------
+// Los de agents.config.ts (se leen como texto: este script no importa TypeScript)
+// más los agregados desde el panel (agentes-extra.json).
+function agentes() {
+    const texto = fs.existsSync(path.join(RAIZ, 'agents.config.ts')) ? fs.readFileSync(path.join(RAIZ, 'agents.config.ts'), 'utf8') : ''
+    const base = [...texto.matchAll(/^\s{4}(\w+):\s*\{\s*\n\s*nombre:\s*'([^']+)'/gm)].map(m => ({ clave: m[1], nombre: m[2], extra: false }))
+    const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: a.testExecution, prefijo: a.prefijo }))
+    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307' }
+    return [...base.map(a => ({ ...a, te: TE[a.clave] ?? '' })), ...extras]
+}
+
+// ---------- casos ----------
+// La lista sale de Playwright (--list), igual que npm run casos, para que coincida
+// siempre con los casos del proyecto. Grupo, Sub Test y último resultado salen
+// del historial.
+let cacheCasos: { hora: number, casos: any[] } | null = null
+function casos(refrescar = false) {
+    if (!refrescar && cacheCasos && Date.now() - cacheCasos.hora < 5 * 60_000) return cacheCasos.casos
+    const r = spawnSync(`${BASE_PW} --grep @casos --list --reporter=list`, { encoding: 'utf8', shell: true, cwd: RAIZ })
+    const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
+    const ultimo = new Map<string, any>()
+    for (const h of historial) ultimo.set(h.id, h)
+    // Sub Test y grupo de los casos importados de Jira (aunque no se hayan ejecutado).
+    const importados = new Map<string, any>()
+    const carpetaJira = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-jira')
+    if (fs.existsSync(carpetaJira)) for (const f of fs.readdirSync(carpetaJira).filter(f => /^casos-jira-.+\.json$/.test(f))) {
+        for (const c of leerJson(path.join(carpetaJira, f), {}).casos ?? []) importados.set(c.id, c)
+    }
+    const lista: any[] = []
+    for (const linea of (r.stdout ?? '').split('\n')) {
+        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+) · (.+?) · (.+?) · (.+?)\s*$/)
+        if (!m || lista.some(c => c.id === m[1])) continue
+        const h = ultimo.get(m[1])
+        lista.push({
+            id: m[1], agente: m[2], categoria: m[3], titulo: m[4],
+            grupo: h?.grupo ?? importados.get(m[1])?.grupo ?? '', jira: (h?.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? importados.get(m[1])?.jira ?? '',
+            estado: h?.estado ?? '', nota: h?.nota ?? null, fecha: h?.fecha ?? ''
+        })
+    }
+    cacheCasos = { hora: Date.now(), casos: lista }
+    return lista
+}
+
+// ---------- ejecución (una a la vez) ----------
+interface Ejecucion {
+    id: string, inicio: string, fin?: string, usuario: string, titulo: string, comando: string,
+    agente?: string, total: number, hechos: number, actual: string,
+    conteo: { PASADO: number, 'CON ERROR': number, 'NO EVALUADO': number, 'NO REPRODUCIDO': number },
+    lineas: string[], codigo?: number | null, detenida?: boolean, despues: string[]
+}
+let ejecucion: Ejecucion | null = null
+let proceso: ChildProcess | null = null
+const oyentes = new Set<http.ServerResponse>()
+const emitir = (tipo: string, datos: any) => { for (const r of oyentes) r.write(`event: ${tipo}\ndata: ${JSON.stringify(datos)}\n\n`) }
+const resumen = () => ejecucion && { ...ejecucion, lineas: undefined, corriendo: !!proceso }
+
+function iniciar(titulo: string, comando: string, env: Record<string, string>, total: number, agente?: string, despues: string[] = []) {
+    if (proceso) return 'Ya hay una ejecución en curso. Espere a que termine o deténgala.'
+    ejecucion = {
+        id: new Date().toISOString(), inicio: new Date().toISOString(), usuario: USUARIO, titulo, comando, agente,
+        total, hechos: 0, actual: '', conteo: { PASADO: 0, 'CON ERROR': 0, 'NO EVALUADO': 0, 'NO REPRODUCIDO': 0 }, lineas: [], despues
+    }
+    correr(comando, env)
+    emitir('estado', resumen())
+    return ''
+}
+
+function correr(comando: string, env: Record<string, string>) {
+    const e = ejecucion!
+    const linea = (texto: string) => {
+        e.lineas.push(texto)
+        if (e.lineas.length > 5000) e.lineas.splice(0, 1000)
+        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+) ·/)
+        if (inicio) e.actual = inicio[1]
+        const fin = texto.match(/📋 Estado: (PASADO|CON ERROR|NO EVALUADO|NO REPRODUCIDO)/)
+        if (fin) { e.hechos++; e.conteo[fin[1] as keyof Ejecucion['conteo']]++ }
+        emitir('linea', texto)
+        if (inicio || fin) emitir('estado', resumen())
+    }
+    linea(`> ${comando}`)
+    proceso = spawn(comando, { cwd: RAIZ, shell: true, env: { ...process.env, ...env, FORCE_COLOR: '0' }, detached: !WIN })
+    let resto = ''
+    const leer = (b: Buffer) => {
+        const partes = (resto + b.toString('utf8')).replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)
+        resto = partes.pop() ?? ''
+        partes.forEach(linea)
+    }
+    proceso.stdout?.on('data', leer)
+    proceso.stderr?.on('data', leer)
+    proceso.on('close', (codigo) => {
+        if (resto) linea(resto)
+        resto = ''
+        proceso = null
+        // Pasos que el usuario pidió al terminar (publicar dashboard, vista previa de Jira).
+        const siguiente = e.detenida ? undefined : e.despues.shift()
+        if (siguiente) { linea(''); correr(siguiente, {}); return }
+        e.codigo = codigo
+        e.fin = new Date().toISOString()
+        linea(e.detenida ? '⏹ Ejecución detenida por el usuario.' : `✔ Terminó (código ${codigo}).`)
+        guardarRegistro(e)
+        cacheCasos = null
+        emitir('estado', resumen())
+    })
+}
+
+function detener() {
+    if (!proceso?.pid || !ejecucion) return
+    ejecucion.detenida = true
+    if (WIN) spawnSync(`taskkill /pid ${proceso.pid} /T /F`, { shell: true })
+    else try { process.kill(-proceso.pid, 'SIGTERM') } catch { proceso.kill('SIGTERM') }
+}
+
+// Historial del equipo: un archivo por persona (sin choques al escribir en Drive).
+const archivoRegistro = () => path.join(REGISTRO, `panel-ejecuciones-${USUARIO.replace(/[^\w.@-]/g, '_')}.json`)
+function guardarRegistro(e: Ejecucion) {
+    try {
+        fs.mkdirSync(REGISTRO, { recursive: true })
+        const propios = leerJson(archivoRegistro(), [])
+        propios.push({ inicio: e.inicio, fin: e.fin, usuario: e.usuario, titulo: e.titulo, agente: e.agente ?? '', comando: e.comando, total: e.total, conteo: e.conteo, detenida: !!e.detenida })
+        fs.writeFileSync(archivoRegistro(), JSON.stringify(propios.slice(-500), null, 2))
+    } catch (err) { console.log('⚠️  No se pudo guardar el historial del panel:', err) }
+}
+function historialEquipo() {
+    if (!fs.existsSync(REGISTRO)) return []
+    return fs.readdirSync(REGISTRO).filter(f => /^panel-ejecuciones-.+\.json$/.test(f))
+        .flatMap(f => leerJson(path.join(REGISTRO, f), [])).sort((a: any, b: any) => String(b.inicio).localeCompare(a.inicio)).slice(0, 200)
+}
+
+// ---------- comandos permitidos ----------
+// Solo "npm run <script>" del package.json, con argumentos simples.
+function validarComando(cmd: string): string {
+    const limpio = String(cmd || '').trim().replace(/\s+/g, ' ')
+    const m = limpio.match(/^npm run ([\w:.-]+)(?: (.*))?$/)
+    if (!m) return 'Solo se aceptan comandos del proyecto: npm run <script>'
+    // Estos esperan respuestas por teclado: en el panel se quedarían colgados.
+    const INTERACTIVOS: Record<string, string> = { casos: 'use la pestaña «Ejecutar» o «npm run caso <ID>»', sesion: 'ejecútelo en PowerShell: abre Chrome para iniciar sesión y espera Enter', panel: 'el panel ya está abierto' }
+    if (INTERACTIVOS[m[1]]) return `"npm run ${m[1]}" no se puede usar desde el panel: ${INTERACTIVOS[m[1]]}.`
+    if (!scripts().includes(m[1])) return `"${m[1]}" no es un script de este proyecto. Disponibles: ${scripts().join(', ')}`
+    if (m[2] && !/^[\w\s"'.,:@/=-]*$/.test(m[2])) return 'Los argumentos solo pueden tener letras, números, espacios, comillas, puntos, guiones y dos puntos.'
+    return ''
+}
+
+// ---------- agregar agente ----------
+async function agregarAgente(d: any): Promise<string> {
+    const nombre = String(d.nombre || '').trim(), id = String(d.id || '').trim()
+    const te = String(d.te || '').trim().toUpperCase(), prefijo = String(d.prefijo || '').trim().toUpperCase()
+    if (!nombre || !/^\d{6,}$/.test(id) || !/^GOOG-\d+$/.test(te) || !/^[A-Z]{2,6}$/.test(prefijo)) {
+        return 'Revise los datos: nombre, ID numérico del agente, Test Execution (GOOG-123) y prefijo de 2 a 6 letras.'
+    }
+    const clave = prefijo.toLowerCase()
+    const lista = leerJson(EXTRAS, []) as any[]
+    if (agentes().some(a => a.clave === clave || a.nombre === nombre)) return 'Ya existe un agente con ese nombre o prefijo.'
+    lista.push({ clave, nombre, id, testExecution: te, prefijo, ficha: String(d.ficha || '').trim(), funcion: String(d.funcion || '').trim(), agregado: new Date().toISOString(), por: USUARIO })
+    fs.writeFileSync(EXTRAS, JSON.stringify(lista, null, 2))
+    // Trae sus casos de los Sub Tests del Test Execution (solo lectura en Jira).
+    iniciar(`Importar casos de ${nombre} (${te})`, `node scripts/importar-jira.mts --agente ${clave} --te ${te} --prefijo ${prefijo}`, {}, 0, nombre)
+    return ''
+}
+
+// ---------- Excel de casos (npm run excel) ----------
+// Cada agente tiene su Excel en .env.local: EXCEL_CASOS_SAS, EXCEL_CASOS_FINANZAS, EXCEL_CASOS_NEXTGEN…
+const excelDe = (clave: string) => (process.env[`EXCEL_CASOS_${clave.toUpperCase()}`] || '').trim().replace(/^["']|["']$/g, '')
+function comandoExcel(clave: string): { comando?: string, error?: string } {
+    const ruta = excelDe(clave)
+    if (!ruta) return { error: `Falta EXCEL_CASOS_${clave.toUpperCase()} en .env.local (ruta del Excel de casos de ese agente).` }
+    if (/["&|<>^%]/.test(ruta)) return { error: 'La ruta del Excel tiene caracteres no permitidos.' }
+    return { comando: `npm run excel -- --excel "${ruta}"` }
+}
+
+// ---------- Bugs para re-test (Jira, solo lectura) ----------
+// Bugs del proyecto en los estados pedidos (por defecto «LISTA PARA QA») con los
+// Sub Tests vinculados, para volver a ejecutar esos casos.
+const ESTADOS_BUG = ['LISTA PARA QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA']
+let cacheBugs: { hora: number, clave: string, bugs: any[] } | null = null
+async function bugs(estados: string[], refrescar = false) {
+    const clave = estados.join('|')
+    if (!refrescar && cacheBugs?.clave === clave && Date.now() - cacheBugs.hora < 2 * 60_000) return cacheBugs.bugs
+    if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) throw new Error('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
+    const base = (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, '')
+    const auth = Buffer.from(`${process.env.JIRA_EMAIL}:${process.env.JIRA_API_TOKEN}`).toString('base64')
+    const proyecto = (process.env.JIRA_PROYECTO || 'GOOG').replace(/[^A-Z0-9]/gi, '')
+    const jql = `project = ${proyecto} AND issuetype = Bug AND status in (${estados.map(e => `"${e}"`).join(', ')}) ORDER BY updated DESC`
+    const lista: any[] = []
+    let token = ''
+    do {
+        const r = await fetch(`${base}/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=summary,status,issuelinks,updated&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`,
+            { headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' } })
+        if (r.status === 401) throw new Error('Jira rechazó las credenciales (JIRA_EMAIL / JIRA_API_TOKEN).')
+        if (!r.ok) throw new Error(`Jira respondió ${r.status} al buscar bugs.`)
+        const d: any = await r.json()
+        for (const i of d.issues ?? []) {
+            const vinculados = (i.fields?.issuelinks ?? []).map((l: any) => l.outwardIssue ?? l.inwardIssue).filter(Boolean)
+                .map((o: any) => ({ clave: o.key, estado: o.fields?.status?.name ?? '', tipo: o.fields?.issuetype?.name ?? '' }))
+            lista.push({ clave: i.key, resumen: i.fields?.summary ?? '', estado: i.fields?.status?.name ?? '', actualizado: i.fields?.updated ?? '', vinculados })
+        }
+        token = d.isLast === false ? d.nextPageToken ?? '' : ''
+    } while (token)
+    cacheBugs = { hora: Date.now(), clave, bugs: lista }
+    return lista
+}
+
+// ---------- Generar casos desde un documento (npm run generar) ----------
+// El documento llega desde el navegador (no hace falta la ruta: sirve cualquier
+// carpeta, también las de Google Drive para escritorio) y se guarda en .panel/generar.
+const GENERAR = path.join(RAIZ, '.panel', 'generar')
+const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buffer | null>((ok) => {
+    const partes: Buffer[] = []
+    let total = 0
+    req.on('data', (c: Buffer) => { total += c.length; if (total > max) { ok(null); req.destroy() } else partes.push(c) })
+    req.on('end', () => ok(Buffer.concat(partes)))
+})
+const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
+
+// ---------- servidor ----------
+const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+
+const servidor = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host}`)
+    try {
+        if (req.method === 'GET' && url.pathname === '/') {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            return res.end(fs.readFileSync(PAGINA))
+        }
+        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim() })
+        if (url.pathname === '/api/casos') return responder(res, 200, casos(url.searchParams.has('refrescar')))
+        if (url.pathname === '/api/historial') return responder(res, 200, historialEquipo())
+        if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
+        if (url.pathname === '/api/resultados') {
+            // Lo que dejó en el historial la última ejecución (o los últimos 30 casos).
+            const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
+            const desde = ejecucion?.inicio ?? ''
+            const filas = (desde ? historial.filter(h => h.fecha >= desde) : historial.slice(-30)).reverse()
+            return responder(res, 200, filas.map(h => ({ id: h.id, titulo: h.titulo, agente: h.agente, jira: (h.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', estado: h.estado, nota: h.nota ?? null, repeticiones: h.repeticiones ?? '', motivo: (h.errores ?? [])[0] ?? '', archivo: h.archivo ?? '', fecha: h.fecha })))
+        }
+        if (url.pathname === '/api/eventos') {
+            res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
+            res.write(`event: estado\ndata: ${JSON.stringify(resumen())}\n\n`)
+            oyentes.add(res)
+            req.on('close', () => oyentes.delete(res))
+            return
+        }
+        if (url.pathname.startsWith('/evidencia/')) {
+            // Word/PDF de la carpeta de resultados (sin salir de ella).
+            const relativo = decodeURIComponent(url.pathname.slice('/evidencia/'.length))
+            const archivo = path.resolve(RESULTADOS, relativo)
+            if (!archivo.startsWith(RESULTADOS + path.sep) || !/\.(pdf|docx)$/i.test(archivo) || !fs.existsSync(archivo)) { res.writeHead(404); return res.end('No encontrado') }
+            res.writeHead(200, { 'Content-Type': archivo.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(archivo))}` })
+            return fs.createReadStream(archivo).pipe(res)
+        }
+        if (url.pathname === '/api/bugs') {
+            const pedidos = String(url.searchParams.get('estados') || 'LISTA PARA QA').split('|').filter(e => ESTADOS_BUG.includes(e))
+            try {
+                const lista = await bugs(pedidos.length ? pedidos : ['LISTA PARA QA'], url.searchParams.get('refrescar') === '1')
+                return responder(res, 200, { estados: ESTADOS_BUG, jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), bugs: lista })
+            } catch (e: any) { return responder(res, 502, { error: e.message }) }
+        }
+        if (url.pathname === '/api/generar/propuesta') {
+            const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
+            return responder(res, 200, leerJson(path.join(GENERAR, `propuesta-${clave}.json`), {}))
+        }
+        if (req.method !== 'POST') { res.writeHead(404); return res.end() }
+
+        if (url.pathname === '/api/generar/documento') {
+            const agente = agentes().find(a => a.clave === url.searchParams.get('agente'))
+            const nombre = nombreSeguro(url.searchParams.get('nombre') || '')
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (!/\.(pdf|docx|txt|md)$/i.test(nombre)) return responder(res, 400, { error: 'Use un PDF o un Word (.docx). Un Google Docs se descarga como PDF o Word.' })
+            if (proceso) return responder(res, 409, { error: 'Ya hay una ejecución en curso. Espere a que termine o deténgala.' })
+            const datos = await leerBinario(req, 25 * 1024 * 1024)
+            if (!datos?.length) return responder(res, 400, { error: 'El documento está vacío o pesa más de 25 MB.' })
+            const carpeta = path.join(GENERAR, 'documentos')
+            fs.mkdirSync(carpeta, { recursive: true })
+            const ruta = path.join(carpeta, `${agente.clave}-${new Date().toISOString().replace(/[:.]/g, '-')}-${nombre}`)
+            fs.writeFileSync(ruta, datos)
+            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+
+        const d = await leerCuerpo(req)
+
+        if (url.pathname === '/api/generar/crear') {
+            // Solo llega aquí después de la vista previa y de «Confirmar creación en Jira».
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            const propuesta = leerJson(path.join(GENERAR, `propuesta-${agente.clave}.json`), {})
+            const permitidos = new Map<string, any>((propuesta.nuevos ?? []).map((n: any) => [n.codigo, n]))
+            const casos = (Array.isArray(d.casos) ? d.casos : []).filter((c: any) => permitidos.has(c?.codigo)).map((c: any) => ({
+                codigo: c.codigo,
+                pregunta: String(c.pregunta || '').trim().slice(0, 400),
+                esperado: String(c.esperado || '').trim().slice(0, 2000),
+                grupo: String(c.grupo || 'Típico'),
+                criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6),
+                fuente: String(permitidos.get(c.codigo).fuente || ''),
+                critico: !!c.critico
+            })).filter((c: any) => c.pregunta && c.esperado)
+            if (!casos.length) return responder(res, 400, { error: 'Marque al menos un caso nuevo con pregunta y resultado esperado.' })
+            if (d.confirmar !== true) return responder(res, 400, { error: 'Falta la confirmación.' })
+            fs.mkdirSync(GENERAR, { recursive: true })
+            const archivo = path.join(GENERAR, `crear-${agente.clave}.json`)
+            fs.writeFileSync(archivo, JSON.stringify({ documento: propuesta.documento, por: USUARIO, fecha: new Date().toISOString(), casos }, null, 2))
+            const e = iniciar(`Crear ${casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --crear "${archivo}" --confirmar`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+
+        if (url.pathname === '/api/ejecutar') {
+            const env: Record<string, string> = {}
+            if ([1, 3, 5].includes(Number(d.repeticiones))) env.REPETICIONES = String(d.repeticiones)
+            if (['no', 'caso', 'agente'].includes(d.fuente)) env.JUEZ_FUENTE = d.fuente
+            if (['low', 'medium', 'high'].includes(d.razonamiento)) env.JUEZ_RAZONAMIENTO = d.razonamiento
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            const despues: string[] = []
+            if (d.excel) {
+                const x = comandoExcel(agente.clave)
+                if (x.error) return responder(res, 400, { error: x.error })
+                despues.push(x.comando!)
+            }
+            if (d.publicar) {
+                if (!(process.env.DASHBOARD_CARPETA || '').trim()) return responder(res, 400, { error: 'Para publicar en el dashboard falta DASHBOARD_CARPETA en .env.local (la carpeta de Google Drive para escritorio).' })
+                despues.push('npm run dashboard')
+            }
+            if (d.jira) despues.push(`npm run jira:evidencia -- --agente ${agente.clave}`)   // solo vista previa: se confirma aparte
+            let error = ''
+            if (d.modo === 'smoke') {
+                const smoke = scripts().includes(`test:smoke:${agente.clave}`) ? `npm run test:smoke:${agente.clave}` : ''
+                if (!smoke) return responder(res, 400, { error: `${agente.nombre} todavía no tiene smoke (test:smoke:${agente.clave}).` })
+                error = iniciar(`Smoke · ${agente.nombre}`, smoke, env, 0, agente.nombre, despues)
+            } else {
+                const validos = new Set(casos().filter(c => c.agente === agente.nombre).map(c => c.id))
+                const ids = (d.modo === 'todos' ? [...validos] : (d.ids ?? []).filter((x: string) => validos.has(x)))
+                if (!ids.length) return responder(res, 400, { error: 'Elija al menos un caso.' })
+                const patron = ids.map((x: string) => `${x} · `).join('|')
+                const bugsRetest = (Array.isArray(d.bugs) ? d.bugs : []).filter((b: any) => /^[A-Z]+-\d+$/.test(String(b))).slice(0, 20)
+                const titulo = d.modo === 'todos' ? `Todos los casos · ${agente.nombre}`
+                    : d.modo === 'bugs' ? `Re-test de bugs${bugsRetest.length ? ` ${bugsRetest.join(', ')}` : ''} · ${ids.length} ${ids.length === 1 ? 'caso' : 'casos'} · ${agente.nombre}`
+                    : `${ids.length === 1 ? ids[0] : `${ids.length} casos`} · ${agente.nombre}`
+                error = iniciar(titulo, `${BASE_PW} --grep "${patron}"`, env, ids.length, agente.nombre, despues)
+            }
+            return error ? responder(res, 409, { error }) : responder(res, 200, resumen())
+        }
+        if (url.pathname === '/api/comando') {
+            const error = validarComando(d.comando)
+            if (error) return responder(res, 400, { error })
+            const e = iniciar(`Consola · ${String(d.comando).trim()}`, String(d.comando).trim().replace(/\s+/g, ' '), {}, 0)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+        if (url.pathname === '/api/jira-confirmar') {
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            const e = iniciar(`Subir evidencia PASADO a Jira · ${agente.nombre}`, `npm run jira:evidencia -- --agente ${agente.clave} --confirmar`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+        if (url.pathname === '/api/excel') {
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            const x = comandoExcel(agente.clave)
+            if (x.error) return responder(res, 400, { error: x.error })
+            const e = iniciar(`Actualizar Excel · ${agente.nombre}`, x.comando!, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+        if (url.pathname === '/api/detener') { detener(); return responder(res, 200, { ok: true }) }
+        if (url.pathname === '/api/agentes') {
+            const error = await agregarAgente(d)
+            return error ? responder(res, 400, { error }) : responder(res, 200, { ok: true, agentes: agentes() })
+        }
+        if (url.pathname === '/api/abrir-carpeta') {
+            spawn(WIN ? `explorer "${RESULTADOS}"` : `xdg-open "${RESULTADOS}"`, { shell: true, detached: true }).unref()
+            return responder(res, 200, { ok: true })
+        }
+        res.writeHead(404); res.end()
+    } catch (err) {
+        responder(res, 500, { error: err instanceof Error ? err.message : String(err) })
+    }
+})
+
+servidor.listen(PUERTO, '127.0.0.1', () => {
+    const direccion = `http://localhost:${PUERTO}`
+    console.log(`\n🧪 Panel de ejecución QA listo en ${direccion}  (usuario: ${USUARIO})`)
+    console.log('   Deje esta ventana abierta mientras use el panel. Para cerrarlo: Ctrl + C\n')
+    if (!process.argv.includes('--sin-abrir')) spawn(WIN ? `start "" "${direccion}"` : `xdg-open ${direccion}`, { shell: true, detached: true, stdio: 'ignore' }).unref()
+})

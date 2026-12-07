@@ -114,7 +114,18 @@ export function matrizDe(r: ResultadoCaso): MatrizHistorial {
 // Veredicto del CASO, separado del juez: un caso puede tener 5/5 del juez y no
 // aprobar porque falló una regla fija (por ejemplo, trato de usted) o porque no
 // alcanzó las repeticiones necesarias. Así el Word/PDF no dice «APROBADO» a secas.
+// Pruebas funcionales del portal (p. ej. inicio de sesión): no usan el juez; cada
+// «turno» es un paso de pantalla y sus verificaciones deciden el caso.
+export const esFuncional = (r: { tipoPrueba?: string }) => /^Funcional/.test(r.tipoPrueba ?? '')
+
 export function veredictoCaso(r: ResultadoCaso): { texto: string, corto: string, aprobado: boolean } {
+    if (esFuncional(r)) {
+        const fallas = r.turnos.flatMap(t => t.verificaciones.filter(v => !v.ok).map(v => v.regla))
+        if (r.estado === 'PASADO') return { texto: 'Caso: APROBADO: todas las verificaciones de pantalla cumplen.', corto: 'Caso: aprobado', aprobado: true }
+        if (r.estado === 'CON ERROR') return { texto: `Caso: NO APROBADO: ${fallas.length} verificación(es) no cumple(n): ${fallas.join('; ') || r.errores[0] || '—'}.`, corto: `Caso: no aprobado (${fallas.length || 1} verificación/es)`, aprobado: false }
+        if (r.estado === 'NO EVALUADO') return { texto: `Caso: NO EVALUADO: ${r.errores[0] ?? 'no se ejecutó automáticamente'}.`, corto: 'Caso: no evaluado (manual)', aprobado: false }
+        return { texto: `Caso: NO REPRODUCIDO: la prueba no pudo completar los pasos (no es un resultado del portal). ${r.errores[0] ?? ''}`.trim(), corto: 'Caso: no reproducido', aprobado: false }
+    }
     const reps = r.repeticiones ?? []
     const pasadas = reps.filter(x => x.estado === 'PASADO').length
     const conteo = reps.length ? ` (${pasadas} de ${reps.length} repeticiones aprobadas; necesitaba ${r.aprobacionesNecesarias})` : ''
@@ -134,6 +145,21 @@ export function veredictoCaso(r: ResultadoCaso): { texto: string, corto: string,
 }
 
 export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
+    if (esFuncional(r)) {
+        const caso = veredictoCaso(r)
+        const todas = r.turnos.flatMap((t, i) => t.verificaciones.map(v => ({ paso: i + 1, v })))
+        const lineas: Evaluacion['lineas'] = [
+            { texto: caso.texto, negrita: true, marca: caso.aprobado ? 'ok' : r.estado === 'CON ERROR' ? 'falla' : 'neutro' },
+            { texto: 'Prueba funcional del portal: no usa el juez. El caso aprueba si todas las verificaciones de pantalla cumplen.' }
+        ]
+        if (todas.length) lineas.push({ texto: `Verificaciones: ${todas.filter(x => x.v.ok).length} de ${todas.length} cumplen.`, negrita: true })
+        for (const e of r.errores.filter(e => !todas.some(x => !x.v.ok && e.includes(x.v.regla)))) lineas.push({ texto: e, marca: r.estado === 'CON ERROR' ? 'falla' : 'neutro' })
+        const tablas: TablaEvaluacion[] = todas.length ? [{
+            titulo: 'Verificaciones de pantalla', cabecera: ['Paso', 'Verificación', 'Resultado', 'Detalle'], anchos: [8, 44, 14, 34],
+            filas: todas.map(x => [{ texto: String(x.paso) }, { texto: x.v.regla }, x.v.ok ? { texto: 'Cumple', marca: 'ok' } : { texto: 'No cumple', marca: 'falla' }, { texto: x.v.fragmento ? `«${x.v.fragmento}»` : '—' }])
+        }] : []
+        return { lineas, tablas, pie: [] }
+    }
     const j = r.juez
     const reps = r.repeticiones ?? []
     const lineas: Evaluacion['lineas'] = []

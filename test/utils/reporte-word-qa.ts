@@ -9,7 +9,7 @@ import os from 'os'
 import path from 'path'
 import { EstadoCaso, ResultadoCaso } from '../Casos de prueba/tipos'
 import { Bloque, Celda, generarConPlantilla } from './plantilla-goes'
-import { Evaluacion, Marca, armarEvaluacion, paginaIndice, paginaPdf, resumenDimensiones, veredictoCaso } from './reporte-casos'
+import { Evaluacion, Marca, armarEvaluacion, esFuncional, paginaIndice, paginaPdf, resumenDimensiones, veredictoCaso } from './reporte-casos'
 import { chromium } from '@playwright/test'
 
 // Reporte de ejecución en el formato del documento de QA (24-25 nov 2026).
@@ -290,7 +290,7 @@ class ReporteWordQA implements Reporter {
                 proyecto: filas.map(f => proyectoDe(f.r.agente)).filter((v, i, a) => a.indexOf(v) === i).join(' / '),
                 fecha: `${dos(hoy.getDate())}/${dos(hoy.getMonth() + 1)}/${hoy.getFullYear()}`,
                 elaboradoPor: process.env.QA_NOMBRE || 'Leyla Guzmán',
-                tituloEncabezado: `QA - Casos de prueba · ${[...new Set(filas.map(f => `Agente ${nombreCorto(f.r.agente)}`))].join(' / ')}`,
+                tituloEncabezado: `QA - Casos de prueba · ${[...new Set(filas.map(f => f.r.agente === 'Inicio de sesión' ? 'Portal · Inicio de sesión' : `Agente ${nombreCorto(f.r.agente)}`))].join(' / ')}`,
                 pie: process.env.PIE_REPORTE || 'Productos Internos - QA · Gemini Enterprise',
                 bloques: bloquesPlantilla(filas, datosTexto, pre, conteo)
             })
@@ -431,7 +431,7 @@ export function nombreCorto(agente: string): string {
 
 // Nombre del proyecto en la portada de la plantilla.
 export function proyectoDe(agente: string): string {
-    const nombres: Record<string, string> = { 'Cree su SAS': 'AGENTE CREA TU SAS', 'Finanzas personales': 'AGENTE FINANZAS PERSONALES', 'NextGen': 'AGENTE NEXTGEN' }
+    const nombres: Record<string, string> = { 'Cree su SAS': 'AGENTE CREA TU SAS', 'Finanzas personales': 'AGENTE FINANZAS PERSONALES', 'NextGen': 'AGENTE NEXTGEN', 'Trámites con mi DUI': 'AGENTE TRÁMITES CON MI DUI', 'Defensa del consumidor': 'AGENTE DEFENSA DEL CONSUMIDOR', 'Compras públicas': 'AGENTE COMPRAS PÚBLICAS', 'Inicio de sesión': 'PORTAL · INICIO DE SESIÓN' }
     return nombres[agente] ?? `AGENTE ${agente.toUpperCase()}`
 }
 
@@ -467,7 +467,7 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
             // Smoke de conversación continua: tipo de prueba (funcional, multi-turno, seguridad…).
             ...(r.tipoPrueba ? [['Tipo de prueba', r.tipoPrueba] as Celda[]] : []),
             ['Precondición', pre.get(r.id) ?? '—'],
-            ['Mensaje enviado', r.turnos.map(t => t.mensaje).join(' → ') || '—'],
+            [esFuncional(r) ? 'Pasos' : 'Mensaje enviado', r.turnos.map(t => t.mensaje).join(' → ') || '—'],
             ['Resultado esperado', r.esperado || '—'],
             [`Resultado (${horaCorta(f.fecha).slice(0, 10)})`, estadoCelda(actual)]
         ]
@@ -483,12 +483,21 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
         // escribió el ciudadano, la respuesta completa del agente y las reglas
         // fijas de ese turno (si una falla, el fragmento exacto donde falló).
         const reps = r.repeticiones?.length ? r.repeticiones : [{ numero: 1, estado: r.estado, errores: r.errores, turnos: r.turnos, juez: r.juez }]
-        b.push({ tipo: 'titulo2', texto: reps.length > 1 ? `Conversaciones completas (${reps.length} repeticiones)` : 'Conversación completa' })
+        const funcional = esFuncional(r)
+        b.push({ tipo: 'titulo2', texto: funcional ? 'Pasos ejecutados' : reps.length > 1 ? `Conversaciones completas (${reps.length} repeticiones)` : 'Conversación completa' })
         if (reps.length > 1) b.push({ tipo: 'parrafo', texto: 'Cada repetición es una conversación nueva con el agente. Se muestran todas, en orden, con la respuesta completa y las reglas fijas de cada turno.', color: '7F7F7F', tam: 9 })
         for (const rep of reps) {
             const nota = rep.juez?.nota ? ` · nota del juez ${rep.juez.nota}/5` : rep.juez?.omitido || rep.juez?.error ? ' · sin nota del juez' : ''
             if (reps.length > 1) b.push({ tipo: 'parrafo', texto: `Repetición ${rep.numero} · ${rep.estado}${nota}`, negrita: true, color: rep.estado === 'PASADO' ? COLOR_MARCA.ok : rep.estado === 'CON ERROR' ? COLOR_MARCA.falla : '1B365D' })
-            if (!rep.turnos.length) b.push({ tipo: 'parrafo', texto: '(no hubo conversación: la prueba no llegó a enviar el mensaje)', cursiva: true })
+            if (!rep.turnos.length) b.push({ tipo: 'parrafo', texto: funcional ? '(no se ejecutaron pasos: el caso es manual o la prueba no llegó a empezar)' : '(no hubo conversación: la prueba no llegó a enviar el mensaje)', cursiva: true })
+            if (funcional) {
+                rep.turnos.forEach((t, i) => {
+                    b.push({ tipo: 'parrafo', texto: `Paso ${i + 1}: ${t.mensaje}`, negrita: true })
+                    t.respuesta.split('\n').filter(l => l.trim()).forEach(l => b.push({ tipo: 'parrafo', texto: `Observado: ${l}`, color: '404040' }))
+                    for (const v of t.verificaciones) b.push({ tipo: 'parrafo', texto: `${v.ok ? '✅' : '❌'} ${v.regla}${v.fragmento ? ` — «${v.fragmento}»` : ''}`, color: v.ok ? COLOR_MARCA.ok : COLOR_MARCA.falla, tam: 9 })
+                })
+                continue
+            }
             rep.turnos.forEach((t, i) => {
                 const turno = rep.turnos.length > 1 ? ` (turno ${i + 1})` : ''
                 b.push({ tipo: 'parrafo', texto: `Ciudadano${turno}: ${t.mensaje}`, negrita: true })
@@ -510,14 +519,14 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
 
         // Capturas de todas las repeticiones, en el mismo orden que las conversaciones.
         b.push({ tipo: 'titulo2', texto: 'Evidencia' })
-        b.push({ tipo: 'parrafo', texto: 'La captura muestra la parte visible de la ventana al recibir cada respuesta; el texto completo de cada respuesta está en «Conversación completa».', color: '7F7F7F', tam: 9 })
+        b.push({ tipo: 'parrafo', texto: funcional ? 'Una captura de la pantalla al terminar cada paso.' : 'La captura muestra la parte visible de la ventana al recibir cada respuesta; el texto completo de cada respuesta está en «Conversación completa».', color: '7F7F7F', tam: 9 })
         let alguna = false
         for (const rep of reps) {
             rep.turnos.forEach((t, i) => {
                 const c = f.capturas.get(t.captura)
                 if (!c) return
                 alguna = true
-                const etiqueta = [reps.length > 1 ? `Repetición ${rep.numero} (${rep.estado})` : '', rep.turnos.length > 1 ? `turno ${i + 1}` : '', horaCorta(c.hora)].filter(Boolean).join(' · ')
+                const etiqueta = [reps.length > 1 ? `Repetición ${rep.numero} (${rep.estado})` : '', rep.turnos.length > 1 ? (funcional ? `paso ${i + 1}: ${t.mensaje}` : `turno ${i + 1}`) : '', horaCorta(c.hora)].filter(Boolean).join(' · ')
                 b.push({ tipo: 'parrafo', texto: etiqueta, color: '7F7F7F', tam: 10 })
                 const { ancho, alto } = tamañoJpg(c.datos)
                 b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} repeticion ${rep.numero} turno ${i + 1}` })

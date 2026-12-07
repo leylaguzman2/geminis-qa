@@ -38,6 +38,12 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
 
 - **Ejecutar**: elija el agente, qué ejecutar (un caso, varios, un bloque de 5,
   todos o el smoke), las repeticiones y contra qué compara el juez. Pulse Ejecutar.
+- **Re-test de bugs** (en «Ejecutar», paso 2): lista los bugs de Jira en el estado
+  elegido (por defecto «Lista para QA»; también Rechazado QA, En curso, Por hacer,
+  Finalizada) con el Sub Test vinculado. Al marcar un bug se ejecuta su caso con las
+  opciones de siempre. Jira solo se lee: el panel no cambia el estado del bug ni del
+  Sub Test. Un bug sin Sub Test vinculado, o cuyo Sub Test no está en los casos del
+  panel, aparece abajo como «Sin caso en el panel».
 - **Generar casos**: lea un PDF o Word (de cualquier carpeta, también de Google
   Drive para escritorio) y el panel propone casos nuevos comparándolos con los Sub
   Tests que ya están en Jira (solo lectura). También avisa de casos existentes que

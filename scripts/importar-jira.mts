@@ -37,7 +37,13 @@ const AGENTES: Record<string, { prefijo: string, excelPorDefecto?: string }> = {
     sas: { prefijo: 'SAS', excelPorDefecto: process.env.EXCEL_CASOS_SAS },
     finanzas: { prefijo: 'FIN', excelPorDefecto: process.env.EXCEL_CASOS_FINANZAS },
     // NextGen (GOOG-307): C-01 → NG-C-01 · SEG-NG-01 → NG-SEG-01
-    nextgen: { prefijo: 'NG', excelPorDefecto: process.env.EXCEL_CASOS_NEXTGEN }
+    nextgen: { prefijo: 'NG', excelPorDefecto: process.env.EXCEL_CASOS_NEXTGEN },
+    // Trámites con mi DUI (HU GOOG-486): C-01 → DUI-C-01
+    dui: { prefijo: 'DUI', excelPorDefecto: process.env.EXCEL_CASOS_DUI },
+    // Defensa del consumidor (HU GOOG-488): C-01 → DEF-C-01
+    consumidor: { prefijo: 'DEF', excelPorDefecto: process.env.EXCEL_CASOS_CONSUMIDOR },
+    // Compras públicas (HU GOOG-178): C-01 → COMP-C-01
+    compras: { prefijo: 'COMP', excelPorDefecto: process.env.EXCEL_CASOS_COMPRAS }
 }
 // Agentes agregados desde el panel (npm run panel → «Agregar agente»).
 try {

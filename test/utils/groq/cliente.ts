@@ -62,6 +62,72 @@ export const tokensGroq = () => consumoGroq.tokensEntrada + consumoGroq.tokensSa
 export type Razonamiento = 'low' | 'medium' | 'high'
 const aceptaRazonamiento = () => /gpt-oss/i.test(groqConfig.model)
 
+// Groq valida el JSON que genera el modelo (response_format json_object). Si el
+// modelo se equivoca en un carácter (p. ej. abre un «{» de más entre dos claves),
+// Groq responde 400 json_validate_failed pero manda lo generado en
+// failed_generation. Se intenta reparar ese texto; si no se puede, se reintenta.
+function generacionFallida(error: any): string | undefined {
+    const directo = error?.error?.error?.failed_generation ?? error?.error?.failed_generation
+    if (typeof directo === 'string') return directo
+    const texto = String(error?.message ?? '')
+    const i = texto.indexOf('{')
+    if (i < 0) return undefined
+    try { return JSON.parse(texto.slice(i))?.error?.failed_generation } catch { return undefined }
+}
+const esJsonFallido = (error: any) => Number(error?.status) === 400 && /json_validate_failed|Failed to generate JSON/i.test(`${error?.message ?? ''} ${JSON.stringify(error?.error ?? '')}`)
+
+// Arreglos mínimos y seguros: solo se acepta el resultado si queda un objeto JSON válido.
+export function repararJson(texto: string): string | undefined {
+    const valido = (t: string) => { try { const v = JSON.parse(t); return v && typeof v === 'object' && !Array.isArray(v) } catch { return false } }
+    // Llaves sobrantes o faltantes al final, contando solo fuera de las cadenas.
+    const balancear = (t: string) => {
+        let abiertas = 0, enCadena = false, escape = false
+        for (const c of t) {
+            if (escape) { escape = false; continue }
+            if (c === '\\') { escape = enCadena; continue }
+            if (c === '"') enCadena = !enCadena
+            else if (!enCadena && c === '{') abiertas++
+            else if (!enCadena && c === '}') abiertas--
+        }
+        let r = t.trim()
+        while (abiertas < 0 && r.endsWith('}')) { r = r.slice(0, -1).trimEnd(); abiertas++ }
+        return abiertas > 0 ? r + '}'.repeat(abiertas) : r
+    }
+    // «…},{"clave":…» DENTRO de un objeto (no de una lista): ese «{» sobra, y
+    // también la «}» que lo cierra. Se recorre llevando qué está abierto.
+    const quitarLlaveSobrante = (t: string) => {
+        const pila: string[] = []
+        let salida = '', enCadena = false, escape = false, ultimo = '', penultimo = ''
+        for (const c of t) {
+            if (enCadena) {
+                salida += c
+                if (escape) escape = false
+                else if (c === '\\') escape = true
+                else if (c === '"') enCadena = false
+                continue
+            }
+            if (c === '"') { enCadena = true; salida += c }
+            else if (c === '{') {
+                if (pila[pila.length - 1] === '{' && ultimo === ',' && penultimo === '}') { pila.push('x'); continue }
+                pila.push('{'); salida += c
+            } else if (c === '[') { pila.push('['); salida += c }
+            else if (c === '}' || c === ']') { if (pila.pop() !== 'x') salida += c }
+            else salida += c
+            if (!/\s/.test(c)) { penultimo = ultimo; ultimo = c }
+        }
+        return salida
+    }
+    const base = texto.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')
+    const candidatos = [
+        base,
+        quitarLlaveSobrante(base),
+        // comas sobrantes antes de cerrar
+        balancear(base.replace(/,\s*([}\]])/g, '$1')),
+        balancear(base)
+    ]
+    return candidatos.find(valido)
+}
+
 export async function preguntarAGroq(prompt: string, opciones: { json?: boolean, temperatura?: number, razonamiento?: Razonamiento, sistema?: string } = {}): Promise<string> {
     // Se reintenta lo pasajero (límite 429, error 5xx, tiempo agotado) con
     // espera creciente: 3 s, 6 s, 12 s, 24 s (+ un poco al azar para no chocar
@@ -86,6 +152,19 @@ export async function preguntarAGroq(prompt: string, opciones: { json?: boolean,
             if (!texto) throw new Error('Groq no devolvió texto (json: respuesta vacía)')
             return texto
         } catch (error: any) {
+            if (opciones.json && esJsonFallido(error)) {
+                const generado = generacionFallida(error)
+                const reparado = generado ? repararJson(generado) : undefined
+                if (reparado) {
+                    consumoGroq.llamadas++
+                    console.log('  🔧 Groq rechazó el JSON del juez por un error de formato; se reparó y se usa tal cual (mismo contenido).')
+                    return reparado
+                }
+                if (intento < 3) {
+                    console.log(`  ⏳ El juez devolvió un JSON con error de formato: se le vuelve a pedir (${intento}/2)`)
+                    continue
+                }
+            }
             const tipo = clasificarErrorGroq(error)
             const pasajero = tipo === '429' || tipo === '5xx' || tipo === 'timeout'
             if (!pasajero || intento === MAX_REINTENTOS) throw error

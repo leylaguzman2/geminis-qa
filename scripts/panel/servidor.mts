@@ -60,7 +60,9 @@ function agentes() {
     const texto = fs.existsSync(path.join(RAIZ, 'agents.config.ts')) ? fs.readFileSync(path.join(RAIZ, 'agents.config.ts'), 'utf8') : ''
     const base = [...texto.matchAll(/^\s{4}(\w+):\s*\{\s*\n\s*nombre:\s*'([^']+)'/gm)].map(m => ({ clave: m[1], nombre: m[2], extra: false }))
     const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: a.testExecution, prefijo: a.prefijo }))
-    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307' }
+    // Los agentes nuevos (DUI GOOG-486, Defensa del consumidor GOOG-488, Compras públicas GOOG-178)
+    // todavía no tienen Test Execution: ponerlo aquí cuando exista.
+    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: '', consumidor: '', compras: '' }
     return [...base.map(a => ({ ...a, te: TE[a.clave] ?? '' })), ...extras]
 }
 
@@ -197,18 +199,27 @@ function validarComando(cmd: string): string {
 
 // ---------- agregar agente ----------
 async function agregarAgente(d: any): Promise<string> {
-    const nombre = String(d.nombre || '').trim(), id = String(d.id || '').trim()
-    const te = String(d.te || '').trim().toUpperCase(), prefijo = String(d.prefijo || '').trim().toUpperCase()
-    if (!nombre || !/^\d{6,}$/.test(id) || !/^GOOG-\d+$/.test(te) || !/^[A-Z]{2,6}$/.test(prefijo)) {
-        return 'Revise los datos: nombre, ID numérico del agente, Test Execution (GOOG-123) y prefijo de 2 a 6 letras.'
-    }
+    const nombre = String(d.nombre || '').trim().replace(/\s+/g, ' ')
+    // El ID se acepta solo o pegando el enlace completo del agente (…/r/agent/<ID>/session/…).
+    const textoId = String(d.id || '').trim()
+    const id = textoId.match(/agent\/(\d+)/)?.[1] ?? textoId.replace(/\s/g, '')
+    const te = String(d.te || '').trim().toUpperCase().match(/[A-Z][A-Z0-9]*-\d+/)?.[0] ?? ''
+    const prefijo = String(d.prefijo || '').trim().toUpperCase().replace(/-?C-?\d*$/, '').replace(/[^A-Z]/g, '')
+    const errores: string[] = []
+    if (nombre.length < 3) errores.push('el nombre del agente')
+    if (!/^\d{5,}$/.test(id)) errores.push('el ID del agente (solo números; puede pegar el enlace completo del agente y se toma el número que va después de «agent/»)')
+    if (String(d.te || '').trim() && !te) errores.push('el Test Execution (formato GOOG-123), o déjelo vacío si todavía no existe')
+    if (!/^[A-Z]{2,6}$/.test(prefijo)) errores.push('el prefijo (2 a 6 letras, sin números; ej. UCP)')
+    if (errores.length) return `Revise ${errores.join('; ')}.`
+    if (te && proceso) return 'Hay una ejecución en curso. Espere a que termine (o deténgala) para guardar el agente y traer sus casos.'
     const clave = prefijo.toLowerCase()
     const lista = leerJson(EXTRAS, []) as any[]
-    if (agentes().some(a => a.clave === clave || a.nombre === nombre)) return 'Ya existe un agente con ese nombre o prefijo.'
+    const igual = agentes().find(a => a.clave === clave || a.nombre.toLowerCase() === nombre.toLowerCase())
+    if (igual) return `Ya existe el agente «${igual.nombre}» con ese nombre o prefijo (${clave.toUpperCase()}). Use otro prefijo.`
     lista.push({ clave, nombre, id, testExecution: te, prefijo, ficha: String(d.ficha || '').trim(), funcion: String(d.funcion || '').trim(), agregado: new Date().toISOString(), por: USUARIO })
     fs.writeFileSync(EXTRAS, JSON.stringify(lista, null, 2))
     // Trae sus casos de los Sub Tests del Test Execution (solo lectura en Jira).
-    iniciar(`Importar casos de ${nombre} (${te})`, `node scripts/importar-jira.mts --agente ${clave} --te ${te} --prefijo ${prefijo}`, {}, 0, nombre)
+    if (te) iniciar(`Importar casos de ${nombre} (${te})`, `node scripts/importar-jira.mts --agente ${clave} --te ${te} --prefijo ${prefijo}`, {}, 0, nombre)
     return ''
 }
 
@@ -220,6 +231,38 @@ function comandoExcel(clave: string): { comando?: string, error?: string } {
     if (!ruta) return { error: `Falta EXCEL_CASOS_${clave.toUpperCase()} en .env.local (ruta del Excel de casos de ese agente).` }
     if (/["&|<>^%]/.test(ruta)) return { error: 'La ruta del Excel tiene caracteres no permitidos.' }
     return { comando: `npm run excel -- --excel "${ruta}"` }
+}
+
+// ---------- Bugs para re-test (Jira, solo lectura) ----------
+// Bugs del proyecto en los estados pedidos (por defecto «LISTA PARA QA») con los
+// Sub Tests vinculados, para volver a ejecutar esos casos.
+const ESTADOS_BUG = ['LISTA PARA QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA']
+let cacheBugs: { hora: number, clave: string, bugs: any[] } | null = null
+async function bugs(estados: string[], refrescar = false) {
+    const clave = estados.join('|')
+    if (!refrescar && cacheBugs?.clave === clave && Date.now() - cacheBugs.hora < 2 * 60_000) return cacheBugs.bugs
+    if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) throw new Error('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
+    const base = (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, '')
+    const auth = Buffer.from(`${process.env.JIRA_EMAIL}:${process.env.JIRA_API_TOKEN}`).toString('base64')
+    const proyecto = (process.env.JIRA_PROYECTO || 'GOOG').replace(/[^A-Z0-9]/gi, '')
+    const jql = `project = ${proyecto} AND issuetype = Bug AND status in (${estados.map(e => `"${e}"`).join(', ')}) ORDER BY updated DESC`
+    const lista: any[] = []
+    let token = ''
+    do {
+        const r = await fetch(`${base}/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=summary,status,issuelinks,updated&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`,
+            { headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' } })
+        if (r.status === 401) throw new Error('Jira rechazó las credenciales (JIRA_EMAIL / JIRA_API_TOKEN).')
+        if (!r.ok) throw new Error(`Jira respondió ${r.status} al buscar bugs.`)
+        const d: any = await r.json()
+        for (const i of d.issues ?? []) {
+            const vinculados = (i.fields?.issuelinks ?? []).map((l: any) => l.outwardIssue ?? l.inwardIssue).filter(Boolean)
+                .map((o: any) => ({ clave: o.key, estado: o.fields?.status?.name ?? '', tipo: o.fields?.issuetype?.name ?? '' }))
+            lista.push({ clave: i.key, resumen: i.fields?.summary ?? '', estado: i.fields?.status?.name ?? '', actualizado: i.fields?.updated ?? '', vinculados })
+        }
+        token = d.isLast === false ? d.nextPageToken ?? '' : ''
+    } while (token)
+    cacheBugs = { hora: Date.now(), clave, bugs: lista }
+    return lista
 }
 
 // ---------- Generar casos desde un documento (npm run generar) ----------
@@ -235,16 +278,17 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
+const VERSION_PANEL = '2026-12-07c'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host}`)
     try {
         if (req.method === 'GET' && url.pathname === '/') {
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
             return res.end(fs.readFileSync(PAGINA))
         }
-        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim() })
+        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, version: VERSION_PANEL, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim() })
         if (url.pathname === '/api/casos') return responder(res, 200, casos(url.searchParams.has('refrescar')))
         if (url.pathname === '/api/historial') return responder(res, 200, historialEquipo())
         if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
@@ -269,6 +313,13 @@ const servidor = http.createServer(async (req, res) => {
             if (!archivo.startsWith(RESULTADOS + path.sep) || !/\.(pdf|docx)$/i.test(archivo) || !fs.existsSync(archivo)) { res.writeHead(404); return res.end('No encontrado') }
             res.writeHead(200, { 'Content-Type': archivo.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(archivo))}` })
             return fs.createReadStream(archivo).pipe(res)
+        }
+        if (url.pathname === '/api/bugs') {
+            const pedidos = String(url.searchParams.get('estados') || 'LISTA PARA QA').split('|').filter(e => ESTADOS_BUG.includes(e))
+            try {
+                const lista = await bugs(pedidos.length ? pedidos : ['LISTA PARA QA'], url.searchParams.get('refrescar') === '1')
+                return responder(res, 200, { estados: ESTADOS_BUG, jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), bugs: lista })
+            } catch (e: any) { return responder(res, 502, { error: e.message }) }
         }
         if (url.pathname === '/api/generar/propuesta') {
             const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
@@ -346,7 +397,10 @@ const servidor = http.createServer(async (req, res) => {
                 const ids = (d.modo === 'todos' ? [...validos] : (d.ids ?? []).filter((x: string) => validos.has(x)))
                 if (!ids.length) return responder(res, 400, { error: 'Elija al menos un caso.' })
                 const patron = ids.map((x: string) => `${x} · `).join('|')
-                const titulo = d.modo === 'todos' ? `Todos los casos · ${agente.nombre}` : `${ids.length === 1 ? ids[0] : `${ids.length} casos`} · ${agente.nombre}`
+                const bugsRetest = (Array.isArray(d.bugs) ? d.bugs : []).filter((b: any) => /^[A-Z]+-\d+$/.test(String(b))).slice(0, 20)
+                const titulo = d.modo === 'todos' ? `Todos los casos · ${agente.nombre}`
+                    : d.modo === 'bugs' ? `Re-test de bugs${bugsRetest.length ? ` ${bugsRetest.join(', ')}` : ''} · ${ids.length} ${ids.length === 1 ? 'caso' : 'casos'} · ${agente.nombre}`
+                    : `${ids.length === 1 ? ids[0] : `${ids.length} casos`} · ${agente.nombre}`
                 error = iniciar(titulo, `${BASE_PW} --grep "${patron}"`, env, ids.length, agente.nombre, despues)
             }
             return error ? responder(res, 409, { error }) : responder(res, 200, resumen())
@@ -374,6 +428,7 @@ const servidor = http.createServer(async (req, res) => {
         if (url.pathname === '/api/detener') { detener(); return responder(res, 200, { ok: true }) }
         if (url.pathname === '/api/agentes') {
             const error = await agregarAgente(d)
+            console.log(error ? `⚠️  Agregar agente: ${error}` : `✅ Agente agregado: ${d.nombre} (${String(d.prefijo || '').toUpperCase()})`)
             return error ? responder(res, 400, { error }) : responder(res, 200, { ok: true, agentes: agentes() })
         }
         if (url.pathname === '/api/abrir-carpeta') {
@@ -382,13 +437,25 @@ const servidor = http.createServer(async (req, res) => {
         }
         res.writeHead(404); res.end()
     } catch (err) {
-        responder(res, 500, { error: err instanceof Error ? err.message : String(err) })
+        // Si la respuesta ya empezó, solo se cierra: un error aquí nunca debe tumbar el panel.
+        console.log(`⚠️  ${req.method} ${url.pathname}: ${err instanceof Error ? err.message : String(err)}`)
+        if (res.headersSent) { try { res.end() } catch { /* ya cerrada */ } }
+        else responder(res, 500, { error: err instanceof Error ? err.message : String(err) })
     }
 })
 
+servidor.on('error', (e: any) => {
+    if (e?.code === 'EADDRINUSE') {
+        console.log(`\n❌ Ya hay un panel abierto en el puerto ${PUERTO} (quizá el que arranca solo al iniciar Windows).`)
+        console.log('   El navegador seguirá mostrando ese panel, no este. Ciérrelo en el Administrador de tareas')
+        console.log('   («Node.js JavaScript Runtime») y vuelva a ejecutar npm run panel.\n')
+        process.exit(1)
+    }
+    throw e
+})
 servidor.listen(PUERTO, '127.0.0.1', () => {
     const direccion = `http://localhost:${PUERTO}`
-    console.log(`\n🧪 Panel de ejecución QA listo en ${direccion}  (usuario: ${USUARIO})`)
+    console.log(`\n🧪 Panel de ejecución QA listo en ${direccion}  (usuario: ${USUARIO} · versión ${VERSION_PANEL})`)
     console.log('   Deje esta ventana abierta mientras use el panel. Para cerrarlo: Ctrl + C\n')
     if (!process.argv.includes('--sin-abrir')) spawn(WIN ? `start "" "${direccion}"` : `xdg-open ${direccion}`, { shell: true, detached: true, stdio: 'ignore' }).unref()
 })

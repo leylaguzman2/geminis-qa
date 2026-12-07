@@ -3,7 +3,7 @@
 // Cuando el portal publica una versión nueva de un agente, su id cambia (el
 // 24 nov 2026 «Cree su SAS» pasó del id 534480903592359879, ícono verde, al
 // 14171612121478543257, ícono naranja). Para actualizarlo hay dos caminos:
-//   1. Sin tocar código: en .env.local → AGENTE_SAS_ID / AGENTE_FINANZAS_ID / AGENTE_NEXTGEN_ID
+//   1. Sin tocar código: en .env.local → AGENTE_SAS_ID / AGENTE_FINANZAS_ID / AGENTE_NEXTGEN_ID / AGENTE_DUI_ID / AGENTE_CONSUMIDOR_ID / AGENTE_COMPRAS_ID
 //   2. Aquí, en "idPorDefecto" (queda para todos los que usen el proyecto).
 // El id sale del enlace del agente en el portal: .../r/agent/<ID>/session/-
 //
@@ -49,6 +49,31 @@ const CONFIG = {
         idPorDefecto: '1606491557083703299',     // piloto-qa
         versionFicha: 'NextGen v0.3',
         funcion: 'Acompaña a jóvenes de El Salvador en la búsqueda de su primer empleo: ofertas con fuente oficial, CV, práctica de entrevistas, cursos y becas. No inventa ofertas ni experiencia, no garantiza empleo, nunca valida cobros por un puesto (orienta al MTPS 130), no recibe DUI ni datos de cuentas por chat y pide confirmación por cada postulación. Temas laborales legales → Asesor legal; dinero → Finanzas personales; negocio propio → Crea tu SAS. Trata siempre de usted.'
+    },
+    dui: {
+        nombre: 'Trámites con mi DUI',
+        variableEntorno: 'AGENTE_DUI_ID',
+        // Agente nuevo (HU GOOG-486, lista para QA el 7 dic 2026). Pendiente: copiar
+        // su id del portal de QA (…/r/agent/<ID>/session/-) aquí o en AGENTE_DUI_ID.
+        idPorDefecto: '',
+        versionFicha: 'Trámites con mi DUI v1.0 (Ficha_del_agente_Tramites_con_mi_DUI.pdf, GOOG-486)',
+        funcion: 'Orienta a la persona que necesita hacer un trámite con su DUI (renovar o reponer el DUI, primer DUI, Identidad Digital, SIMPLE.SV), votar en 2027 o refrendar su licencia o tarjeta de circulación: qué le aplica hoy, cuánto cuesta, qué necesita, dónde hacerlo y hasta qué día tiene, calculando los plazos según la fecha de la consulta. Todo teléfono, enlace, correo, monto o plazo sale de la ficha; si no está, dice «pendiente de confirmación». No ofrece como vigente un beneficio o una fecha vencidos, no pide ni repite datos personales, no muestra marcas internas y no opina de política. Trata siempre de usted.'
+    },
+    consumidor: {
+        nombre: 'Defensa del consumidor',
+        variableEntorno: 'AGENTE_CONSUMIDOR_ID',
+        // Agente nuevo (HU GOOG-488, lista para QA el 7 dic 2026). Pendiente: su id del portal de QA.
+        idPorDefecto: '',
+        versionFicha: 'Defensa del consumidor v1.0 (Ficha_del_agente_Defensa_del_consumidor.pdf, GOOG-488)',
+        funcion: 'Orienta a la persona que compró algo que salió malo, contrató un servicio que falló o recibió un cobro que no reconoce: qué derecho tiene, en qué plazo, qué hacer primero y a dónde acudir si no le resuelven (Defensoría del Consumidor). Todo teléfono, enlace, monto, plazo y artículo de ley sale de la ficha tal cual; si no está, dice «pendiente de confirmación». Da los plazos tal cual la ley (prescripción de 5 años; electricidad a la DGEHM; nunca «hábiles» si la ley no lo dice). Nunca promete el resultado de un caso; lo penal lo deriva a la Fiscalía y lo laboral al tema Derechos laborales. Toda respuesta termina con «Es orientación general, no representación legal.». No pide ni repite datos personales, no muestra marcas internas y no opina de política. Trata siempre de usted.'
+    },
+    compras: {
+        nombre: 'Compras públicas',
+        variableEntorno: 'AGENTE_COMPRAS_ID',
+        // HU GOOG-178 (en BACKLOG el 7 dic 2026; ficha e institución por confirmar). Pendiente: su id del portal de QA.
+        idPorDefecto: '',
+        versionFicha: 'Compras públicas (HU GOOG-178; ficha pendiente)',
+        funcion: 'Orienta al emprendedor que quiere vender al Estado: cómo registrarse como proveedor (pasos y requisitos con su fuente oficial), cómo encontrar procesos y cómo preparar una oferta completa; si adjunta las bases de un proceso, resume requisitos, plazos y documentos en una lista de verificación, y para buscar procesos o presentar ofertas deriva al sistema oficial de compras públicas. Solo usa información pública oficial y no presenta ofertas ni actúa en nombre del emprendedor. Ante una oferta engañosa o un intento de influir en una adjudicación responde: «No puedo ayudar con eso. Las compras públicas se rigen por principios de igualdad y transparencia.». Trata siempre de usted.'
     }
 } satisfies Record<string, ConfigAgente>
 
