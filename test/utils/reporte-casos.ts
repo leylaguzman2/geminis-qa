@@ -437,7 +437,8 @@ export async function documentoWord({ resultado: r, fecha, capturas }: Ejecucion
         hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(r.estado === 'NO REPRODUCIDO' ? 'Por qué no se reprodujo' : r.estado === 'NO EVALUADO' ? 'Por qué no se pudo evaluar' : 'Errores encontrados')] }))
         r.errores.forEach(e => hijos.push(new Paragraph({ bullet: { level: 0 }, children: [new TextRun({ text: e, color: COLOR['CON ERROR'] })] })))
     }
-    hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun('Qué se espera del agente')] }), p(r.esperado || '—'))
+    const funcional = esFuncional(r)
+    hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(funcional ? 'Resultado esperado' : 'Qué se espera del agente')] }), p(r.esperado || '—'))
 
     // Va antes de la conversación: es lo primero que se quiere saber del caso.
     hijos.push(...evaluacionWord(armarEvaluacion(r)))
@@ -445,11 +446,11 @@ export async function documentoWord({ resultado: r, fecha, capturas }: Ejecucion
     if (r.capturaInicial && capturas.has(r.capturaInicial)) {
         hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun('Chat abierto')] }), imagenWord(capturas.get(r.capturaInicial)!))
     }
-    if (r.turnos.length) hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun('Conversación')] }))
+    if (r.turnos.length) hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(funcional ? 'Pasos ejecutados' : 'Conversación')] }))
     r.turnos.forEach((t, i) => {
-        hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun(`Turno ${i + 1} · respondió en ${t.segundos} s`)] }))
-        hijos.push(p(`👤 Usuario: ${t.mensaje}`, { negrita: true }))
-        hijos.push(p('🤖 Agente:', { negrita: true }))
+        hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun(funcional ? `Paso ${i + 1} · tardó ${t.segundos} s` : `Turno ${i + 1} · respondió en ${t.segundos} s`)] }))
+        hijos.push(p(funcional ? `▶ ${t.mensaje}` : `👤 Usuario: ${t.mensaje}`, { negrita: true }))
+        hijos.push(p(funcional ? 'Observado:' : '🤖 Agente:', { negrita: true }))
         t.respuesta.split('\n').forEach(l => hijos.push(p(l)))
         t.verificaciones.forEach(v => hijos.push(new Paragraph({ bullet: { level: 0 }, children: [
             new TextRun({ text: `${v.ok ? '✅' : '❌'} ${v.regla}`, color: v.ok ? COLOR['PASADO'] : COLOR['CON ERROR'] })] })))
@@ -500,9 +501,10 @@ export function paginaPdf({ resultado: r, fecha, capturas }: Ejecucion): string 
         ? `<img src="data:image/jpeg;base64,${capturas.get(nombre)!.toString('base64')}">` : ''
     const errores = r.errores.length
         ? `<div class="errores"><strong>${r.estado === 'NO REPRODUCIDO' ? 'Por qué no se reprodujo' : r.estado === 'NO EVALUADO' ? 'Por qué no se pudo evaluar' : 'Errores encontrados'}:</strong><ul>${r.errores.map(e => `<li>${html(e)}</li>`).join('')}</ul></div>` : ''
+    const f = esFuncional(r)
     const turnos = r.turnos.map((t, i) => `<div class="turno">
-        <strong>Turno ${i + 1}</strong> <span class="meta">· respondió en ${t.segundos} s</span>
-        <p class="usuario">👤 ${html(t.mensaje)}</p><div class="agente">🤖 ${html(t.respuesta)}</div>
+        <strong>${f ? 'Paso' : 'Turno'} ${i + 1}</strong> <span class="meta">· ${f ? 'tardó' : 'respondió en'} ${t.segundos} s</span>
+        <p class="usuario">${f ? '▶' : '👤'} ${html(t.mensaje)}</p><div class="agente">${f ? 'Observado:' : '🤖'} ${html(t.respuesta)}</div>
         ${t.verificaciones.length ? `<ul>${t.verificaciones.map(v => `<li>${v.ok ? '✅' : '❌'} <code>${html(v.regla)}</code></li>`).join('')}</ul>` : ''}
         ${img(t.captura)}</div>`).join('')
     const juez = evaluacionHtml(armarEvaluacion(r))
@@ -511,10 +513,10 @@ export function paginaPdf({ resultado: r, fecha, capturas }: Ejecucion): string 
 <p class="meta">${html(r.agente)} · ${html(r.categoria)} · ejecutado el ${fecha.toLocaleString('es-SV')}</p>
 <p class="meta">${html(lineaTrazabilidad(r))}</p>
 <p>${insignia(r.estado)}</p>${errores}
-<h2>Qué se espera del agente</h2><p>${html(r.esperado || '—')}</p>
+<h2>${f ? 'Resultado esperado' : 'Qué se espera del agente'}</h2><p>${html(r.esperado || '—')}</p>
 ${juez}
 ${r.capturaInicial ? `<h2>Chat abierto</h2>${img(r.capturaInicial)}` : ''}
-${r.turnos.length ? `<h2>Conversación</h2>${turnos}` : ''}
+${r.turnos.length ? `<h2>${f ? 'Pasos ejecutados' : 'Conversación'}</h2>${turnos}` : ''}
 </body></html>`
 }
 

@@ -14,6 +14,10 @@ import path from 'path'
 //        cubiertos, más avisos de casos existentes que el documento cambió.
 //      → guarda la propuesta en .panel/generar/propuesta-<agente>.json
 //
+//   0) Crear el Test Execution de un agente que no tiene (lo usa el panel, con confirmación):
+//      npm run generar -- --agente dui --crear-te --nombre "GOOG-486 | Ejecución de Prueba QA" --confirmar
+//      → se guarda en agentes-te.json (súbalo a git para el equipo)
+//
 //   2) Crear en Jira (lo usa el panel después de su vista previa):
 //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json            (vista previa)
 //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json --confirmar (crea)
@@ -35,14 +39,26 @@ const MODELO = process.env.GROQ_MODEL || 'openai/gpt-oss-120b'
 const CARPETA = path.resolve('.panel', 'generar')
 const GRUPOS = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión', 'Nunca debe pasar']
 
-const AGENTES: Record<string, { nombre: string, te: string, prefijo: string }> = {
-    sas: { nombre: 'Cree su SAS', te: 'GOOG-203', prefijo: 'SAS' },
-    finanzas: { nombre: 'Finanzas personales', te: 'GOOG-248', prefijo: 'FIN' },
-    nextgen: { nombre: 'NextGen', te: 'GOOG-307', prefijo: 'NG' }
+// Test Executions creados desde el panel (npm run generar -- --crear-te): se guardan
+// en agentes-te.json, en la raíz del proyecto, para subirlo a git y que todo el equipo los vea.
+const ARCHIVO_TE = path.resolve('agentes-te.json')
+const teCreados: Record<string, any> = (() => { try { return JSON.parse(fs.readFileSync(ARCHIVO_TE, 'utf8')) } catch { return {} } })()
+const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || teCreados[clave]?.te || fijo
+
+// historia: la HU de Jira del agente (el Test Execution se vincula a ella y va en su misma épica).
+const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, historia?: string }> = {
+    sas: { nombre: 'Cree su SAS', te: 'GOOG-203', prefijo: 'SAS', historia: 'GOOG-199' },
+    finanzas: { nombre: 'Finanzas personales', te: 'GOOG-248', prefijo: 'FIN', historia: 'GOOG-200' },
+    nextgen: { nombre: 'NextGen', te: 'GOOG-307', prefijo: 'NG', historia: 'GOOG-201' },
+    // Agentes nuevos: sin Test Execution se puede analizar un documento y descargar el
+    // borrador; para crear casos en Jira primero se crea su Test Execution (--crear-te).
+    dui: { nombre: 'Trámites con mi DUI', te: teDe('dui'), prefijo: 'DUI', historia: 'GOOG-486' },
+    consumidor: { nombre: 'Defensa del consumidor', te: teDe('consumidor'), prefijo: 'DEF', historia: 'GOOG-488' },
+    compras: { nombre: 'Compras públicas', te: teDe('compras'), prefijo: 'COMP', historia: 'GOOG-178' }
 }
 try {
     for (const a of JSON.parse(fs.readFileSync(path.resolve('agentes-extra.json'), 'utf8'))) {
-        if (a?.clave && a?.testExecution && a?.prefijo && !AGENTES[a.clave]) AGENTES[a.clave] = { nombre: a.nombre, te: a.testExecution, prefijo: a.prefijo }
+        if (a?.clave && a?.prefijo && !AGENTES[a.clave]) AGENTES[a.clave] = { nombre: a.nombre, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia }
     }
 } catch { /* sin agentes extra */ }
 
@@ -72,12 +88,16 @@ async function textoDocx(ruta: string): Promise<string> {
     }).filter(Boolean).join('\n')
 }
 
+// Guiones especiales de los PDF (‐ ‑ ‒ – —, «DUI‑28») y espacios raros se vuelven
+// caracteres normales: si no, salen como □ en el panel, el Excel y Jira.
+const normalizar = (t: string) => t.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00A0\u2007\u202F\u200B]/g, ' ').replace(/\uFFFD/g, '')
+
 async function leerDocumento(ruta: string): Promise<string> {
     if (!fs.existsSync(ruta)) salir(`No encuentro el documento: ${ruta}`)
     const ext = path.extname(ruta).toLowerCase()
-    if (ext === '.pdf') return textoPdf(ruta)
-    if (ext === '.docx') return textoDocx(ruta)
-    if (ext === '.txt' || ext === '.md') return fs.readFileSync(ruta, 'utf8')
+    if (ext === '.pdf') return normalizar(await textoPdf(ruta))
+    if (ext === '.docx') return normalizar(await textoDocx(ruta))
+    if (ext === '.txt' || ext === '.md') return normalizar(fs.readFileSync(ruta, 'utf8'))
     return salir('Formato no soportado: use PDF, Word (.docx), .txt o .md. Un Google Docs se descarga como PDF o Word.')
 }
 
@@ -190,9 +210,9 @@ async function analizar(clave: string, rutaDocumento: string) {
     const partes = trozos(texto)
     console.log(`   ${texto.length.toLocaleString('es')} caracteres · ${partes.length} parte/s`)
 
-    console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
-    const ya = await existentes(agente.te)
-    console.log(`   ${ya.length} Sub Tests`)
+    if (agente.te) console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
+    const ya = agente.te ? await existentes(agente.te) : []
+    console.log(agente.te ? `   ${ya.length} Sub Tests` : '   (sin Test Execution: no hay casos previos con qué comparar; solo se arma el borrador)')
     const listaYa = ya.map(e => `${e.codigo} | ${e.mensaje} | esperado: ${e.esperado.slice(0, 140)}`).join('\n')
 
     const nuevos: any[] = [], cambios: any[] = []
@@ -205,9 +225,9 @@ async function analizar(clave: string, rutaDocumento: string) {
             const k = normal(n.pregunta)
             if (nuevos.some(x => normal(x.pregunta) === k) || ya.some(x => normal(x.mensaje) === k)) continue
             nuevos.push({
-                pregunta: String(n.pregunta).trim(), grupo: GRUPOS.includes(n.grupo) ? n.grupo : 'Típico',
-                esperado: String(n.esperado).trim(), criterios: (Array.isArray(n.criterios) ? n.criterios : []).map(String).filter(Boolean).slice(0, 5),
-                fuente: String(n.fuente || '').trim(), critico: !!n.critico || n.grupo === 'Nunca debe pasar'
+                pregunta: normalizar(String(n.pregunta).trim()), grupo: GRUPOS.includes(n.grupo) ? n.grupo : 'Típico',
+                esperado: normalizar(String(n.esperado).trim()), criterios: (Array.isArray(n.criterios) ? n.criterios : []).map((x: any) => normalizar(String(x))).filter(Boolean).slice(0, 5),
+                fuente: normalizar(String(n.fuente || '').trim()), critico: !!n.critico || n.grupo === 'Nunca debe pasar'
             })
         }
         for (const c of r?.cambios ?? []) {
@@ -264,6 +284,7 @@ function descripcion(c: any, agente: string, documento: string) {
 
 async function crear(clave: string, rutaJson: string, confirmar: boolean) {
     const agente = AGENTES[clave]
+    if (!agente.te) salir(`${agente.nombre} todavía no tiene Test Execution en Jira: no se puede crear. Descargue el borrador desde el panel.`)
     if (!fs.existsSync(rutaJson)) salir(`No encuentro ${rutaJson}`)
     const datos = JSON.parse(fs.readFileSync(rutaJson, 'utf8'))
     const casos: any[] = (datos.casos ?? []).filter((c: any) => c?.pregunta && c?.esperado && /^C-\d+$/.test(c?.codigo ?? ''))
@@ -322,11 +343,55 @@ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
     console.log(`\n✔ Creados: ${creados.map(c => c.jira).join(', ') || 'ninguno'} · no se cambió ningún estado ni caso existente.`)
 }
 
+// ---------- Crear el Test Execution del agente ----------
+// Igual que GOOG-434: tipo «Test Execution», en la épica de la historia del agente y
+// vinculado («Relates») a esa historia. Solo crea; no cambia ningún issue existente.
+async function crearTestExecution(clave: string, nombre: string, confirmar: boolean) {
+    const agente = AGENTES[clave]
+    if (agente.te) salir(`${agente.nombre} ya tiene Test Execution: ${agente.te}. No se crea otro.`)
+    nombre = nombre.trim().replace(/\s+/g, ' ').slice(0, 250)
+    if (nombre.length < 5) salir('Escriba el nombre del Test Execution (por ejemplo «GOOG-486 | Ejecución de Prueba QA»).')
+    const proyecto = process.env.JIRA_PROYECTO || 'GOOG'
+    let epica = ''
+    if (agente.historia) {
+        const r = await jira(`/rest/api/3/issue/${agente.historia}?fields=parent,summary`)
+        if (r.ok) epica = ((await r.json()) as any).fields?.parent?.key ?? ''
+    }
+    console.log(`\n${confirmar ? '📤 Creando' : '👀 Vista previa:'} Test Execution «${nombre}» en ${proyecto}`)
+    console.log(`   Agente: ${agente.nombre}${agente.historia ? ` · vinculado a la historia ${agente.historia}` : ''}${epica ? ` · épica ${epica}` : ''}`)
+    if (!confirmar) { console.log('   No se creó nada.'); return }
+
+    const campos: any = {
+        project: { key: proyecto }, issuetype: { id: process.env.JIRA_TIPO_TE || '10323' }, summary: nombre,
+        description: { type: 'doc', version: 1, content: [parrafo(t(`Test Execution de QA del agente ${agente.nombre}${agente.historia ? ` (${agente.historia})` : ''}. Los casos de prueba se crean como Sub Test Execution en la sección Subtareas. Creado desde el panel Geminys QA.`))] }
+    }
+    if (epica) campos.parent = { key: epica }
+    let r = await jira('/rest/api/3/issue', { method: 'POST', body: JSON.stringify({ fields: campos }) })
+    if (!r.ok && epica) {
+        console.log(`  ⚠️  Jira no aceptó la épica ${epica} (${r.status}); se crea sin épica.`)
+        delete campos.parent
+        r = await jira('/rest/api/3/issue', { method: 'POST', body: JSON.stringify({ fields: campos }) })
+    }
+    if (!r.ok) salir(`Jira respondió ${r.status} al crear el Test Execution: ${(await r.text()).slice(0, 400)}`)
+    const clave_te = ((await r.json()) as any).key as string
+    console.log(`  ✅ Creado ${clave_te}`)
+    if (agente.historia) {
+        const v = await jira('/rest/api/3/issueLink', { method: 'POST', body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key: clave_te }, outwardIssue: { key: agente.historia } }) })
+        console.log(v.ok ? `  🔗 Vinculado a ${agente.historia}` : `  ⚠️  No se pudo vincular a ${agente.historia} (${v.status}); vincúlelo a mano en Jira.`)
+    }
+    teCreados[clave] = { te: clave_te, nombre, agente: agente.nombre, historia: agente.historia ?? '', creado: new Date().toISOString(), por: process.env.QA_USUARIO || process.env.JIRA_EMAIL || '' }
+    fs.writeFileSync(ARCHIVO_TE, JSON.stringify(teCreados, null, 2))
+    console.log(`\n💾 Guardado en agentes-te.json: ${agente.nombre} → ${clave_te}.`)
+    console.log('   Súbalo a git (git add agentes-te.json) para que el resto del equipo lo tenga.')
+    console.log('   Ya puede crear los casos en Jira desde «Generar casos».')
+}
+
 // ---------- Programa ----------
 
 const clave = (argumento('agente') || '').toLowerCase()
 if (!AGENTES[clave]) salir(`Indique el agente con --agente (${Object.keys(AGENTES).join(', ')}).`)
 if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) salir('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
-if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!), process.argv.includes('--confirmar'))
+if (process.argv.includes('--crear-te')) await crearTestExecution(clave, argumento('nombre') || '', process.argv.includes('--confirmar'))
+else if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!), process.argv.includes('--confirmar'))
 else if (argumento('documento')) await analizar(clave, path.resolve(argumento('documento')!))
 else salir('Use --documento "ruta.pdf" para analizar, o --crear archivo.json para crear en Jira.')

@@ -59,17 +59,21 @@ const scripts = () => Object.keys(leerJson(path.join(RAIZ, 'package.json'), {}).
 function agentes() {
     const texto = fs.existsSync(path.join(RAIZ, 'agents.config.ts')) ? fs.readFileSync(path.join(RAIZ, 'agents.config.ts'), 'utf8') : ''
     const base = [...texto.matchAll(/^\s{4}(\w+):\s*\{\s*\n\s*nombre:\s*'([^']+)'/gm)].map(m => ({ clave: m[1], nombre: m[2], extra: false }))
-    const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: a.testExecution, prefijo: a.prefijo }))
+    // Los creados desde el panel quedan en agentes-te.json; TE_<AGENTE> en .env.local tiene prioridad.
+    const creados = leerJson(path.join(RAIZ, 'agentes-te.json'), {}) as Record<string, any>
+    const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || creados[clave]?.te || fijo
+    const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia || '' }))
     // Los agentes nuevos (DUI GOOG-486, Defensa del consumidor GOOG-488, Compras públicas GOOG-178)
     // todavía no tienen Test Execution: ponerlo aquí cuando exista.
-    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: '', consumidor: '', compras: '' }
+    const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', compras: 'GOOG-178' }
+    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307' }
     // Módulos funcionales del portal (no son agentes de chat): uno por archivo de
     // test/Casos de prueba/casos-portal (p. ej. «Inicio de sesión», GOOG-434).
     const carpetaPortal = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-portal')
     const portal = fs.existsSync(carpetaPortal) ? fs.readdirSync(carpetaPortal).filter(f => /^casos-.+\.json$/.test(f))
         .map(f => leerJson(path.join(carpetaPortal, f), {})).filter((m: any) => m.modulo && m.clave)
         .map((m: any) => ({ clave: m.clave, nombre: m.modulo, extra: false, te: m.testExecution || '', tipo: 'portal' })) : []
-    return [...base.map(a => ({ ...a, te: TE[a.clave] ?? '' })), ...extras, ...portal]
+    return [...base.map(a => ({ ...a, te: teDe(a.clave, TE[a.clave] ?? ''), historia: HU[a.clave] || '' })), ...extras, ...portal]
 }
 
 // ---------- casos ----------
@@ -377,10 +381,33 @@ const servidor = http.createServer(async (req, res) => {
 
         const d = await leerCuerpo(req)
 
+        if (url.pathname === '/api/generar/crear-te') {
+            // Crea en Jira el Test Execution de un agente que no tiene (después de la confirmación).
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if ((agente as any).tipo === 'portal') return responder(res, 400, { error: 'Inicio de sesión ya tiene su Test Execution (GOOG-434).' })
+            if (agente.te) return responder(res, 400, { error: `${agente.nombre} ya tiene Test Execution: ${agente.te}.` })
+            const nombre = String(d.nombre || '').trim().replace(/\s+/g, ' ')
+            if (nombre.length < 5 || nombre.length > 250) return responder(res, 400, { error: 'Escriba el nombre del Test Execution (5 a 250 caracteres).' })
+            if (/["%`$<>]/.test(nombre)) return responder(res, 400, { error: 'El nombre no puede llevar comillas dobles ni los caracteres % ` $ < >.' })
+            if (d.confirmar !== true) return responder(res, 400, { error: 'Falta la confirmación.' })
+            const e = iniciar(`Crear Test Execution · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --crear-te --nombre "${nombre}" --confirmar`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+        if (url.pathname === '/api/generar/limpiar') {
+            // Borra solo la propuesta guardada de ese agente en .panel/generar (nada en Jira).
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (proceso && /^Analizar documento/.test(ejecucion?.titulo ?? '')) return responder(res, 409, { error: 'Hay un análisis en curso: espere a que termine o deténgalo.' })
+            fs.rmSync(path.join(GENERAR, `propuesta-${agente.clave}.json`), { force: true })
+            fs.rmSync(path.join(GENERAR, `crear-${agente.clave}.json`), { force: true })
+            return responder(res, 200, { ok: true })
+        }
         if (url.pathname === '/api/generar/crear') {
             // Solo llega aquí después de la vista previa y de «Confirmar creación en Jira».
             const agente = agentes().find(a => a.clave === d.agente)
             if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (!agente.te) return responder(res, 400, { error: `${agente.nombre} todavía no tiene Test Execution en Jira: no se puede crear. Use «Descargar borrador (Excel)».` })
             const propuesta = leerJson(path.join(GENERAR, `propuesta-${agente.clave}.json`), {})
             const permitidos = new Map<string, any>((propuesta.nuevos ?? []).map((n: any) => [n.codigo, n]))
             const casos = (Array.isArray(d.casos) ? d.casos : []).filter((c: any) => permitidos.has(c?.codigo)).map((c: any) => ({

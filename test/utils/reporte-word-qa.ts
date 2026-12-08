@@ -185,12 +185,12 @@ class ReporteWordQA implements Reporter {
         if (process.env.JIRA_HISTORIA) datos.push(['Historia', enlaceJira(process.env.JIRA_HISTORIA)])
         if (process.env.JIRA_TEST_EXECUTION) datos.push(['Test Execution', enlaceJira(process.env.JIRA_TEST_EXECUTION)])
         datos.push(
-            ['Agente', [...new Set(filas.map(f => f.r.agente))].join(', ')],
+            [filas.every(f => esFuncional(f.r)) ? 'Módulo' : 'Agente', [...new Set(filas.map(f => f.r.agente))].join(', ')],
             ['Ficha', [...new Set(filas.map(f => f.r.versionFicha).filter(Boolean))].join(', ') || '—'],
             ['Portal', process.env.BASE_URL || 'https://piloto-qa.geminisv.com'],
             ['Fecha de ejecución', `${horaCorta(filas[0].fecha)} (hora local)`],
-            ['Método', `Conversación nueva por caso y por repetición (${reps} repetición/es por caso); mensaje enviado tal cual; respuesta calificada por un juez de IA${juez?.modelo ? ` (${juez.modelo}, nota mínima ${juez.minimo}/5)` : ''} contra el resultado esperado del Sub Test, más la regla de trato de usted. Jira solo se leyó: no se modificó.`],
-            ['Capturas', 'Pantalla completa de la ventana del portal (menú lateral y conversación), tomadas por la prueba al recibir cada respuesta.']
+            ['Método', filas.every(f => esFuncional(f.r)) ? 'Prueba funcional del portal: cada caso se ejecuta una vez en un navegador sin sesión, paso a paso, con verificaciones de pantalla (sin juez de IA). Jira solo se leyó: no se modificó.' : `Conversación nueva por caso y por repetición (${reps} repetición/es por caso); mensaje enviado tal cual; respuesta calificada por un juez de IA${juez?.modelo ? ` (${juez.modelo}, nota mínima ${juez.minimo}/5)` : ''} contra el resultado esperado del Sub Test, más la regla de trato de usted. Jira solo se leyó: no se modificó.`],
+            ['Capturas', filas.every(f => esFuncional(f.r)) ? 'Una captura de la pantalla al terminar cada paso.' : 'Pantalla completa de la ventana del portal (menú lateral y conversación), tomadas por la prueba al recibir cada respuesta.']
         )
         for (const [k, v] of datos) {
             const clave = k === 'Historia' ? process.env.JIRA_HISTORIA : k === 'Test Execution' ? process.env.JIRA_TEST_EXECUTION : undefined
@@ -224,7 +224,7 @@ class ReporteWordQA implements Reporter {
             const clave = claveJira(r)
             const actual = ESTADO[r.estado]
             hijos.push(new Paragraph({ children: [new PageBreak()] }))
-            hijos.push(titulo(`${codigoExcel(r)} · ${r.turnos[0]?.mensaje ?? r.titulo}`, HeadingLevel.HEADING_1))
+            hijos.push(titulo(`${codigoExcel(r)} · ${esFuncional(r) ? r.titulo : r.turnos[0]?.mensaje ?? r.titulo}`, HeadingLevel.HEADING_1))
             const filasFicha: [string, string | Paragraph, string?][] = [
                 ['Sub Test', clave ? enlaceJira(clave) : '—'],
                 ['Caso automatizado', r.id],
@@ -459,7 +459,7 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
         const r = f.r
         const actual = ESTADO[r.estado]
         b.push({ tipo: 'salto' })
-        b.push({ tipo: 'titulo1', texto: `${codigoExcel(r)} · ${r.turnos[0]?.mensaje ?? r.titulo}` })
+        b.push({ tipo: 'titulo1', texto: `${codigoExcel(r)} · ${esFuncional(r) ? r.titulo : r.turnos[0]?.mensaje ?? r.titulo}` })
         const ficha: Celda[][] = [
             ['Sub Test', jira(claveJira(r))],
             ['Caso automatizado', r.id],

@@ -1,4 +1,4 @@
-ACTUALIZACIÓN UNIFICADA · geminys-qa · 8 de diciembre de 2026
+ACTUALIZACIÓN UNIFICADA · geminys-qa · 8 de diciembre de 2026 (13:20)
 =============================================================
 Este zip trae la versión más reciente de TODOS los archivos que se cambiaron en
 las entregas anteriores (panel, juez, Jira, Excel, dashboard, agentes nuevos,

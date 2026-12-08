@@ -223,6 +223,17 @@
           <b style="font-size:13px">1. Agente</b>
           <div style="display:flex;flex-wrap:wrap;gap:6px" id="g-agentes"></div>
           <span class="sub" id="g-agente-info"></span>
+          <div id="g-te" class="aviso info" hidden style="display:flex;flex-direction:column;gap:8px">
+            <b>Este agente todavía no tiene Test Execution en Jira.</b>
+            <span>No se pueden crear casos de prueba en Jira sin un Test Execution: créelo primero. Mientras tanto puede analizar la ficha y descargar el borrador.</span>
+            <label class="campo">Nombre del Test Execution<input id="g-te-nombre" maxlength="250" placeholder="GOOG-xxx | Ejecución de Prueba QA"></label>
+            <div><button type="button" class="btn prim" id="g-te-crear">Crear Test Execution</button></div>
+            <div id="g-te-confirmacion" class="resumen" hidden>
+              <b id="g-te-conf-titulo"></b>
+              <span id="g-te-conf-detalle" class="sub"></span>
+              <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn prim" id="g-te-si">Sí, crear el Test Execution</button><button type="button" class="btn" id="g-te-no">Cancelar</button></div>
+            </div>
+          </div>
         </div>
         <div style="flex:2 1 420px;display:flex;flex-direction:column;gap:8px">
           <b style="font-size:13px">2. Documento</b>
@@ -247,19 +258,28 @@
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #EDF0F5">
         <span class="sub">Compara el documento con los casos que ya están en Jira (solo lectura) · usa Groq: ~3 mil tokens por cada 10 páginas, más la lista de casos.</span>
-        <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar documento</button>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button type="button" class="btn grande" id="g-limpiar" title="Quita el documento y la propuesta de este agente para empezar de nuevo (no toca Jira)">Limpiar</button>
+          <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar documento</button>
+        </div>
       </div>
     </section>
 
     <section class="tarjeta" id="g-propuesta" hidden>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
         <div><h2 class="grande">3. Revise la propuesta</h2><span class="sub" id="g-prop-info"></span></div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px" role="group" aria-label="Filtrar propuesta" id="g-filtros"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <div style="display:flex;flex-wrap:wrap;gap:6px" role="group" aria-label="Filtrar propuesta" id="g-filtros"></div>
+          <button type="button" class="btn" id="g-marcar-todos">Marcar todos</button>
+          <button type="button" class="btn" id="g-desmarcar-todos">Desmarcar todos</button>
+          <span class="sub" id="g-conteo"></span>
+        </div>
       </div>
       <div class="tabla"><table>
         <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Grupo</th><th>Resultado esperado</th><th>Dónde está en el documento</th><th></th></tr></thead>
         <tbody id="g-filas"></tbody>
       </table></div>
+      <div class="paginas" id="g-paginas"></div>
       <div class="editor" id="g-editor" hidden></div>
     </section>
 
@@ -651,7 +671,7 @@ function agregarLinea(texto) {
 }
 function conectar() {
   const fuente = new EventSource('/api/eventos');
-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); } });
+  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); } });
   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
 }
@@ -747,7 +767,8 @@ $('#jira-subir').addEventListener('click', async () => {
 
 
 // ---------- generar casos desde un documento ----------
-const G = { agente: '', origen: 'pc', archivo: null, prop: null, filtro: 'revisar', sel: new Set(), ed: {}, editando: '' };
+const G = { agente: '', origen: 'pc', archivo: null, prop: null, filtro: 'revisar', sel: new Set(), ed: {}, editando: '', pagina: 1 };
+const G_POR_PAGINA = 10;
 const GRUPOS_CASO = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión', 'Nunca debe pasar'];
 const caso = (c) => ({ ...c, ...(G.ed[c.codigo] || {}) });
 function filasPropuesta() {
@@ -762,7 +783,7 @@ async function cargarPropuesta() {
   const p = await api('/api/generar/propuesta?agente=' + encodeURIComponent(G.agente)).catch(() => ({}));
   const nueva = p && p.generado && (!G.prop || G.prop.generado !== p.generado);
   G.prop = p && p.generado ? p : null;
-  if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; $('#g-previa-caja').hidden = true; }
+  if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; }
   dibujarGenerar();
 }
 function dibujarGenerar() {
@@ -775,11 +796,15 @@ function dibujarGenerar() {
   }
   const a = S.agentes.find((x) => x.clave === G.agente);
   const total = a ? S.casos.filter((c) => c.agente === a.nombre).length : 0;
-  $('#g-agente-info').textContent = a ? `Los casos se crean como Sub Tests de ${a.te || '(sin Test Execution)'}. Hoy tiene ${total} casos en el proyecto.` : 'Elija un agente.';
+  const sinTeAg = !!a && !a.te && a.tipo !== 'portal';
+  $('#g-te').hidden = !sinTeAg;
+  if (sinTeAg && G.teAgente !== a.clave) { G.teAgente = a.clave; $('#g-te-nombre').value = `${a.historia || a.nombre} | Ejecución de Prueba QA`; $('#g-te-confirmacion').hidden = true; }
+  $('#g-te-crear').disabled = !!S.estado?.ejecucion?.corriendo;
+  $('#g-agente-info').textContent = !a ? 'Elija un agente.' : a.te ? `Los casos se crean como Sub Tests de ${a.te}. Hoy tiene ${total} casos en el proyecto.` : 'Todavía no tiene Test Execution en Jira: puede analizar el documento y descargar el borrador, pero no crear los casos en Jira.';
   $$('[data-origen]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.origen === G.origen)));
   $('#g-pc').hidden = G.origen !== 'pc'; $('#g-drive').hidden = G.origen !== 'drive';
   const corriendo = !!S.estado?.ejecucion?.corriendo;
-  $('#g-analizar').disabled = !a || !a.te || a.tipo === 'portal' || !G.archivo || corriendo;
+  $('#g-analizar').disabled = !a || a.tipo === 'portal' || !G.archivo || corriendo;
   $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar documento';
 
   const p = G.prop;
@@ -787,8 +812,25 @@ function dibujarGenerar() {
   if (!p) return;
   $('#g-prop-info').textContent = `${p.documento} · analizado ${hora(p.generado)} · ${p.nuevos.length} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
   const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['nuevos', `Nuevos · ${p.nuevos.length}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`]];
-  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; dibujarGenerar(); }); return b; }));
-  const filas = filasPropuesta();
+  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }));
+  const todasFilas = filasPropuesta();
+  const nPag = Math.max(1, Math.ceil(todasFilas.length / G_POR_PAGINA));
+  G.pagina = Math.min(Math.max(1, G.pagina), nPag);
+  const desdeG = (G.pagina - 1) * G_POR_PAGINA;
+  const filas = todasFilas.slice(desdeG, desdeG + G_POR_PAGINA);
+  const nuevosTotal = (p.nuevos || []).length;
+  $('#g-conteo').textContent = `${G.sel.size} de ${nuevosTotal} casos nuevos marcados`;
+  $('#g-marcar-todos').disabled = !nuevosTotal || G.sel.size === nuevosTotal;
+  $('#g-desmarcar-todos').disabled = !G.sel.size;
+  const pagG = $('#g-paginas'), btnsG = el('div', { className: 'btns' });
+  const botonG = (texto, destino, actual) => { const b = el('button', { type: 'button', textContent: texto, disabled: destino < 1 || destino > nPag }); if (actual) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => { G.pagina = destino; dibujarGenerar(); }); return b; };
+  if (todasFilas.length > G_POR_PAGINA) {
+    btnsG.append(botonG('‹', G.pagina - 1));
+    [...new Set([1, G.pagina - 1, G.pagina, G.pagina + 1, nPag])].filter((x) => x >= 1 && x <= nPag).sort((a, b) => a - b)
+      .forEach((x, i, arr) => { if (i && x - arr[i - 1] > 1) btnsG.append(el('span', { textContent: '…' })); btnsG.append(botonG(String(x), x, x === G.pagina)); });
+    btnsG.append(botonG('›', G.pagina + 1));
+  }
+  pagG.replaceChildren(...(todasFilas.length ? [el('span', { textContent: `Mostrando ${desdeG + 1}–${Math.min(desdeG + G_POR_PAGINA, todasFilas.length)} de ${todasFilas.length} casos` }), btnsG] : []));
   $('#g-filas').replaceChildren(...(filas.length ? filas.map((c) => {
     const nuevo = c.tipo === 'NUEVO';
     const caja = el('input', { type: 'checkbox', checked: nuevo && G.sel.has(c.codigo), disabled: !nuevo, ariaLabel: nuevo ? 'Crear ' + c.codigo : c.codigo + ' ya existe en Jira' });
@@ -803,8 +845,13 @@ function dibujarGenerar() {
   }) : [el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: 'El documento no trae casos nuevos ni cambios para este filtro.' }))]));
   dibujarEditor();
   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
-  $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${p.te})` : 'Marque al menos un caso nuevo';
-  $('#g-previa').disabled = !marcados.length || corriendo;
+  $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${S.agentes.find((x) => x.clave === G.agente)?.te || p.te})` : 'Marque al menos un caso nuevo';
+  // El Test Execution puede haberse creado después del análisis: manda el del agente actual.
+  const teActual = S.agentes.find((x) => x.clave === G.agente)?.te || p.te;
+  const sinTe = !teActual;
+  $('#g-previa').disabled = !marcados.length || corriendo || sinTe;
+  $('#g-previa').title = sinTe ? 'Sin Test Execution en Jira: use «Descargar borrador (Excel)».' : '';
+  if (sinTe) $('#g-resumen').textContent = `${marcados.length} ${marcados.length === 1 ? 'caso marcado' : 'casos marcados'} · No se pueden crear casos sin Test Execution: créelo arriba, en «1. Agente», o descargue el borrador.`;
 }
 function dibujarEditor() {
   const ed = $('#g-editor'), p = G.prop;
@@ -837,6 +884,36 @@ function dibujarEditor() {
         el('span', { className: 'sub', textContent: 'Fuente: ' + (c.fuente || p.documento) }))));
 }
 $$('[data-origen]').forEach((b) => b.addEventListener('click', () => { G.origen = b.dataset.origen; dibujarGenerar(); }));
+// Crear el Test Execution del agente: pide confirmación y lo crea en Jira.
+$('#g-te-crear').addEventListener('click', () => {
+  const a = S.agentes.find((x) => x.clave === G.agente);
+  const nombre = $('#g-te-nombre').value.trim();
+  if (nombre.length < 5) return avisar('Escriba el nombre del Test Execution.');
+  $('#g-te-conf-titulo').textContent = `Se creará en Jira el Test Execution «${nombre}».`;
+  $('#g-te-conf-detalle').textContent = `Agente: ${a.nombre}${a.historia ? ` · se vincula a la historia ${a.historia} y va en su misma épica` : ''}. Solo se crea este issue; no se modifica nada existente. Después podrá crear los casos de prueba como Sub Tests dentro de él.`;
+  $('#g-te-confirmacion').hidden = false;
+});
+$('#g-te-no').addEventListener('click', () => { $('#g-te-confirmacion').hidden = true; });
+$('#g-te-si').addEventListener('click', async () => {
+  try {
+    await api('/api/generar/crear-te', { agente: G.agente, nombre: $('#g-te-nombre').value.trim(), confirmar: true });
+    $('#g-te-confirmacion').hidden = true; $('#consola-curso').textContent = ''; abrir('curso');
+    avisar('Creando el Test Execution en Jira. Al terminar, vuelva a «Generar casos»: ya podrá crear los casos.', 'info');
+  } catch (e) { avisar(e.message); }
+});
+$('#g-marcar-todos').addEventListener('click', () => { (G.prop?.nuevos || []).forEach((c) => G.sel.add(c.codigo)); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
+$('#g-desmarcar-todos').addEventListener('click', () => { G.sel.clear(); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
+// Limpiar: quita el archivo elegido y la propuesta de este agente (solo en esta computadora; Jira no se toca).
+$('#g-limpiar').addEventListener('click', async () => {
+  try {
+    if (G.agente) await api('/api/generar/limpiar', { agente: G.agente });
+    G.archivo = null; $('#g-input').value = ''; G.prop = null; G.sel.clear(); G.ed = {}; G.editando = ''; G.pagina = 1; G.filtro = 'revisar';
+    $('#g-archivo').textContent = 'Elija un PDF o Word';
+    $('#g-archivo-info').textContent = 'Cualquier carpeta de su computadora, también G:\\Mi unidad (Drive para escritorio).';
+    $('#g-previa-caja').hidden = true;
+    dibujarGenerar();
+  } catch (e) { avisar(e.message); }
+});
 $('#g-input').addEventListener('change', (ev) => {
   const f = ev.target.files[0]; G.archivo = f || null;
   $('#g-archivo').textContent = f ? f.name : 'Elija un PDF o Word';
@@ -858,7 +935,7 @@ $('#g-previa').addEventListener('click', () => {
   const lista = marcadosParaCrear();
   const vacios = lista.filter((c) => !String(c.pregunta).trim() || !String(c.esperado).trim());
   if (vacios.length) return avisar(`Complete la pregunta y el resultado esperado de: ${vacios.map((c) => c.codigo).join(', ')}`);
-  $('#g-previa-titulo').textContent = `Se crearán ${lista.length} Sub Tests en ${G.prop.te} (${G.prop.nombreAgente}):`;
+  $('#g-previa-titulo').textContent = `Se crearán ${lista.length} Sub Tests en ${S.agentes.find((x) => x.clave === G.agente)?.te || G.prop.te} (${G.prop.nombreAgente}):`;
   $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, c.critico ? ' · crítico' : '')));
   $('#g-previa-caja').hidden = false;
 });

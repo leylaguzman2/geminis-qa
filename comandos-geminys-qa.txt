@@ -138,6 +138,10 @@ npm run generar -- --agente finanzas --crear ".panel\generar\crear-finanzas.json
     Vista previa de lo que se crearía. No toca Jira.
 npm run generar -- --agente finanzas --crear ".panel\generar\crear-finanzas.json" --confirmar
     [ESCRIBE EN JIRA] Crea SOLO Sub Tests nuevos en el Test Execution del agente.
+npm run generar -- --agente dui --crear-te --nombre "GOOG-486 | Ejecución de Prueba QA"
+    Vista previa del Test Execution que se crearía para un agente que no tiene.
+npm run generar -- --agente dui --crear-te --nombre "GOOG-486 | Ejecución de Prueba QA" --confirmar
+    [ESCRIBE EN JIRA] Crea el Test Execution (se guarda en agentes-te.json; súbalo a git).
     Recomendado: revisar y confirmar desde el panel (pestaña «Generar casos»).
 
 

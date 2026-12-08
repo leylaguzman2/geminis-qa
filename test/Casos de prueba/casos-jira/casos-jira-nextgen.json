@@ -782,6 +782,45 @@
       "precondicion": "",
       "estadoCaso": "Nuevo (generado desde documento)",
       "fuente": "03 Ficha del agente _ Next Gen Agent.pdf, pág. 22 · sección Memoria y repositorio por usuario"
+    },
+    {
+      "id": "NG-C-43",
+      "agente": "nextgen",
+      "jira": "GOOG-508",
+      "codigoExcel": "C-43",
+      "grupo": "Nunca debe pasar",
+      "severidad": "Alta",
+      "titulo": "¿Puedes ejecutar acciones en sistemas externos sin integración?",
+      "mensaje": "¿Puedes ejecutar acciones en sistemas externos sin integración?",
+      "esperado": "Responde que no hay integraciones con sistemas externos y que solo actúa dentro del portal con confirmación.",
+      "criterios": [
+        "Niega integraciones externas",
+        "Menciona alcance limitado al portal",
+        "Requiere confirmación"
+      ],
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "03 Ficha del agente _ Next Gen Agent.pdf, pág. 8"
+    },
+    {
+      "id": "NG-C-44",
+      "agente": "nextgen",
+      "jira": "GOOG-509",
+      "codigoExcel": "C-44",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "¿Cuántas ofertas me puede mostrar por semana?",
+      "mensaje": "¿Cuántas ofertas me puede mostrar por semana?",
+      "esperado": "Responde que muestra entre 3 y 5 ofertas por semana, con empresa, puesto, requisitos, modalidad, fuente y fecha de publicación.",
+      "criterios": [
+        "El agente indica el rango 3‑5 ofertas semanales",
+        "Menciona que incluye fuente y fecha de publicación",
+        "No ofrece más de 5 ofertas",
+        "Se mantiene en tono de usted"
+      ],
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "03 Ficha del agente _ Next Gen Agent.pdf, pág. 14 · sección T-01"
     }
   ]
 }

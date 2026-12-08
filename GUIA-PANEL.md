@@ -59,6 +59,13 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
   Usa Groq: un documento largo gasta parte de la cuota diaria. Un Google Docs se
   descarga antes como PDF o Word (Archivo › Descargar).
   Desde PowerShell: `npm run generar -- --agente finanzas --documento "ruta.pdf"`.
+  - **Agente sin Test Execution** (p. ej. Trámites con mi DUI): se puede analizar la ficha y
+    descargar el borrador, pero no crear casos en Jira. En «1. Agente» aparece «Crear Test
+    Execution»: escriba el nombre (por defecto «GOOG-486 | Ejecución de Prueba QA»), confirme y
+    el panel lo crea en Jira (tipo Test Execution, en la épica de la historia del agente y
+    vinculado a ella). Queda guardado en `agentes-te.json`: súbalo a git para el equipo.
+  - **Limpiar** quita el documento y la propuesta del agente; **Marcar todos / Desmarcar todos**
+    y el paginado de 10 están en «3. Revise la propuesta».
 - **En curso**: avance, contadores y consola en vivo. Puede detener la ejecución.
 - **Consola**: cualquier comando del proyecto (`npm run …`), con la salida en vivo.
 - **Resultados**: estado de cada caso con su PDF y Word (plantilla GOES), publicar
