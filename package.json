@@ -10,6 +10,7 @@
     "sesion:limpiar:todo": "node scripts/limpiar-sesion.mts --todo",
     "explorar": "playwright test --project=agentes --grep \"@explorar\"",
     "test": "playwright test --project=agentes --grep @casos",
+    "login": "playwright test --project=agentes --grep \"PORTAL-LOGIN-\"",
     "test:smoke": "node scripts/smoke.mts",
     "test:smoke:sas": "node scripts/smoke.mts sas",
     "test:smoke:finanzas": "node scripts/smoke.mts finanzas",

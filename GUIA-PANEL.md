@@ -38,6 +38,11 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
 
 - **Ejecutar**: elija el agente, qué ejecutar (un caso, varios, un bloque de 5,
   todos o el smoke), las repeticiones y contra qué compara el juez. Pulse Ejecutar.
+- **Inicio de sesión** (tarjeta en «1. Agente»): pruebas de pantalla del login del
+  portal (HU GOOG-406, Test Execution GOOG-434, casos PORTAL-LOGIN-01 a 15). No usan
+  el juez ni repeticiones. Usan la cuenta de GOOGLE_EMAIL; para no bloquearla,
+  LOGIN-09 a LOGIN-13 quedan NO EVALUADO (manuales) y LOGIN-07 solo corre con
+  PORTAL_PERMITIR_FALLO=1. Desde PowerShell: `npm run login` o `npm run caso PORTAL-LOGIN-01`.
 - **Re-test de bugs** (en «Ejecutar», paso 2): lista los bugs de Jira en el estado
   elegido (por defecto «Lista para QA»; también Rechazado QA, En curso, Por hacer,
   Finalizada) con el Sub Test vinculado. Al marcar un bug se ejecuta su caso con las

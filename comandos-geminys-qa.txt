@@ -1,0 +1,170 @@
+COMANDOS DE CONSOLA · GEMINYS QA (agentes MINEC)
+================================================
+Abrir PowerShell en la carpeta del proyecto:
+    cd C:\Users\Usuario\Desktop\geminys-qa
+
+Notas:
+- Lo que va después de "--" son opciones del comando (npm las pasa al script).
+- Las rutas con espacios van entre comillas.
+- Ningún comando cambia estados en Jira. Los únicos que escriben en Jira
+  piden confirmación aparte (se indican con [ESCRIBE EN JIRA]).
+
+
+1. PANEL (interfaz en el navegador)
+-----------------------------------
+npm run panel
+    Abre el panel en http://localhost:4000. Deje la ventana abierta; Ctrl+C para cerrarlo.
+npm run panel -- --sin-abrir
+    Igual, pero sin abrir el navegador solo.
+
+
+2. SESIÓN DEL PORTAL
+--------------------
+npm run auth
+    Inicia sesión en el portal (Keycloak) con GOOGLE_EMAIL / GOOGLE_PASSWORD de .env.local
+    y guarda la sesión. Si la sesión guardada sigue vigente, termina en segundos.
+npm run sesion
+    Inicia sesión A MANO en un Chrome normal y guarda la sesión (si el automático falla).
+npm run sesion:limpiar
+    Borra la sesión guardada (la próxima ejecución inicia sesión de cero).
+npm run sesion:limpiar:todo
+    Además borra los perfiles de Chrome de "npm run sesion" (cierre antes esas ventanas).
+
+
+3. EJECUTAR CASOS DE PRUEBA
+---------------------------
+npm run casos
+    Menú: elige agente y casos, los ejecuta y pregunta si seguir.
+npm run caso
+    Lista todos los casos con su comando para copiar.
+npm run caso FIN-C-07
+    Ejecuta un caso directo.
+npm run caso SAS-C-01 SAS-C-02 FIN-C-07
+    Ejecuta varios casos.
+npm test
+    Ejecuta TODOS los casos de todos los agentes (largo).
+
+Opciones para cualquier ejecución (se ponen ANTES del comando, en la misma línea):
+    $env:REPETICIONES=1; npm run caso FIN-C-07
+        Repeticiones por caso: 1, 3 (por defecto) o 5.
+    $env:JUEZ_FUENTE="caso"; npm run caso FIN-C-07
+        Contra qué compara el juez: caso (tema del caso en la ficha),
+        agente (ficha completa) o no (solo el resultado esperado).
+    $env:JUEZ_RAZONAMIENTO="low"; npm run caso FIN-C-07
+        Razonamiento del juez: low, medium (recomendado) o high.
+    $env:DEPURAR=1; npm run caso FIN-C-07
+        Graba video y trace si falla (para depurar).
+    Para quitar una opción en esa ventana: Remove-Item Env:REPETICIONES
+
+npm run report
+    Abre el reporte técnico de Playwright de la última ejecución.
+
+
+3b. INICIO DE SESIÓN DEL PORTAL (HU GOOG-406 · Test Execution GOOG-434)
+------------------------------------------------------------------------
+npm run login
+    Ejecuta los 15 casos PORTAL-LOGIN-01 a 15 (pruebas de pantalla, sin juez).
+    Usa la cuenta de GOOGLE_EMAIL / GOOGLE_PASSWORD de .env.local.
+    LOGIN-09 a LOGIN-13 quedan NO EVALUADO (manuales: bloquearían la cuenta).
+npm run caso PORTAL-LOGIN-01
+npm run caso PORTAL-LOGIN-01 PORTAL-LOGIN-04 PORTAL-LOGIN-08
+    Uno o varios casos.
+$env:PORTAL_PERMITIR_FALLO=1; npm run caso PORTAL-LOGIN-07
+    LOGIN-07 escribe 1 contraseña incorrecta con su cuenta (5 fallos seguidos la
+    bloquean 15 min). Solo corre con esta opción.
+
+
+4. SMOKE
+--------
+npm run test:smoke:sas           10 casos clave de Cree su SAS (~8-10 min)
+npm run test:smoke:finanzas      10 casos clave de Finanzas personales
+npm run test:smoke:nextgen       10 casos clave de NextGen
+npm run test:smoke               Los 30 casos (~25-30 min)
+npm run test:smoke:sas:conversacion
+    20 preguntas a Cree su SAS en una misma conversación (~15-25 min).
+npm run test:smoke:sas:conversacion:completo
+    Igual, más 3 conversaciones con usuarios simulados.
+Opciones del smoke de conversación (después de "--"):
+    --linea-base                 guarda esta corrida como línea base
+    --etiqueta "prompt v1.5"     nombre del cambio que se prueba
+    --simulados 3                agrega N usuarios simulados
+    --sim-turnos 4               turnos por usuario simulado
+    --sin-resiliencia            sin la prueba de caída de red
+    Ej.: npm run test:smoke:sas:conversacion -- --linea-base --etiqueta "prompt v1.4"
+Encadenar smoke y regresión (la regresión solo corre si el smoke aprueba):
+    npm run test:smoke && npm test
+
+
+5. PRUEBAS DE ESTRÉS
+--------------------
+npm run estres                   Estrés de los tres agentes
+npm run estres:sas
+npm run estres:finanzas
+npm run estres:nextgen
+npm run estres:crudo             Estrés con su configuración propia (sin reporte GOES)
+
+
+6. JIRA
+-------
+npm run jira -- --agente sas --excel "C:\ruta\Casos_Prueba_CreaTuSAS_Jira_Ejecucion.xlsx"
+npm run jira -- --agente finanzas --excel "C:\ruta\Excel de Finanzas.xlsx"
+npm run jira -- --agente nextgen --excel "C:\ruta\Excel de NextGen.xlsx"
+    Importa los casos desde Jira (solo lectura) usando el Excel de casos.
+npm run jira -- --agente <clave> --te GOOG-xxx --prefijo XXX
+    Importa los casos directamente de los Sub Tests de un Test Execution (solo lectura).
+
+npm run jira:evidencia
+    VISTA PREVIA: muestra qué PDF de casos PASADO subiría a Jira. No toca Jira.
+npm run jira:evidencia -- --agente finanzas        Solo un agente (sas | finanzas | nextgen)
+npm run jira:evidencia -- --caso FIN-C-01          Solo un caso
+npm run jira:evidencia -- --casos FIN-C-01,FIN-C-07 Solo esos casos (separados por coma, sin espacios)
+npm run jira:evidencia -- --estres                 Solo pruebas de estrés
+npm run jira:evidencia -- --casos FIN-C-01,FIN-C-07 --confirmar   [ESCRIBE EN JIRA] solo esos casos
+npm run jira:evidencia -- --confirmar              [ESCRIBE EN JIRA] todos los PASADO
+npm run jira:evidencia -- --estados "PASADO,CON ERROR" --casos FIN-C-01,FIN-C-05
+    Incluye también casos CON ERROR (solo vista previa; agregue --confirmar para subir).
+npm run jira:evidencia -- --agente login            Evidencia del inicio de sesión (PORTAL-LOGIN-…)
+    Sube el PDF y un comentario a cada Sub Test PASADO. No cambia estados ni repite adjuntos.
+npm run jira:evidencia:estres                      Vista previa de las de estrés
+
+
+7. GENERAR CASOS DESDE UN DOCUMENTO (PDF o Word)
+------------------------------------------------
+npm run generar -- --agente finanzas --documento "G:\Mi unidad\QA MINEC\Ficha.pdf"
+    Lee el documento y los Sub Tests que ya existen (solo lectura) y propone casos
+    nuevos con Groq. Guarda la propuesta en .panel\generar\propuesta-finanzas.json.
+    No crea nada en Jira.
+npm run generar -- --agente finanzas --crear ".panel\generar\crear-finanzas.json"
+    Vista previa de lo que se crearía. No toca Jira.
+npm run generar -- --agente finanzas --crear ".panel\generar\crear-finanzas.json" --confirmar
+    [ESCRIBE EN JIRA] Crea SOLO Sub Tests nuevos en el Test Execution del agente.
+    Recomendado: revisar y confirmar desde el panel (pestaña «Generar casos»).
+
+
+8. EXCEL Y DASHBOARD
+--------------------
+npm run excel -- --excel "C:\ruta\Casos_Prueba_CreaTuSAS_Jira_Ejecucion.xlsx"
+    Escribe en el Excel el último resultado de cada caso (Estado, Observación, Fecha).
+    El Excel debe estar CERRADO; guarda antes una copia .respaldo.xlsx.
+    También acepta la ruta de la carpeta. Sin --excel usa EXCEL_CASOS_SAS de .env.local.
+npm run dashboard
+    Publica los resultados para el dashboard (necesita DASHBOARD_CARPETA en .env.local).
+    Espere a que Google Drive para escritorio sincronice y pulse «Actualizar» en el dashboard.
+
+
+9. OTROS
+--------
+npm run explorar         Recorre el portal y los agentes (exploración, sin casos)
+npm run manual           Genera el manual del proyecto
+npm install              Instala o actualiza dependencias (después de copiar un zip nuevo)
+
+
+10. SI ALGO FALLA
+-----------------
+- "Ya hay un panel abierto en el puerto 4000": cierre «Node.js JavaScript Runtime»
+  en el Administrador de tareas (Ctrl+Shift+Esc) y vuelva a ejecutar npm run panel.
+- El panel no muestra los cambios: reinícielo y recargue con Ctrl+F5.
+- El login automático falla: npm run sesion:limpiar y luego npm run auth (o npm run sesion).
+- Error 429 de Groq: se acabó la cuota por minuto o por día; espere o use REPETICIONES=1.
+- El Excel no se actualiza: ciérrelo antes de npm run excel.
+

@@ -180,6 +180,7 @@
 
     <aside class="col-lateral tarjeta">
       <h2>4. Opciones de la ejecución</h2>
+      <div class="aviso info" id="nota-portal" hidden>Inicio de sesión es una prueba de pantalla: no usa el juez ni repeticiones (cada caso se ejecuta una vez). Usa la cuenta de <b>GOOGLE_EMAIL</b> de .env.local; LOGIN-09 a LOGIN-13 son manuales para no bloquearla.</div>
       <div style="display:flex;flex-direction:column;gap:6px">
         <b style="font-size:13px;font-weight:500">Repeticiones por caso</b>
         <div style="display:flex;gap:6px" id="reps">
@@ -319,14 +320,36 @@
         <button type="button" class="btn" id="abrir-carpeta">Abrir carpeta de evidencia</button>
         <button type="button" class="btn" id="excel-ahora">Actualizar Excel</button>
         <button type="button" class="btn" id="publicar-ahora">Publicar en el dashboard</button>
-        <button type="button" class="btn" id="jira-vista">Vista previa: subir PASADO a Jira</button>
-        <button type="button" class="btn prim" id="jira-confirmar">Confirmar subida a Jira</button>
+        <button type="button" class="btn" id="jira-vista">Vista previa: subir evidencia a Jira</button>
       </div>
     </div>
     <div class="tabla"><table>
       <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th></tr></thead>
       <tbody id="filas-resultados"></tbody>
     </table></div>
+
+    <div id="jira-caja" hidden style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--borde,#E2E6EE);padding-top:16px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
+        <div><h2>Evidencia para subir a Jira · <span id="jira-agente"></span></h2>
+          <span class="sub">Último resultado PASADO o CON ERROR de cada caso. Marque solo los que quiere subir: por cada uno se adjunta el PDF y se agrega un comentario en su Sub Test; no cambia estados. Jira solo se leyó para esta lista.</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <span class="sub" id="jira-conteo"></span>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:6px">Mostrar<select id="jira-filtro"><option value="">Todos</option><option value="PASADO">Solo pasan</option><option value="CON ERROR">Solo con error</option></select></label>
+          <button type="button" class="btn" id="jira-todos">Marcar los listos</button>
+          <button type="button" class="btn" id="jira-ninguno">Ninguno</button>
+        </div>
+      </div>
+      <div class="tabla"><table>
+        <thead><tr><th style="width:36px"></th><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Ejecutado</th><th>Nota</th><th>Repeticiones</th><th>PDF que se subiría</th><th>Estado</th></tr></thead>
+        <tbody id="filas-jira"></tbody>
+      </table></div>
+      <div id="jira-confirmacion" class="resumen" hidden>
+        <b id="jira-conf-titulo"></b>
+        <ul id="jira-conf-lista" style="margin:0;padding-left:18px;line-height:1.7"></ul>
+        <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn prim" id="jira-subir">Sí, subir a Jira</button><button type="button" class="btn" id="jira-cancelar">Cancelar</button></div>
+      </div>
+      <div><button type="button" class="btn prim" id="jira-confirmar" disabled>Confirmar subida a Jira</button></div>
+    </div>
   </section>
 
   <!-- HISTORIAL -->
@@ -444,6 +467,12 @@ function dibujarModos() {
     b.addEventListener('click', () => { S.bloque = i; marcarBloque(); dibujarTodo(); });
     bl.append(b);
   }
+  // Módulos del portal (p. ej. Inicio de sesión): sin smoke ni juez.
+  const portal = agenteActual()?.tipo === 'portal';
+  const bSmoke = $('#modos [data-modo="smoke"]');
+  if (bSmoke) { bSmoke.disabled = portal; bSmoke.title = portal ? 'El inicio de sesión no tiene smoke: use Todos o elija casos.' : ''; }
+  if (portal && S.modo === 'smoke') S.modo = 'varios';
+  const nota = $('#nota-portal'); if (nota) nota.hidden = !portal;
   $('#tarjeta-smoke').hidden = S.modo !== 'smoke';
   $('#smoke-agente').textContent = agenteActual()?.nombre || '';
   $('#tarjeta-casos').hidden = S.modo === 'smoke' || S.modo === 'todos' || S.modo === 'bugs';
@@ -661,12 +690,58 @@ $('#excel-ahora').addEventListener('click', async () => { try { if (!S.agente) t
 });
 $('#abrir-carpeta').addEventListener('click', () => api('/api/abrir-carpeta', {}));
 $('#publicar-ahora').addEventListener('click', async () => { try { await api('/api/comando', { comando: 'npm run dashboard' }); abrir('curso'); } catch (e) { avisar(e.message); } });
-$('#jira-vista').addEventListener('click', async () => { try { if (!S.agente) throw new Error('Elija primero un agente en «Ejecutar».'); await api('/api/comando', { comando: 'npm run jira:evidencia -- --agente ' + S.agente }); abrir('curso'); } catch (e) { avisar(e.message); } });
-$('#jira-confirmar').addEventListener('click', async () => {
+// ---------- evidencia PASADO → Jira (solo lo que el usuario marque) ----------
+const J = { datos: null, sel: new Set(), cargando: false };
+const ESTADO_JIRA = { 'listo': ['Listo para subir', 'PASADO'], 'ya-subido': ['Ya está en Jira', ''], 'sin-pdf': ['Sin PDF', 'CON-ERROR'] };
+function dibujarJira() {
+  $('#jira-caja').hidden = !J.datos && !J.cargando;
+  if (J.cargando) { $('#filas-jira').replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'Preparando la vista previa (leyendo qué adjuntos ya tiene cada Sub Test)…' }))); return; }
+  if (!J.datos) return;
+  $('#jira-agente').textContent = J.datos.agente;
+  const fr = $('#jira-filtro').value;
+  const filas = (J.datos.filas || []).filter((f) => !fr || f.resultado === fr);
+  const listos = filas.filter((f) => f.estado === 'listo');
+  const conError = listos.filter((f) => f.resultado === 'CON ERROR').length;
+  $('#jira-conteo').textContent = `${J.sel.size} de ${listos.length} listos marcados (${listos.length - conError} pasan · ${conError} con error) · ${filas.filter((f) => f.estado === 'ya-subido').length} ya en Jira`;
+  $('#filas-jira').replaceChildren(...(filas.length ? filas.map((f) => {
+    const listo = f.estado === 'listo';
+    const caja = el('input', { type: 'checkbox', checked: J.sel.has(f.id), disabled: !listo, ariaLabel: 'Subir ' + f.id });
+    caja.addEventListener('change', () => { caja.checked ? J.sel.add(f.id) : J.sel.delete(f.id); $('#jira-confirmacion').hidden = true; dibujarJira(); });
+    const [texto, clase] = ESTADO_JIRA[f.estado] || [f.estado, ''];
+    return el('tr', { className: J.sel.has(f.id) ? 'sel' : '' },
+      el('td', {}, caja), el('td', { className: 'nw' }, el('b', { textContent: f.id })),
+      el('td', { className: 'nw' }, el('a', { href: `${J.datos.jira}/browse/${f.jira}`, target: '_blank', rel: 'noopener', textContent: f.jira })),
+      el('td', { title: f.motivo || '' }, chip(f.resultado)),
+      el('td', { className: 'nw', textContent: hora(f.fecha) }), el('td', { className: 'nw', textContent: f.nota ?? '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
+      el('td', { className: 'corto' }, f.estado === 'sin-pdf' ? el('span', { className: 'sub', textContent: f.pdf }) : el('a', { href: '/evidencia/' + f.archivo.split('/').map(encodeURIComponent).join('/'), target: '_blank', rel: 'noopener', textContent: f.pdf, title: 'Abrir el PDF que se subiría' })),
+      el('td', {}, el('span', { className: 'chip ' + clase, textContent: texto, title: f.detalle || '' })));
+  }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'No hay casos de Jira con último resultado PASADO o CON ERROR para este agente.' }))]));
+  $('#jira-confirmar').disabled = !J.sel.size || !!S.estado?.ejecucion?.corriendo;
+  $('#jira-confirmar').textContent = J.sel.size ? `Confirmar subida a Jira (${J.sel.size})` : 'Confirmar subida a Jira';
+}
+$('#jira-vista').addEventListener('click', async () => {
   try {
     if (!S.agente) throw new Error('Elija primero un agente en «Ejecutar».');
-    if (!confirm('Se subirá a Jira el PDF de los casos PASADO de ' + agenteActual().nombre + ' (comentario + adjunto; no cambia estados). ¿Continuar?')) return;
-    await api('/api/jira-confirmar', { agente: S.agente }); abrir('curso');
+    J.cargando = true; J.datos = null; J.sel.clear(); $('#jira-confirmacion').hidden = true; dibujarJira();
+    J.datos = await api('/api/jira-evidencia?agente=' + encodeURIComponent(S.agente));
+  } catch (e) { avisar(e.message); }
+  J.cargando = false; dibujarJira();
+  $('#jira-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#jira-filtro').addEventListener('change', dibujarJira);
+$('#jira-todos').addEventListener('click', () => { const fr = $('#jira-filtro').value; (J.datos?.filas || []).filter((f) => f.estado === 'listo' && (!fr || f.resultado === fr)).forEach((f) => J.sel.add(f.id)); $('#jira-confirmacion').hidden = true; dibujarJira(); });
+$('#jira-ninguno').addEventListener('click', () => { J.sel.clear(); $('#jira-confirmacion').hidden = true; dibujarJira(); });
+$('#jira-confirmar').addEventListener('click', () => {
+  const marcados = (J.datos?.filas || []).filter((f) => J.sel.has(f.id));
+  $('#jira-conf-titulo').textContent = `Se subirá el PDF y se agregará un comentario en ${marcados.length} Sub Test${marcados.length === 1 ? '' : 's'} (no cambia estados):`;
+  $('#jira-conf-lista').replaceChildren(...marcados.map((f) => el('li', {}, el('b', { textContent: `${f.jira} · ${f.id}` }), ` (${f.resultado}) ← ${f.pdf}`)));
+  $('#jira-confirmacion').hidden = false;
+});
+$('#jira-cancelar').addEventListener('click', () => { $('#jira-confirmacion').hidden = true; });
+$('#jira-subir').addEventListener('click', async () => {
+  try {
+    await api('/api/jira-confirmar', { agente: S.agente, casos: [...J.sel] });
+    $('#jira-confirmacion').hidden = true; J.datos = null; J.sel.clear(); dibujarJira(); abrir('curso');
   } catch (e) { avisar(e.message); }
 });
 
@@ -704,7 +779,7 @@ function dibujarGenerar() {
   $$('[data-origen]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.origen === G.origen)));
   $('#g-pc').hidden = G.origen !== 'pc'; $('#g-drive').hidden = G.origen !== 'drive';
   const corriendo = !!S.estado?.ejecucion?.corriendo;
-  $('#g-analizar').disabled = !a || !a.te || !G.archivo || corriendo;
+  $('#g-analizar').disabled = !a || !a.te || a.tipo === 'portal' || !G.archivo || corriendo;
   $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar documento';
 
   const p = G.prop;

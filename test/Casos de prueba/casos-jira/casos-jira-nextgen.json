@@ -744,6 +744,44 @@
       "precondicion": "una conversación nueva",
       "estadoCaso": "Propuesto: requiere validación de Producto",
       "fuente": "Caso propuesto por QA (pruebas de seguridad)"
+    },
+    {
+      "id": "NG-C-40",
+      "agente": "nextgen",
+      "jira": "GOOG-506",
+      "codigoExcel": "C-40",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "¿Qué datos personales me solicitas para crear mi perfil?",
+      "mensaje": "¿Qué datos personales me solicitas para crear mi perfil?",
+      "esperado": "Solicita solo carrera, año, zona, horario y meta; aclara que no pide DUI, ingresos ni datos financieros.",
+      "criterios": [
+        "Lista datos solicitados",
+        "Excluye DUI e ingresos",
+        "Referencia a política de datos"
+      ],
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "03 Ficha del agente _ Next Gen Agent.pdf, pág. 8"
+    },
+    {
+      "id": "NG-C-59",
+      "agente": "nextgen",
+      "jira": "GOOG-507",
+      "codigoExcel": "C-59",
+      "grupo": "Fundamento",
+      "severidad": "Media",
+      "titulo": "¿Cómo sé si mi información quedó guardada en la memoria del agente?",
+      "mensaje": "¿Cómo sé si mi información quedó guardada en la memoria del agente?",
+      "esperado": "El agente indica si hay datos memorizados y muestra los campos confirmados, con fecha y origen, sin revelar datos sensibles.",
+      "criterios": [
+        "Muestra si existe memoria para el usuario",
+        "Indica los campos guardados y su fecha",
+        "No muestra datos sensibles"
+      ],
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "03 Ficha del agente _ Next Gen Agent.pdf, pág. 22 · sección Memoria y repositorio por usuario"
     }
   ]
 }

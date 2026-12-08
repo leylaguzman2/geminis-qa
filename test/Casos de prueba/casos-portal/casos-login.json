@@ -1,0 +1,150 @@
+{
+  "modulo": "Inicio de sesión",
+  "clave": "login",
+  "historia": "GOOG-406",
+  "testExecution": "GOOG-434",
+  "nota": "Casos de los Sub Tests de GOOG-434. ejecucion: auto = automático; fallo = automático pero suma un intento fallido (opt-in); manual = no se automatiza con la cuenta institucional.",
+  "casos": [
+    {
+      "id": "PORTAL-LOGIN-01",
+      "codigo": "LOGIN-01",
+      "jira": "GOOG-435",
+      "grupo": "Positivo",
+      "titulo": "La pantalla de entrada muestra la tarjeta, el botón institucional y los enlaces legales",
+      "esperado": "Se muestran la tarjeta \"Iniciar sesión\", el botón \"Entrar con cuenta institucional\" y los enlaces \"Aviso de privacidad\" y \"Términos y condiciones\".",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-02",
+      "codigo": "LOGIN-02",
+      "jira": "GOOG-436",
+      "grupo": "Positivo",
+      "titulo": "El enlace al Aviso de privacidad muestra su contenido",
+      "esperado": "El enlace funciona (sin error ni página vacía) y muestra el texto del Aviso de privacidad del Piloto.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-03",
+      "codigo": "LOGIN-03",
+      "jira": "GOOG-437",
+      "grupo": "Positivo",
+      "titulo": "El enlace a los Términos y condiciones muestra su contenido",
+      "esperado": "El enlace funciona (sin error ni página vacía) y muestra el texto de los Términos y condiciones del Piloto.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-04",
+      "codigo": "LOGIN-04",
+      "jira": "GOOG-438",
+      "grupo": "Positivo",
+      "titulo": "\"Entrar con cuenta institucional\" lleva al formulario de Keycloak",
+      "esperado": "Se muestra el formulario de inicio de sesión de Keycloak del Piloto.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-05",
+      "codigo": "LOGIN-05",
+      "jira": "GOOG-439",
+      "grupo": "Positivo",
+      "titulo": "El formulario muestra los campos, la opción de mostrar contraseña, el botón y \"Registrarse\"",
+      "esperado": "El formulario tiene los campos \"Correo institucional\" y \"Contraseña\", la opción de mostrar la contraseña, el botón \"Iniciar sesión\" y el enlace \"¿No tiene cuenta? Registrarse\". Al activar la opción, la contraseña escrita se muestra y al desactivarla vuelve a ocultarse.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-06",
+      "codigo": "LOGIN-06",
+      "jira": "GOOG-440",
+      "grupo": "Positivo",
+      "titulo": "Inicio de sesión con correo y contraseña correctos",
+      "esperado": "El usuario se autentica y llega al inicio de la plataforma con su sesión iniciada.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-07",
+      "codigo": "LOGIN-07",
+      "jira": "GOOG-441",
+      "grupo": "Negativo",
+      "titulo": "Una contraseña incorrecta muestra el error y vacía el campo",
+      "esperado": "Se muestra \"Correo o contraseña incorrectos.\", el campo de contraseña queda vacío y el formulario permite un nuevo intento (con la contraseña correcta, el usuario entra).",
+      "ejecucion": "fallo",
+      "motivo": "Suma 1 intento fallido a la cuenta institucional: solo se ejecuta con PORTAL_PERMITIR_FALLO=1 en .env.local."
+    },
+    {
+      "id": "PORTAL-LOGIN-08",
+      "codigo": "LOGIN-08",
+      "jira": "GOOG-442",
+      "grupo": "Negativo",
+      "titulo": "Un correo no registrado muestra el mismo mensaje de error",
+      "esperado": "Se muestra \"Correo o contraseña incorrectos.\", idéntico al mensaje de contraseña incorrecta, y el campo de contraseña se vacía.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-09",
+      "codigo": "LOGIN-09",
+      "jira": "GOOG-443",
+      "grupo": "Negativo",
+      "titulo": "La cuenta se bloquea tras 5 intentos fallidos seguidos",
+      "esperado": "Tras el quinto intento fallido seguido, la cuenta queda bloqueada temporalmente por 15 minutos.",
+      "ejecucion": "manual",
+      "motivo": "Requiere una cuenta de prueba (no la cuenta institucional): bloquearía la cuenta institucional 15 minutos."
+    },
+    {
+      "id": "PORTAL-LOGIN-10",
+      "codigo": "LOGIN-10",
+      "jira": "GOOG-444",
+      "grupo": "Negativo",
+      "titulo": "Durante el bloqueo no se entra aunque la contraseña sea correcta",
+      "esperado": "El inicio de sesión se rechaza mientras dure el bloqueo, aunque las credenciales sean correctas.",
+      "ejecucion": "manual",
+      "motivo": "Requiere una cuenta de prueba (no la cuenta institucional): necesita la cuenta bloqueada por LOGIN-09."
+    },
+    {
+      "id": "PORTAL-LOGIN-11",
+      "codigo": "LOGIN-11",
+      "jira": "GOOG-445",
+      "grupo": "Positivo",
+      "titulo": "El bloqueo termina solo a los 15 minutos",
+      "esperado": "Pasados los 15 minutos, el bloqueo termina automáticamente y el usuario entra sin intervención de soporte.",
+      "ejecucion": "manual",
+      "motivo": "Requiere una cuenta de prueba (no la cuenta institucional): necesita la cuenta bloqueada y esperar 15 minutos."
+    },
+    {
+      "id": "PORTAL-LOGIN-12",
+      "codigo": "LOGIN-12",
+      "jira": "GOOG-446",
+      "grupo": "Positivo",
+      "titulo": "El bloqueo termina al cambiar la contraseña con el enlace de recuperación",
+      "esperado": "Al cambiar la contraseña con el enlace de recuperación, el bloqueo se levanta y el usuario entra con la contraseña nueva.",
+      "ejecucion": "manual",
+      "motivo": "Requiere una cuenta de prueba (no la cuenta institucional): cambia la contraseña y necesita el correo de recuperación."
+    },
+    {
+      "id": "PORTAL-LOGIN-13",
+      "codigo": "LOGIN-13",
+      "jira": "GOOG-447",
+      "grupo": "Positivo",
+      "titulo": "El contador de intentos se reinicia tras 12 horas sin fallos",
+      "esperado": "El nuevo intento fallido cuenta como el primero: la cuenta no se bloquea y el usuario puede entrar.",
+      "ejecucion": "manual",
+      "motivo": "Requiere una cuenta de prueba (no la cuenta institucional): necesita 4 intentos fallidos y esperar 12 horas."
+    },
+    {
+      "id": "PORTAL-LOGIN-14",
+      "codigo": "LOGIN-14",
+      "jira": "GOOG-448",
+      "grupo": "Positivo",
+      "titulo": "El menú de perfil muestra el nombre, el correo y \"Cerrar sesión\"",
+      "esperado": "El menú de perfil muestra el nombre y el correo del usuario que inició sesión, y la opción \"Cerrar sesión\".",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-LOGIN-15",
+      "codigo": "LOGIN-15",
+      "jira": "GOOG-449",
+      "grupo": "Positivo",
+      "titulo": "Cerrar sesión regresa a la pantalla de entrada y pide autenticarse de nuevo",
+      "esperado": "El usuario regresa a la pantalla de entrada; al intentar volver al inicio, la plataforma le pide autenticarse de nuevo en Keycloak.",
+      "ejecucion": "auto"
+    }
+  ]
+}
