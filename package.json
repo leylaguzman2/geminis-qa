@@ -20,6 +20,7 @@
     "report": "playwright show-report",
     "manual": "node scripts/generar-manual.mts",
     "panel": "node scripts/panel/servidor.mts",
+    "fuentes": "node scripts/fuentes-web.mts",
     "casos": "node scripts/elegir-casos.mts",
     "caso": "node scripts/elegir-casos.mts --lista",
     "jira": "node scripts/importar-jira.mts",

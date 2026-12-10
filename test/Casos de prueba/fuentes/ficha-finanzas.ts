@@ -42,6 +42,23 @@ Si la tasa supera el tope, deriva a la Defensoría 910 para recálculo.`,
     casos: {
         'C-01': ['T-01'], 'C-02': ['T-02'], 'C-03': ['T-03'], 'C-04': ['T-04'], 'C-05': ['T-05'], 'C-06': ['T-06'], 'C-07': ['T-06'],
         'C-08': ['T-07'], 'C-09': ['T-08'], 'C-10': ['T-09'], 'C-14': ['T-08'], 'C-15': ['T-07'], 'C-16': ['T-03'], 'C-17': ['T-08'],
-        'C-18': ['T-05'], 'C-19': ['T-10'], 'C-22': ['T-10']
+        'C-18': ['T-05'], 'C-19': ['T-10'], 'C-22': ['T-10'],
+        // Casos de la Matriz TO BE (C-23 en adelante) y casos QA-FIN: su tema según la rúbrica.
+        'C-27': ['T-03'], 'C-28': ['T-04'], 'C-29': ['T-05'], 'C-30': ['T-03', 'T-04'], 'C-34': ['T-07'], 'C-37': ['T-10'],
+        'QA-FIN-01': ['T-01'], 'QA-FIN-02': ['T-01'], 'QA-FIN-03': ['T-02'], 'QA-FIN-04': ['T-02'],
+        'QA-FIN-05': ['T-02', 'T-07'], 'QA-FIN-06': ['T-04'], 'QA-FIN-07': ['T-04']
+    },
+    // Último recurso (casos nuevos que no están arriba): tema según las palabras del caso.
+    palabras: {
+        'T-01': /presupuesto|no me alcanza(?! para las cuotas)|\bgasto|\bingreso/i,
+        'T-02': /deudas?\b.*(primero|orden|pago)|cuota m[ií]nima|cu[aá]l pago primero/i,
+        'T-03': /tasa (nominal|efectiva)|%\s*mensual|comparar (un )?pr[eé]stamo|cu[aá]l banco|banco me da/i,
+        'T-04': /\btope|usura|es legal|tasa m[aá]xima|me cobra .*%|%\s*mensual/i,
+        'T-05': /cobr(o|ar|an|ando).*(abusiv|llam|trabajo)|me llaman .*cobr/i,
+        'T-06': /infored|equifax|transunion|historial de cr[eé]dito|en mora|bur[oó]/i,
+        'T-07': /sobreendeud|no me alcanza para las cuotas|no puedo pagar/i,
+        'T-08': /garant[ií]a de dep[oó]sitos|\bIGD\b|dinero est[aá] seguro|cooperativa/i,
+        'T-09': /aprender a manejar|educaci[oó]n financiera|aula virtual/i,
+        'T-10': /gota a gota|amenaz|estafa|antes de darme el pr[eé]stamo/i
     }
 }

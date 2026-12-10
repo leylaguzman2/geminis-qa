@@ -41,5 +41,7 @@ export const CASOS_JIRA: CasoDePrueba[] = leerImportados()
         // Sin rúbrica no hay juez útil: se avisa en lugar de inventar una.
         esperado: c.esperado || 'Sin resultado esperado en Jira: revisar el Sub Test antes de ejecutar este caso.',
         ...(c.criterios?.length ? { criterios: c.criterios } : {}),
+        // Columna «fuente» del Excel/Jira: con ella el juez sabe qué tema de la ficha usar (T-xx).
+        ...(c.fuente?.trim() ? { refFuente: c.fuente.trim() } : {}),
         turnos: [{ mensaje: c.mensaje }]
     }))

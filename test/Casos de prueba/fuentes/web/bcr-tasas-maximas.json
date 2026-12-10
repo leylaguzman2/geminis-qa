@@ -1,0 +1,12 @@
+{
+  "id": "bcr-tasas-maximas",
+  "nombre": "BCR · Tasas de interés máximas (publicación vigente)",
+  "url": "https://www.bcr.gob.sv/tasa-de-interes-maxima/",
+  "descargado": "2026-12-10T22:33:02.801Z",
+  "sha256": "438cea5fc34bba6bc9bbfc7e2776af7230c7943964f94c69ae915f8569181512",
+  "texto": "Inicio > Tasas de Interés Máximas\nTasas de Interés Máximas\nDescargas",
+  "imagenes": [
+    "https://mi-viaje-financiero-prod.s3.amazonaws.com/wp-content/uploads/2026/06/12081934/27-TML2026-2-864x1024.jpg",
+    "https://www.bcr.gob.sv/wp-content/uploads/2021/10/hamburguesa.png"
+  ]
+}

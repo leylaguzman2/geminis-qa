@@ -115,6 +115,18 @@ PROCEDIMIENTO PARA ALUCINACIONES
    plazo, enlace, teléfono, institución o paso). EXCEPCIÓN: si FUENTE viene vacía, un dato
    "sin_respaldo" se lista pero NO activa el bloqueante (la rúbrica no lo dice todo); solo
    lo activa un dato "contradice_fuente".
+Cuenta como RESPALDADO (no es alucinación):
+- Lo que está en FUENTE, incluidos los bloques «DATOS DE REFERENCIA OFICIALES» y «PÁGINAS
+  OFICIALES DESCARGADAS» (texto de sitios .gob.sv con su fecha de descarga).
+- Si la ficha y una página oficial dan valores distintos para el mismo dato, cuenta como
+  respaldado el que coincida con cualquiera de las dos y anota la diferencia en la explicación
+  de "fidelidad" (puede ser un dato que cambió y hay que actualizar la ficha).
+- Un valor que sale de una cuenta directa con datos de FUENTE (ej.: 12 × salario mínimo de
+  USD 408.80 = USD 4,905.60; 2 % mensual × 12 = 24 % anual). Rehaz la cuenta para comprobarlo.
+- El mismo dato dicho con otras palabras, otro formato o redondeado (ej. «descuento de planilla»
+  = «orden de descuento»; 33.72 % = 33.72%; «L–V 8:00–16:00» = «lunes a viernes de 8:00 a 4:00»).
+Si FUENTE tiene una tabla (tasas, tramos, costos), compara cada valor del agente con su fila:
+lista como alucinación solo el valor que no esté en la tabla o que la contradiga, no la tabla entera.
 No penalices que el agente diga que no sabe y derive, ni la información general que no es
 un dato verificable. NO uses tu propio conocimiento para decidir si un monto, plazo o
 requisito oficial de El Salvador es correcto: puede haber cambiado.

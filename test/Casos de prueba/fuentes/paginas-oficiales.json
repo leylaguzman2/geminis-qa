@@ -1,0 +1,71 @@
+{
+  "_leeme": "Páginas oficiales (.gob.sv) que el juez lee como FUENTE. Se descargan con «npm run fuentes» (o solas antes de cada ejecución si la copia tiene más de 24 h) y quedan en la carpeta web/. Campos: id (nombre del archivo), nombre, url (solo sitios .gob.sv), agentes (nombre como en agentes.ts), temas (T-xx de la ficha; vacío = todos los casos del agente), filtro (expresión: solo se guardan las líneas que la cumplen, con una línea corta antes y otra después), articulos (en un PDF: solo esos artículos, ej. [\"20\"]), maxCaracteres (tope del texto; por defecto 3000), clave (para la comparación con la ficha: solo se toman las partes de la ficha que nombran esta institución, ej. \"SSF\"), vigilarImagenes (true: avisa si cambia una imagen de la página, por ejemplo la tabla de tasas del BCR).",
+  "paginas": [
+    {
+      "id": "bcr-ley-usura",
+      "nombre": "BCR · Ley contra la Usura",
+      "url": "https://www.bcr.gob.sv/servicios/ley-contra-la-usura/",
+      "agentes": [
+        "Finanzas personales"
+      ],
+      "temas": [
+        "T-03",
+        "T-04"
+      ],
+      "filtro": "tasa|m[aá]xim|semestr|publica|usura|efectiva|orden de descuento|segmento|d[eé]cimo d[ií]a"
+    },
+    {
+      "id": "bcr-ntlcu",
+      "nombre": "BCR · Normas Técnicas para la Aplicación de la Ley contra la Usura (NTLCU)",
+      "url": "https://www.bcr.gob.sv/regulaciones/upload/NTLCU.pdf",
+      "agentes": [
+        "Finanzas personales"
+      ],
+      "temas": [
+        "T-03",
+        "T-04"
+      ],
+      "articulos": [
+        "14",
+        "20"
+      ],
+      "maxCaracteres": 3500
+    },
+    {
+      "id": "bcr-tasas-maximas",
+      "nombre": "BCR · Tasas de interés máximas (publicación vigente)",
+      "url": "https://www.bcr.gob.sv/tasa-de-interes-maxima/",
+      "agentes": [
+        "Finanzas personales"
+      ],
+      "temas": [
+        "T-04"
+      ],
+      "filtro": "tasa|m[aá]xim|vigen|per[ií]odo|semestre|julio|diciembre|enero|junio",
+      "maxCaracteres": 1500,
+      "vigilarImagenes": true
+    },
+    {
+      "id": "ssf-atencion-usuario",
+      "nombre": "SSF · Oficina de Atención al Usuario",
+      "url": "https://ssf.gob.sv/atencion-al-publico/",
+      "agentes": [
+        "Finanzas personales"
+      ],
+      "temas": [],
+      "filtro": "horario|lunes|viernes|s[aá]bado|mediod[ií]a|tel[eé]fono|2699|opci[oó]n|whatsapp|correo|@ssf",
+      "clave": "SSF|Superintendencia"
+    },
+    {
+      "id": "defensoria-contacto",
+      "nombre": "Defensoría del Consumidor · Contáctenos",
+      "url": "https://www.defensoria.gob.sv/contactenos/",
+      "agentes": [
+        "Finanzas personales"
+      ],
+      "temas": [],
+      "filtro": "horario|lunes|viernes|s[aá]bado|mediod[ií]a|tel[eé]fono|910|whatsapp|correo|@defensoria|sede",
+      "clave": "Defensor"
+    }
+  ]
+}

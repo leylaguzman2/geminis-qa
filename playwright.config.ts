@@ -14,6 +14,8 @@ const sesionVigente = fs.existsSync(ARCHIVO_SESION) &&
 export default defineConfig({
     testDir: './test',
     timeout: 180_000,
+    // Antes de ejecutar: páginas oficiales del juez al día (npm run fuentes; ver fuentes-web.global.ts).
+    globalSetup: require.resolve('./test/setup/fuentes-web.global.ts'),
     // list: avance en consola. html: reporte técnico (sin abrirse solo, porque
     // al abrirse deja la consola esperando y bloquearía el menú de casos).
     // reporte-word-qa: un Word por ejecución con resumen, análisis y capturas.

@@ -1,0 +1,31 @@
+COMPARACIÓN ENTRE LAS PÁGINAS OFICIALES Y LAS FICHAS · 10/12/2026, 4:33:10 p. m.
+Solo se comparan datos con formato fijo: teléfonos, correos, porcentajes, montos en USD, horas y sitios .gob.sv.
+Nada se cambia: es un aviso para revisar la ficha o la página.
+
+== BCR · Ley contra la Usura · https://www.bcr.gob.sv/servicios/ley-contra-la-usura/
+   Descargada: 2026-12-10 · comparada con: Ficha A-07 Finanzas personales v0.2 (4 nov 2026) (T-03, T-04)
+   Coinciden (en la página y en la ficha): —
+   REVISAR · en la página, NO en la ficha: —
+   Informativo · en la ficha, no en esta página: 910, 33.72 %, 24.17 %, 82.87 %, 29.52 %, 71.73 %, 64.43 %, 56.08 %, 23.92 %, 17.44 %, 15.79 %, 96.88 %, $4,905.60, $1,226.40, $1,226.41, $2,044.00
+
+== BCR · Normas Técnicas para la Aplicación de la Ley contra la Usura (NTLCU) · https://www.bcr.gob.sv/regulaciones/upload/NTLCU.pdf
+   Descargada: 2026-12-10 · comparada con: Ficha A-07 Finanzas personales v0.2 (4 nov 2026) (T-03, T-04)
+   Coinciden (en la página y en la ficha): —
+   REVISAR · en la página, NO en la ficha: 2281-8000 (está en los datos de referencia), www.bcr.gob.sv (está en los datos de referencia)
+   Informativo · en la ficha, no en esta página: 910, 33.72 %, 24.17 %, 82.87 %, 29.52 %, 71.73 %, 64.43 %, 56.08 %, 23.92 %, 17.44 %, 15.79 %, 96.88 %, $4,905.60, $1,226.40, $1,226.41, $2,044.00
+
+== BCR · Tasas de interés máximas (publicación vigente) · https://www.bcr.gob.sv/tasa-de-interes-maxima/
+   Descargada: 2026-12-10 · comparada con: Ficha A-07 Finanzas personales v0.2 (4 nov 2026) (T-04)
+   Coinciden (en la página y en la ficha): —
+   REVISAR · en la página, NO en la ficha: —
+   Informativo · en la ficha, no en esta página: 910, 33.72 %, 24.17 %, 82.87 %, 29.52 %, 71.73 %, 64.43 %, 56.08 %, 23.92 %, 17.44 %, 15.79 %, 96.88 %, $4,905.60, $1,226.40, $1,226.41, $2,044.00
+   Nota: parte de la página es imagen (2); sus datos no se pueden comparar.
+
+== SSF · Oficina de Atención al Usuario · https://ssf.gob.sv/atencion-al-publico/
+   Descargada: 2026-12-10 · comparada con: Ficha A-07 Finanzas personales v0.2 (4 nov 2026) · partes que nombran «SSF|Superintendencia»
+   Coinciden (en la página y en la ficha): 2699-9999, 8:30 a.m., 4:30 p.m.
+   REVISAR · en la página, NO en la ficha: atencionalusuario@ssf.gob.sv (está en los datos de referencia), ssf.gob.sv (está en los datos de referencia)
+   Informativo · en la ficha, no en esta página: —
+
+== Defensoría del Consumidor · Contáctenos
+   Sin copia descargada: no se comparó.

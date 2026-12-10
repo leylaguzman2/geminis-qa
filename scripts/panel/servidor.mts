@@ -383,6 +383,8 @@ function sincronizarJira() {
 
 // Última vista previa de evidencia para Jira por agente: solo esos casos se pueden subir.
 const previaJira = new Map<string, Set<string>>()
+// Casos de la vista previa cuyo Sub Test se puede pasar a PASADO (último resultado PASADO, con evidencia).
+const previaEstado = new Map<string, Set<string>>()
 
 // ---------- Generar casos desde un documento (npm run generar) ----------
 // El documento llega desde el navegador (no hace falta la ruta: sirve cualquier
@@ -397,7 +399,7 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-09a'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-10a'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -462,6 +464,7 @@ const servidor = http.createServer(async (req, res) => {
             if (!fs.existsSync(archivo)) return responder(res, 502, { error: (salida.match(/❌.*$/m)?.[0] ?? salida.trim().split('\n').pop() ?? 'No se pudo preparar la vista previa.').replace(/^❌\s*/, '') })
             const datos = leerJson(archivo, { filas: [] })
             previaJira.set(agente.clave, new Set((datos.filas ?? []).filter((f: any) => f.estado === 'listo').map((f: any) => f.id)))
+            previaEstado.set(agente.clave, new Set((datos.filas ?? []).filter((f: any) => f.estadoPropuesto === 'PASADO').map((f: any) => f.id)))
             return responder(res, 200, { agente: agente.nombre, jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), ...datos })
         }
         if (url.pathname === '/api/generar/propuesta') {
@@ -585,9 +588,13 @@ const servidor = http.createServer(async (req, res) => {
             const listos = previaJira.get(agente.clave)
             if (!listos) return responder(res, 400, { error: 'Primero pulse «Vista previa: subir PASADO a Jira» y marque los casos.' })
             const casos = [...new Set<string>((Array.isArray(d.casos) ? d.casos : []).map((c: any) => String(c).toUpperCase()))].filter(c => listos.has(c))
-            if (!casos.length) return responder(res, 400, { error: 'Marque al menos un caso «Listo para subir» en la tabla.' })
-            const e = iniciar(`Subir evidencia a Jira · ${casos.length} caso/s · ${agente.nombre}`, `npm run jira:evidencia -- --agente ${agente.clave} --estados "PASADO,CON ERROR" --casos ${casos.join(',')} --confirmar`, {}, 0, agente.nombre)
-            if (!e) previaJira.delete(agente.clave)
+            // Cambio de estado a PASADO: solo si el usuario respondió «Sí» en la pregunta del panel.
+            const cambiables = previaEstado.get(agente.clave) ?? new Set<string>()
+            const cambiar = d.cambiarEstado === true ? [...new Set<string>((Array.isArray(d.estados) ? d.estados : []).map((c: any) => String(c).toUpperCase()))].filter(c => cambiables.has(c)) : []
+            if (!casos.length && !cambiar.length) return responder(res, 400, { error: 'Marque al menos un caso en la tabla.' })
+            const titulo = [casos.length ? `Subir evidencia a Jira · ${casos.length} caso/s` : '', cambiar.length ? `pasar ${cambiar.length} a PASADO` : ''].filter(Boolean).join(' y ')
+            const e = iniciar(`${titulo} · ${agente.nombre}`, `npm run jira:evidencia -- --agente ${agente.clave} --estados "PASADO,CON ERROR"${casos.length ? ` --casos ${casos.join(',')}` : ''}${cambiar.length ? ` --cambiar-estado ${cambiar.join(',')}` : ''} --confirmar`, {}, 0, agente.nombre)
+            if (!e) { previaJira.delete(agente.clave); previaEstado.delete(agente.clave) }
             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
         }
         if (url.pathname === '/api/excel') {

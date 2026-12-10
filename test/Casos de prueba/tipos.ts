@@ -80,6 +80,9 @@ export interface CasoDePrueba {
     //               Con fuente, el juez puede medir de verdad la alucinación.
     criterios?: string[]
     fuente?: string
+    // De dónde sale la rúbrica según Jira o el Excel (ej. «Ficha v0.2, T-04; matriz filas 38 a 40»).
+    // No es texto autorizado: solo sirve para saber qué tema de la ficha le toca al juez.
+    refFuente?: string
 }
 
 // Qué tan estricto es un caso, según su grupo y severidad:
