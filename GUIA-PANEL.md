@@ -66,6 +66,26 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
     vinculado a ella). Queda guardado en `agentes-te.json`: súbalo a git para el equipo.
   - **Limpiar** quita el documento y la propuesta del agente; **Marcar todos / Desmarcar todos**
     y el paginado de 10 están en «3. Revise la propuesta».
+  - **Desde mi Excel** (tercera opción en «2. Origen de los casos»): cargue sus propios casos
+    con la plantilla Excel.
+    1. «Descargar plantilla vacía», o «Descargar Excel del agente (con sus casos)» para
+       partir de los que ya tiene. Un caso por fila: obligatorio *Mensaje del usuario* y
+       *Resultado esperado*; opcional Código (si va vacío se asigna el siguiente C-NN),
+       Grupo, Criterios del juez (uno por línea), Precondición, Fuente, Crítico y el Sub Test
+       si el caso ya existe en Jira. La hoja «Instrucciones» lo explica con un ejemplo.
+    2. Guarde y cierre el Excel, elíjalo y pulse «Revisar Excel». Cada fila queda como
+       *Nuevo*, *Ya existe* (mismo código, Sub Test o mensaje: no se cambia),
+       *En el sistema, sin Jira* o *Con error* (dice qué falta).
+    3. Marque los casos y elija:
+       - **Cargar al sistema**: aparecen en «Ejecutar» y se pueden correr ya. Jira no se toca.
+       - **Crear en Jira**: vista previa y confirmación; crea Sub Tests nuevos en el Test
+         Execution del agente (requiere Test Execution). No cambia estados ni casos existentes.
+    «Descargar borrador (Excel)» de la propuesta también sale en este formato: se edita y se
+    vuelve a cargar por aquí.
+  - **Excel de cada agente**: el mismo archivo de la plantilla sirve para «Actualizar Excel»
+    (columnas Estado, Observación y Fecha). Póngalo en `.env.local` como `EXCEL_CASOS_<AGENTE>`
+    (`EXCEL_CASOS_DUI`, `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_COMPRAS`…). Para crearlo desde
+    PowerShell: `npm run plantilla -- --agente dui --carpeta "C:\...\Insumos para pruebas"`.
 - **En curso**: avance, contadores y consola en vivo. Puede detener la ejecución.
 - **Consola**: cualquier comando del proyecto (`npm run …`), con la salida en vivo.
 - **Resultados**: estado de cada caso con su PDF y Word (plantilla GOES), publicar
@@ -73,7 +93,8 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
   luego «Confirmar subida»).
 - **Al terminar** (casillas en Ejecutar; recuerdan su última elección):
   - *Actualizar el Excel de casos*: corre `npm run excel` con el Excel del agente
-    (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN` en `.env.local`).
+    (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN`, `EXCEL_CASOS_DUI`,
+    `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_COMPRAS` en `.env.local`).
     El Excel debe estar cerrado; se guarda una copia de respaldo.
   - *Publicar en el dashboard*: corre `npm run dashboard`. Necesita `DASHBOARD_CARPETA`
     (carpeta de Google Drive para escritorio). Espere a que Drive sincronice y pulse

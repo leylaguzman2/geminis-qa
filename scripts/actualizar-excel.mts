@@ -15,6 +15,9 @@ import path from 'path'
 //   C · Estado              Pasa / Falla / Revisar / No ejecutado
 //   D · Observación         resumen del juez y errores
 //   E · Fecha de ejecución  AAAA-MM-DD
+// Las filas sin clave de Jira (casos cargados desde la plantilla que aún no están en
+// Jira) se buscan por su código (columna B) si se indica --prefijo (lo pasa el panel):
+//   npm run excel -- --excel "C:\...\Casos_Prueba_TramitesConMiDui_Jira_Ejecucion.xlsx" --prefijo DUI
 // Las demás celdas y hojas no se tocan. Antes de escribir guarda una copia
 // "<nombre>.respaldo.xlsx" por si hay que volver atrás.
 // El Excel debe estar CERRADO (Excel bloquea el archivo mientras está abierto).
@@ -72,7 +75,13 @@ const historial: Entrada[] = JSON.parse(fs.readFileSync(historialRuta, 'utf8'))
 
 // La ejecución más reciente de cada clave de Jira.
 const ultima = new Map<string, Entrada>()
+const ultimaPorId = new Map<string, Entrada>()
+const prefijo = (argumento('prefijo') || '').toUpperCase().replace(/[^A-Z]/g, '')
 for (const e of historial) {
+    if (!desde || e.fecha.slice(0, 10) >= desde) {
+        const previaId = ultimaPorId.get(e.id)
+        if (!previaId || e.fecha > previaId.fecha) ultimaPorId.set(e.id, e)
+    }
     const clave = e.refSuite?.match(/Jira ([A-Z]+-\d+)/)?.[1]
     if (!clave || (desde && e.fecha.slice(0, 10) < desde)) continue
     const previa = ultima.get(clave)
@@ -89,6 +98,13 @@ function observacion(e: Entrada): string {
     if (e.repeticiones) partes.push(e.repeticiones)
     partes.push(`Caso ${e.id} (automatizado)`)
     return partes.join(' · ').slice(0, 1500)
+}
+
+// C-01 → DUI-C-01 (igual que al cargar los casos).
+function idDelCaso(pref: string, codigo: string): string {
+    const numero = codigo.match(/(\d+)$/)![1].padStart(2, '0')
+    const tipo = codigo.startsWith('QA-') ? 'QA' : codigo.split('-')[0]
+    return `${pref}-${tipo}-${numero}`
 }
 
 const fechaLocal = (iso: string) => {
@@ -108,7 +124,9 @@ let actualizadas = 0
 pestaña.eachRow((fila, n) => {
     if (n === 1) return
     const clave = String(fila.getCell(1).text || '').trim()
-    const e = ultima.get(clave)
+    // Código de la columna B: «C-01» (plantilla) o «C-01 | mensaje (grupo)» (Excel anterior).
+    const codigo = String(fila.getCell(2).text || '').trim().toUpperCase().match(/^([A-Z]+(?:-[A-Z]+)?-\d+)/)?.[1]
+    const e = ultima.get(clave) ?? (!clave && prefijo && codigo ? ultimaPorId.get(idDelCaso(prefijo, codigo)) : undefined)
     if (!e) return
     const estado = ESTADO_EXCEL[e.estado] ?? e.estado
     const celdaEstado = fila.getCell(3)
@@ -120,7 +138,7 @@ pestaña.eachRow((fila, n) => {
     celdaObs.alignment = { wrapText: true, vertical: 'top' }
     fila.getCell(5).value = fechaLocal(e.fecha)
     actualizadas++
-    console.log(`  ${estado === 'Pasa' ? '✅' : estado === 'Falla' ? '❌' : '🔍'} ${clave} (${e.id}) → ${estado}`)
+    console.log(`  ${estado === 'Pasa' ? '✅' : estado === 'Falla' ? '❌' : '🔍'} ${clave || codigo} (${e.id}) → ${estado}`)
 })
 
 const respaldo = rutaExcel.replace(/\.xlsx$/i, '.respaldo.xlsx')

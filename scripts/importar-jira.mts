@@ -182,6 +182,13 @@ if (!JIRA_EMAIL || !JIRA_API_TOKEN) {
 const casos: any[] = []
 const avisos: string[] = []
 const filas: { clave: string, texto: string }[] = []
+// --solo-nuevos (lo usa el panel al validar en Jira): conserva los casos que ya están en
+// casos-jira-<agente>.json (también los creados con «Generar casos») y solo agrega los
+// Sub Tests que todavía no están. Sin esta opción el archivo se reemplaza completo, como antes.
+const soloNuevos = process.argv.includes('--solo-nuevos')
+const archivoSalida = path.join(path.resolve('test/Casos de prueba/casos-jira'), `casos-jira-${claveAgente}.json`)
+const anterior: any = soloNuevos ? (() => { try { return JSON.parse(fs.readFileSync(archivoSalida, 'utf8')) } catch { return null } })() : null
+const existentes: any[] = anterior?.casos ?? []
 let rutaExcel = '', hoja = ''
 if (testExecution) {
     // Sin Excel: los Sub Tests salen directo del Test Execution.
@@ -205,6 +212,17 @@ if (testExecution) {
         const texto = String(fila.getCell(2).text || '').trim()
         if (/^[A-Z]+-\d+$/.test(clave)) filas.push({ clave, texto })
     })
+}
+
+// --claves GOOG-1,GOOG-2: solo esos Sub Tests (el panel excluye los que ya usa otra suite,
+// por ejemplo los de estrés GOOG-296 a 299).
+const soloClaves = (argumento('claves') || '').toUpperCase().split(',').map(c => c.trim()).filter(c => /^[A-Z]+-\d+$/.test(c))
+if (soloClaves.length) filas.splice(0, filas.length, ...filas.filter(f => soloClaves.includes(f.clave)))
+if (soloNuevos && existentes.length) {
+    const yaEstan = new Set(existentes.map((c: any) => c.jira))
+    const antes = filas.length
+    filas.splice(0, filas.length, ...filas.filter(f => !yaEstan.has(f.clave)))
+    console.log(`   ${antes - filas.length} Sub Test/s ya estaban en el proyecto; se revisan ${filas.length} nuevo/s.`)
 }
 
 for (const { clave, texto } of filas) {
@@ -241,9 +259,19 @@ for (const { clave, texto } of filas) {
 
 const carpeta = path.resolve('test/Casos de prueba/casos-jira')
 fs.mkdirSync(carpeta, { recursive: true })
-const archivo = path.join(carpeta, `casos-jira-${claveAgente}.json`)
+const archivo = archivoSalida
+if (soloNuevos && existentes.length) {
+    // Un id repetido (mismo código, otro Sub Test) no se agrega: se avisa para revisarlo en Jira.
+    const ids = new Set(existentes.map((c: any) => c.id))
+    const nuevos = casos.filter(c => {
+        if (!ids.has(c.id)) { ids.add(c.id); return true }
+        avisos.push(`${c.jira}: el id ${c.id} ya lo usa otro caso del proyecto; no se agregó (revise el código del Sub Test en Jira)`)
+        return false
+    })
+    casos.splice(0, casos.length, ...existentes, ...nuevos)
+}
 fs.writeFileSync(archivo, JSON.stringify({
-    importado: new Date().toISOString(), excel: path.basename(rutaExcel), hoja, casos
+    importado: new Date().toISOString(), excel: anterior?.excel ?? path.basename(rutaExcel), hoja: anterior?.hoja ?? hoja, casos
 }, null, 2))
 
 console.log(`\n💾 ${casos.length} caso/s guardados en ${path.relative(process.cwd(), archivo)}`)

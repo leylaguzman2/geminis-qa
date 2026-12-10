@@ -386,7 +386,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-07c';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-09a';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -555,7 +555,20 @@ function dibujarCasos() {
 ['#buscar', '#filtro-grupo', '#filtro-estado', '#filtro-bug'].forEach((s) => $(s).addEventListener('input', () => { S.pagina = 1; dibujarCasos(); }));
 $('#sel-visibles').addEventListener('click', () => { if (S.modo === 'uno' || S.modo === 'bloque') S.modo = 'varios'; filtrados().forEach((c) => S.sel.add(c.id)); dibujarTodo(); });
 $('#sel-ninguno').addEventListener('click', () => { S.sel.clear(); dibujarTodo(); });
-$('#refrescar').addEventListener('click', async () => { $('#filas-casos').replaceChildren(el('tr', {}, el('td', { colSpan: 7, className: 'sub', textContent: 'Leyendo casos…' }))); S.casos = await api('/api/casos?refrescar=1'); dibujarTodo(); cargarBugsDeCasos(true); });
+$('#refrescar').addEventListener('click', async () => {
+  $('#filas-casos').replaceChildren(el('tr', {}, el('td', { colSpan: 7, className: 'sub', textContent: 'Validando en Jira y leyendo casos…' })));
+  S.casos = await api('/api/casos?refrescar=1');   // el servidor valida antes en Jira
+  await cargarEstado();                              // Test Execution encontrados en Jira
+  mostrarSincronizacion(S.estado.sincronizacion, true);
+  dibujarTodo(); cargarBugsDeCasos(true);
+});
+// Resultado de la validación en Jira (Test Execution y Sub Tests nuevos de cada agente).
+function mostrarSincronizacion(r, siempre = false) {
+  if (!r) return;
+  if (r.error) return avisar(r.error);
+  if (r.avisos?.length) avisar('Validación en Jira: ' + r.avisos.join(' · '), r.avisos.some((a) => /no se pud/.test(a)) ? 'error' : 'info');
+  else if (siempre) avisar('Validación en Jira: todo al día, no hay casos nuevos.', 'info');
+}
 
 
 // ---------- re-test de bugs ----------
@@ -985,6 +998,11 @@ async function cargarEstado() {
     S.casos = await api('/api/casos');
     dibujarTodo();
     cargarBugsDeCasos();
+    // Validación en Jira al abrir: si encontró un Test Execution o casos nuevos, se vuelve a leer.
+    api('/api/sincronizar').then(async (r) => {
+      if (r?.cambios) { await cargarEstado(); S.casos = await api('/api/casos'); dibujarTodo(); dibujarGenerar(); }
+      mostrarSincronizacion(r);
+    }).catch((e) => avisar('No se pudo validar en Jira: ' + e.message));
   } catch (e) { avisar('No se pudo cargar el panel: ' + e.message); }
 })();
 </script>

@@ -52,7 +52,8 @@ const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, his
     nextgen: { nombre: 'NextGen', te: 'GOOG-307', prefijo: 'NG', historia: 'GOOG-201' },
     // Agentes nuevos: sin Test Execution se puede analizar un documento y descargar el
     // borrador; para crear casos en Jira primero se crea su Test Execution (--crear-te).
-    dui: { nombre: 'Trámites con mi DUI', te: teDe('dui'), prefijo: 'DUI', historia: 'GOOG-486' },
+    // DUI: GOOG-510 lo creó Yesenia Martinez desde su panel el 8 dic 2026.
+    dui: { nombre: 'Trámites con mi DUI', te: teDe('dui', 'GOOG-510'), prefijo: 'DUI', historia: 'GOOG-486' },
     consumidor: { nombre: 'Defensa del consumidor', te: teDe('consumidor'), prefijo: 'DEF', historia: 'GOOG-488' },
     compras: { nombre: 'Compras públicas', te: teDe('compras'), prefijo: 'COMP', historia: 'GOOG-178' }
 }
@@ -352,6 +353,22 @@ async function crearTestExecution(clave: string, nombre: string, confirmar: bool
     nombre = nombre.trim().replace(/\s+/g, ' ').slice(0, 250)
     if (nombre.length < 5) salir('Escriba el nombre del Test Execution (por ejemplo «GOOG-486 | Ejecución de Prueba QA»).')
     const proyecto = process.env.JIRA_PROYECTO || 'GOOG'
+    // Otra persona pudo crearlo desde su propio panel (agentes-te.json queda en su PC).
+    // Si la historia ya tiene un Test Execution vinculado en Jira, se usa ese y no se crea otro.
+    if (agente.historia) {
+        const jql = `project = ${proyecto} AND issuetype = "Test Execution" AND issue in linkedIssues(${agente.historia}) ORDER BY created ASC`
+        const r = await jira(`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=summary,reporter,created&maxResults=5`)
+        if (!r.ok) salir(`No se pudo revisar en Jira si ${agente.historia} ya tiene Test Execution (${r.status}). No se creó nada, para no duplicarlo.`)
+        const existente = (((await r.json()) as any).issues ?? [])[0]
+        if (existente?.key) {
+            teCreados[clave] = { te: existente.key, nombre: existente.fields?.summary ?? '', agente: agente.nombre, historia: agente.historia, creado: existente.fields?.created ?? '', por: existente.fields?.reporter?.displayName ?? '', encontradoEnJira: new Date().toISOString() }
+            fs.writeFileSync(ARCHIVO_TE, JSON.stringify(teCreados, null, 2))
+            console.log(`\n🔎 ${agente.nombre} ya tiene Test Execution en Jira: ${existente.key} («${existente.fields?.summary ?? ''}»${existente.fields?.reporter?.displayName ? `, creado por ${existente.fields.reporter.displayName}` : ''}).`)
+            console.log(`   No se creó otro. Se guardó en agentes-te.json: ${agente.nombre} → ${existente.key}.`)
+            console.log(`   Para traer sus casos a «Ejecutar»: npm run jira -- --agente ${clave} --te ${existente.key}`)
+            return
+        }
+    }
     let epica = ''
     if (agente.historia) {
         const r = await jira(`/rest/api/3/issue/${agente.historia}?fields=parent,summary`)

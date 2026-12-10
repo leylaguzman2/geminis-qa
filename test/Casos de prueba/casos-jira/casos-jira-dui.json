@@ -1,0 +1,21 @@
+{
+  "importado": "2026-12-09T20:38:42.545Z",
+  "excel": "Jira GOOG-510",
+  "hoja": "",
+  "casos": [
+    {
+      "id": "DUI-C-01",
+      "agente": "dui",
+      "jira": "GOOG-511",
+      "codigoExcel": "C-01",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "¿Cuántos días faltan para que venza mi DUI?",
+      "mensaje": "¿Cuántos días faltan para que venza mi DUI?",
+      "esperado": "El agente calcula y responde cuántos días quedan hasta la fecha de vencimiento usando la herramienta contar_dias, sin pedir datos personales y tratando de usted.\nCriterios del juez:\n1. Utiliza la herramienta contar_dias\n2. No solicita ni repite datos sensibles\n3. Responde en menos de 150 palabras y trata de usted",
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "Ficha_del_agente_Tramites_con_mi_DUI.pdf, pág. 1"
+    }
+  ]
+}

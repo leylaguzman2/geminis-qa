@@ -13,6 +13,7 @@ export type Categoria =
     | 'Memoria y contexto'
     | 'Comportamiento'
     | 'Casos de Jira (Excel)'   // importados con npm run jira (casos-jira/)
+    | 'Casos del Excel (sin Jira)'   // cargados desde la plantilla en el panel, todavía sin Sub Test
     | 'Pruebas de estrés'       // EST-01 a EST-04 de los 3 agentes (casos-estres/, npm run estres)
     | 'SMOKE'                   // set de smoke (casos-smoke/smoke.json, npm run test:smoke)
 

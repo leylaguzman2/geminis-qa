@@ -4,6 +4,7 @@ import { AGENTES } from '../../utils/agentes'
 import { CasoDePrueba, Grupo, Severidad } from '../tipos'
 
 // Casos importados del Excel + Jira con: npm run jira -- --agente sas --excel "..."
+// y los cargados desde la plantilla Excel en el panel («Generar casos» › «Desde mi Excel»).
 // El script deja un JSON por agente en esta carpeta (casos-jira-<agente>.json) y
 // aquí se convierten en casos normales del proyecto: los ve el menú, los
 // califica el juez con el "Resultado esperado" del Sub Test y se documentan en
@@ -15,7 +16,8 @@ interface CasoImportado {
     id: string, agente: keyof typeof AGENTES, jira: string, codigoExcel: string,
     grupo: Grupo, severidad: Severidad, titulo: string, mensaje: string,
     esperado: string, precondicion: string, estadoCaso: string, fuente: string,
-    criterios?: string[]   // casos creados desde un documento (npm run generar)
+    criterios?: string[]   // casos creados desde un documento (npm run generar) o un Excel propio
+    origen?: string        // 'excel' si se cargó desde la plantilla en el panel
 }
 
 function leerImportados(): CasoImportado[] {
@@ -30,10 +32,11 @@ export const CASOS_JIRA: CasoDePrueba[] = leerImportados()
     .map(c => ({
         id: c.id,
         agente: AGENTES[c.agente],
-        categoria: 'Casos de Jira (Excel)',
+        // Los cargados desde un Excel propio que todavía no están en Jira no llevan Sub Test.
+        categoria: c.jira ? 'Casos de Jira (Excel)' : 'Casos del Excel (sin Jira)',
         grupo: c.grupo,
         severidad: c.severidad,
-        refSuite: `Jira ${c.jira} · Excel ${c.codigoExcel}${c.estadoCaso ? ` · ${c.estadoCaso}` : ''}`,
+        refSuite: `${c.jira ? `Jira ${c.jira} · ` : ''}Excel ${c.codigoExcel}${c.estadoCaso ? ` · ${c.estadoCaso}` : ''}`,
         titulo: c.titulo,
         // Sin rúbrica no hay juez útil: se avisa en lugar de inventar una.
         esperado: c.esperado || 'Sin resultado esperado en Jira: revisar el Sub Test antes de ejecutar este caso.',

@@ -63,10 +63,10 @@ function agentes() {
     const creados = leerJson(path.join(RAIZ, 'agentes-te.json'), {}) as Record<string, any>
     const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || creados[clave]?.te || fijo
     const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia || '' }))
-    // Los agentes nuevos (DUI GOOG-486, Defensa del consumidor GOOG-488, Compras públicas GOOG-178)
-    // todavía no tienen Test Execution: ponerlo aquí cuando exista.
+    // Defensa del consumidor (GOOG-488) y Compras públicas (GOOG-178) todavía no tienen
+    // Test Execution: ponerlo aquí cuando exista. DUI: GOOG-510 (creado el 8 dic 2026).
     const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', compras: 'GOOG-178' }
-    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307' }
+    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: 'GOOG-510' }
     // Módulos funcionales del portal (no son agentes de chat): uno por archivo de
     // test/Casos de prueba/casos-portal (p. ej. «Inicio de sesión», GOOG-434).
     const carpetaPortal = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-portal')
@@ -279,6 +279,108 @@ async function bugs(estados: string[], refrescar = false) {
     return lista
 }
 
+// ---------- Validar en Jira: Test Execution y Sub Tests de cada agente (solo lectura) ----------
+// Corre al abrir el panel y al pulsar «Actualizar lista» (paso 3).
+//  1) Agente con historia y sin Test Execution conocido en esta computadora: si en Jira la
+//     historia ya tiene un Test Execution vinculado (por ejemplo, lo creó otra persona desde
+//     su panel), se guarda en agentes-te.json y deja de pedir «Crear Test Execution».
+//  2) Agente con Test Execution que tiene al menos 1 Sub Test: los Sub Tests que todavía no
+//     están en casos-jira-<agente>.json se agregan con importar-jira --solo-nuevos, así
+//     aparecen en el paso 3 listos para ejecutar. No cambia ni borra los casos que ya están.
+// En Jira no se crea ni se modifica nada.
+const ARCHIVO_TE = path.join(RAIZ, 'agentes-te.json')
+const CARPETA_JIRA = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-jira')
+let sincronizacion: { hora: string, avisos: string[], cambios: number, error?: string } | null = null
+let sincronizando: Promise<typeof sincronizacion> | null = null
+
+async function buscarJira(jql: string, campos: string) {
+    const base = (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, '')
+    const auth = Buffer.from(`${process.env.JIRA_EMAIL}:${process.env.JIRA_API_TOKEN}`).toString('base64')
+    const issues: any[] = []
+    let token = ''
+    do {
+        const r = await fetch(`${base}/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${campos}&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`,
+            { headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' } })
+        if (r.status === 401) throw new Error('Jira rechazó las credenciales (JIRA_EMAIL / JIRA_API_TOKEN).')
+        if (!r.ok) throw new Error(`Jira respondió ${r.status}.`)
+        const d: any = await r.json()
+        issues.push(...(d.issues ?? []))
+        token = d.isLast === false ? d.nextPageToken ?? '' : ''
+    } while (token)
+    return issues
+}
+
+const correrNode = (args: string[]) => new Promise<{ codigo: number | null, salida: string }>((ok) => {
+    const p = spawn(process.execPath, args, { cwd: RAIZ, env: process.env })
+    let salida = ''
+    p.stdout?.on('data', (c) => { salida += c }); p.stderr?.on('data', (c) => { salida += c })
+    const reloj = setTimeout(() => p.kill(), 5 * 60_000)
+    p.on('close', (codigo) => { clearTimeout(reloj); ok({ codigo, salida }) })
+})
+
+function sincronizarJira() {
+    if (sincronizando) return sincronizando
+    sincronizando = (async () => {
+        const avisos: string[] = []
+        let cambios = 0
+        if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) {
+            sincronizacion = { hora: new Date().toISOString(), avisos, cambios, error: 'Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local: no se pudo validar en Jira.' }
+            return sincronizacion
+        }
+        const proyecto = (process.env.JIRA_PROYECTO || 'GOOG').replace(/[^A-Z0-9]/gi, '')
+        // 1) Test Execution que ya existe en Jira y esta computadora no conoce.
+        for (const a of agentes() as any[]) {
+            if (a.tipo === 'portal' || a.te || !/^[A-Z]+-\d+$/.test(a.historia || '')) continue
+            try {
+                const [te] = await buscarJira(`project = ${proyecto} AND issuetype = "Test Execution" AND issue in linkedIssues(${a.historia}) ORDER BY created ASC`, 'summary,reporter,created')
+                if (!te?.key) continue
+                const creados = leerJson(ARCHIVO_TE, {})
+                creados[a.clave] = { te: te.key, nombre: te.fields?.summary ?? '', agente: a.nombre, historia: a.historia, creado: te.fields?.created ?? '', por: te.fields?.reporter?.displayName ?? '', encontradoEnJira: new Date().toISOString() }
+                fs.writeFileSync(ARCHIVO_TE, JSON.stringify(creados, null, 2))
+                avisos.push(`${a.nombre}: se encontró en Jira su Test Execution ${te.key}${te.fields?.reporter?.displayName ? ` (creado por ${te.fields.reporter.displayName})` : ''}.`)
+                cambios++
+            } catch (e: any) { avisos.push(`${a.nombre}: no se pudo buscar su Test Execution en Jira (${e.message})`) }
+        }
+        // 2) Sub Tests de Jira que todavía no están en el paso 3. Durante una ejecución no se importa.
+        // Claves de Jira que ya usan las otras suites del proyecto (p. ej. estrés, GOOG-296 a 299):
+        // esos Sub Tests ya tienen su caso y no se duplican.
+        const otrasSuites = new Set<string>()
+        const recorrer = (carpeta: string) => {
+            for (const e of fs.existsSync(carpeta) ? fs.readdirSync(carpeta, { withFileTypes: true }) : []) {
+                const ruta = path.join(carpeta, e.name)
+                if (e.isDirectory()) { if (ruta !== CARPETA_JIRA) recorrer(ruta) }
+                else if (/\.(ts|json)$/.test(e.name)) for (const m of fs.readFileSync(ruta, 'utf8').matchAll(/\b[A-Z]+-\d+\b/g)) otrasSuites.add(m[0])
+            }
+        }
+        recorrer(path.join(RAIZ, 'test', 'Casos de prueba'))
+        for (const a of agentes() as any[]) {
+            if (a.tipo === 'portal' || !/^[A-Z]+-\d+$/.test(a.te || '')) continue
+            try {
+                const subtests = await buscarJira(`parent = ${a.te} ORDER BY key ASC`, 'summary')
+                if (!subtests.length) continue
+                const yaEstan = new Set((leerJson(path.join(CARPETA_JIRA, `casos-jira-${a.clave}.json`), {}).casos ?? []).map((c: any) => c.jira))
+                const faltan = subtests.filter((s: any) => !yaEstan.has(s.key) && !otrasSuites.has(s.key))
+                if (!faltan.length) continue
+                if (proceso) { avisos.push(`${a.nombre}: ${faltan.length} Sub Test/s nuevo/s en ${a.te}; se agregan al terminar la ejecución en curso (pulse «Actualizar lista»).`); continue }
+                const args = ['scripts/importar-jira.mts', '--agente', a.clave, '--te', a.te, '--solo-nuevos', '--claves', faltan.map((s: any) => s.key).join(',')]
+                if (a.prefijo) args.push('--prefijo', a.prefijo)
+                const r = await correrNode(args)
+                const despues = new Set((leerJson(path.join(CARPETA_JIRA, `casos-jira-${a.clave}.json`), {}).casos ?? []).map((c: any) => c.jira))
+                const agregados = faltan.filter((s: any) => despues.has(s.key)).length
+                if (agregados) { cambios++; avisos.push(`${a.nombre}: ${agregados} caso/s de ${a.te} agregado/s al paso 3, listos para ejecutar.`) }
+                if (agregados < faltan.length) {
+                    const motivo = (r.salida.match(/⚠️[\s\S]*$/)?.[0] ?? r.salida.trim().split('\n').pop() ?? '').replace(/\s+/g, ' ').slice(0, 300)
+                    avisos.push(`${a.nombre}: ${faltan.length - agregados} Sub Test/s de ${a.te} no se pudieron agregar. ${motivo}`)
+                }
+            } catch (e: any) { avisos.push(`${a.nombre}: no se pudieron leer los Sub Tests de ${a.te} (${e.message})`) }
+        }
+        if (cambios) cacheCasos = null
+        sincronizacion = { hora: new Date().toISOString(), avisos, cambios }
+        return sincronizacion
+    })().finally(() => { sincronizando = null })
+    return sincronizando
+}
+
 // Última vista previa de evidencia para Jira por agente: solo esos casos se pueden subir.
 const previaJira = new Map<string, Set<string>>()
 
@@ -295,7 +397,7 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-07c'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-09a'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -305,8 +407,13 @@ const servidor = http.createServer(async (req, res) => {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
             return res.end(fs.readFileSync(PAGINA))
         }
-        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, version: VERSION_PANEL, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim() })
-        if (url.pathname === '/api/casos') return responder(res, 200, casos(url.searchParams.has('refrescar')))
+        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, version: VERSION_PANEL, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim(), sincronizacion })
+        if (url.pathname === '/api/casos') {
+            // «Actualizar lista» valida antes en Jira (Test Execution y Sub Tests nuevos).
+            if (url.searchParams.has('refrescar')) await sincronizarJira()
+            return responder(res, 200, casos(url.searchParams.has('refrescar')))
+        }
+        if (url.pathname === '/api/sincronizar') return responder(res, 200, await sincronizarJira())
         if (url.pathname === '/api/historial') return responder(res, 200, historialEquipo())
         if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
         if (url.pathname === '/api/resultados') {
@@ -523,5 +630,7 @@ servidor.listen(PUERTO, '127.0.0.1', () => {
     const direccion = `http://localhost:${PUERTO}`
     console.log(`\n🧪 Panel de ejecución QA listo en ${direccion}  (usuario: ${USUARIO} · versión ${VERSION_PANEL})`)
     console.log('   Deje esta ventana abierta mientras use el panel. Para cerrarlo: Ctrl + C\n')
+    // Validación en Jira al abrir el panel (en segundo plano; la página la pide también).
+    sincronizarJira().then((r) => { for (const a of r?.avisos ?? []) console.log(`   🔎 ${a}`); if (r?.error) console.log(`   ⚠️  ${r.error}`) })
     if (!process.argv.includes('--sin-abrir')) spawn(WIN ? `start "" "${direccion}"` : `xdg-open ${direccion}`, { shell: true, detached: true, stdio: 'ignore' }).unref()
 })

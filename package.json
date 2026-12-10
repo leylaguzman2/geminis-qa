@@ -25,6 +25,7 @@
     "jira": "node scripts/importar-jira.mts",
     "generar": "node scripts/generar-casos.mts",
     "excel": "node scripts/actualizar-excel.mts",
+    "plantilla": "node scripts/plantilla-excel.mts",
     "dashboard": "node scripts/publicar-dashboard.mts",
     "jira:evidencia": "node scripts/adjuntar-evidencia-jira.mts",
     "estres": "playwright test --project=agentes --grep \"(SAS|FIN|NG)-EST-\"",
