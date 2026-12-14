@@ -71,6 +71,7 @@
   .prompt span { font-family: ui-monospace, Consolas, monospace; color: #7DD3FC; font-size: 13px; }
   .prompt input { flex-grow: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; padding: 12px 0; border: 0; outline: none; background: transparent; color: #F1F5F9; }
   .chip.NUEVO { background: #E7EEFC; color: #1D4AA8; } .chip.CAMBIO { background: var(--av-bg); color: var(--av); }
+  .chip.ELIMINADO { background: #EEF0F3; color: #5B6472; }
   .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; }
   .zona { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; border: 1.5px dashed #9AA8C7; border-radius: 8px; background: #FAFBFD; cursor: pointer; }
   .zona input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -408,7 +409,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-14b';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-14f';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -839,6 +840,8 @@ const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 
 const G_POR_PAGINA = 10;
 const GRUPOS_CASO = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión', 'Nunca debe pasar'];
 const caso = (c) => ({ ...c, ...(G.ed[c.codigo] || {}) });
+// Aviso de un caso con algo pendiente en la ficha: dice qué marca usa la ficha.
+const avisoPendiente = (p) => `⚠ En la ficha dice ${/validar/i.test(p || '') ? 'validar' : 'pendiente'}`;
 // ¿Se cambió el texto (pregunta, turnos, resultado esperado o precondición) de un caso de la ficha?
 const textoCaso = (x, conEsperado) => [(Array.isArray(x.turnos) && x.turnos.length > 1 ? x.turnos : [x.pregunta]).join(' / '), conEsperado ? x.esperado : '', x.precondicion || '']
   .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim()).join('|');
@@ -847,6 +850,8 @@ function filasPropuesta() {
   const p = G.prop || {};
   const nuevos = (p.nuevos || []).map((c) => ({ tipo: 'NUEVO', ...caso(c) })).filter((c) => !G.categoria || c.categoria === G.categoria);
   const cambios = G.categoria ? [] : (p.cambios || []).map((c) => ({ tipo: 'CAMBIO', ...c }));
+  // «Eliminados»: los que se quitaron de la propuesta con el botón Eliminar (se pueden restaurar).
+  if (G.filtro === 'eliminados') return (p.quitados || []).map((c) => ({ ...c, tipo: 'ELIMINADO' })).filter((c) => !G.categoria || c.categoria === G.categoria);
   return G.filtro === 'nuevos' ? nuevos.filter((c) => c.origen !== 'ficha') : G.filtro === 'ficha' ? nuevos.filter((c) => c.origen === 'ficha') : G.filtro === 'cambio' ? cambios : [...nuevos, ...cambios];
 }
 async function cargarPropuesta() {
@@ -867,6 +872,16 @@ function depurarSeleccion() {
   if (G.editando && !hay.has(G.editando) && !(G.prop?.cambios || []).some((c) => c.codigo === G.editando)) G.editando = '';
   if (G.confirmarQuitar && !hay.has(G.confirmarQuitar)) G.confirmarQuitar = '';
   $('#g-previa-caja').hidden = true;
+}
+// Devuelve a la lista los casos eliminados (todos, o solo los códigos indicados) y los deja marcados.
+async function restaurarDePropuesta(codigos) {
+  try {
+    const antes = new Set((G.prop?.nuevos || []).map((c) => c.codigo));
+    G.prop = await api('/api/generar/restaurar', { agente: G.agente, ...(codigos ? { codigos } : {}) });
+    (G.prop.nuevos || []).forEach((c) => { if (!antes.has(c.codigo)) G.sel.add(c.codigo); });
+    if (G.filtro === 'eliminados' && !(G.prop.quitados || []).length) G.filtro = 'revisar';
+    depurarSeleccion(); dibujarGenerar();
+  } catch (e) { avisar(e.message); }
 }
 async function quitarDePropuesta(codigos) {
   try {
@@ -936,10 +951,13 @@ function dibujarGenerar() {
   $('#g-conflictos').hidden = !conf.length;
   $('#g-conflictos').replaceChildren(el('b', { textContent: `${conf.length} diferencia/s entre el documento adicional y la ficha (manda la ficha; no se crearon casos con esos datos):` }),
     el('ul', { style: 'margin:6px 0 0;padding-left:18px;line-height:1.6' }, ...conf.map((c) => el('li', { textContent: `Documento: «${c.documento}» · Ficha: «${c.ficha}» (${c.fuente})` }))));
-  const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['ficha', `De la ficha · ${deFicha}`], ['nuevos', `Nuevos · ${propuestos}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`]];
+  const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['ficha', `De la ficha · ${deFicha}`], ['nuevos', `Nuevos · ${propuestos}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`], ['eliminados', `Eliminados · ${(p.quitados || []).length}`]];
   const selCat = el('select', { ariaLabel: 'Filtrar por categoría', style: 'font-size:13px;padding:6px 8px;border-radius:8px' }, el('option', { value: '', textContent: 'Todas las categorías' }), ...CATEGORIAS_CASO.map((c) => el('option', { value: c, textContent: `${c} · ${porCat[c]}`, selected: G.categoria === c })));
   selCat.addEventListener('change', () => { G.categoria = selCat.value; G.pagina = 1; dibujarGenerar(); });
-  const restaurar = (p.quitados || []).length ? (() => { const b = el('button', { type: 'button', className: 'btn', textContent: `Restaurar eliminados (${p.quitados.length})`, title: 'Devuelve a la lista los casos que eliminó de esta propuesta' }); b.addEventListener('click', async () => { try { G.prop = await api('/api/generar/restaurar', { agente: G.agente }); depurarSeleccion(); dibujarGenerar(); } catch (e) { avisar(e.message); } }); return b; })() : '';
+  // Siempre visible: con 0 eliminados queda desactivado.
+  const nQuitados = (p.quitados || []).length;
+  const restaurar = el('button', { type: 'button', className: 'btn', textContent: `Restaurar eliminados (${nQuitados})`, disabled: !nQuitados, title: nQuitados ? 'Devuelve a la lista todos los casos que eliminó de esta propuesta' : 'No hay casos eliminados en esta propuesta' });
+  restaurar.addEventListener('click', () => restaurarDePropuesta(null));
   $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }), selCat, restaurar);
   const todasFilas = filasPropuesta();
   const nPag = Math.max(1, Math.ceil(todasFilas.length / G_POR_PAGINA));
@@ -960,14 +978,18 @@ function dibujarGenerar() {
   }
   pagG.replaceChildren(...(todasFilas.length ? [el('span', { textContent: `Mostrando ${desdeG + 1}–${Math.min(desdeG + G_POR_PAGINA, todasFilas.length)} de ${todasFilas.length} casos` }), btnsG] : []));
   $('#g-filas').replaceChildren(...(filas.length ? filas.map((c) => {
-    const nuevo = c.tipo === 'NUEVO';
-    const caja = el('input', { type: 'checkbox', checked: nuevo && G.sel.has(c.codigo), disabled: !nuevo, ariaLabel: nuevo ? 'Crear ' + c.codigo : c.codigo + ' ya existe en Jira' });
+    const nuevo = c.tipo === 'NUEVO', eliminado = c.tipo === 'ELIMINADO';
+    const caja = el('input', { type: 'checkbox', checked: nuevo && G.sel.has(c.codigo), disabled: !nuevo, ariaLabel: nuevo ? 'Crear ' + c.codigo : eliminado ? c.codigo + ' está eliminado: restáurelo para crearlo' : c.codigo + ' ya existe en Jira' });
     caja.addEventListener('change', () => { caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
     const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
     ver.addEventListener('click', () => { G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
     // Eliminar: quita el caso de la propuesta (no de Jira), con confirmación en la misma fila.
     const botones = el('div', { style: 'display:flex;flex-direction:column;gap:4px;align-items:stretch' }, ver);
-    if (nuevo) {
+    if (eliminado) {
+      const volver = el('button', { type: 'button', className: 'btn', textContent: 'Restaurar', title: 'Vuelve a la lista de casos para crear', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
+      volver.addEventListener('click', () => restaurarDePropuesta([c.codigo]));
+      botones.replaceChildren(volver);
+    } else if (nuevo) {
       const chico = 'padding:5px 10px;font-size:12px;white-space:nowrap';
       if (G.confirmarQuitar === c.codigo) {
         const si = el('button', { type: 'button', className: 'btn', textContent: 'Sí', title: 'Quitar de la propuesta (no borra nada en Jira)', style: chico + ';color:var(--mal);border-color:var(--mal)' });
@@ -981,20 +1003,23 @@ function dibujarGenerar() {
         botones.append(quitar);
       }
     }
-    const idTexto = nuevo ? (G.prop.nuevos.find((x) => x.codigo === c.codigo)?.id || c.codigo) : `${c.codigo} · ${c.jira}`;
-    const [chipClase, chipBase] = nuevo ? (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto) : ['CAMBIO', 'Puede haber cambiado'];
+    const idTexto = nuevo ? (G.prop.nuevos.find((x) => x.codigo === c.codigo)?.id || c.codigo) : eliminado ? (c.id || c.codigo) : `${c.codigo} · ${c.jira}`;
+    const [chipClase, chipBase] = nuevo ? (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto) : eliminado ? ['ELIMINADO', 'Eliminado'] : ['CAMBIO', 'Puede haber cambiado'];
     const chipTexto = nuevo && c.origen === 'ficha' && fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? `${chipBase} · editado` : chipBase;
     const turnosC = Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos : null;
     const preguntaTexto = `${c.precondicion ? `(${c.precondicion}) ` : ''}${turnosC ? turnosC.join(' / ') : c.pregunta}`;
     const estadoCelda = el('td', {}, el('span', { className: 'chip ' + chipClase, textContent: chipTexto }));
+    if (eliminado) estadoCelda.append(el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: (c.quitado || c.eliminadoAntes) ? `el ${new Date(c.quitado || c.eliminadoAntes).toLocaleDateString('es-SV')}` : '' }));
     if (nuevo && c.origen === 'ficha' && !c.literal) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px', textContent: '⚠ revisar texto' }));
+    // La ficha marca algo de este caso como pendiente ([VALIDAR …], [PENDIENTE …], por confirmar): se propone igual, con aviso.
+    if ((nuevo || eliminado) && c.pendiente) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px;cursor:help', textContent: avisoPendiente(c.pendiente), title: `En la ficha: ${c.pendiente}\nNo se exige al agente hasta que la ficha lo defina. En Jira el caso lleva este aviso y la etiqueta «pendiente-en-ficha».` }));
     return el('tr', { className: G.editando === c.codigo ? 'sel' : '' }, el('td', {}, caja), estadoCelda,
       el('td', { className: 'nw' }, el('b', { textContent: idTexto }), c.codigoFicha && c.codigoFicha !== c.codigo ? el('div', { className: 'sub', style: 'font-size:11px', textContent: `en la ficha: ${c.codigoFicha}` }) : ''),
       el('td', { className: 'corto', textContent: preguntaTexto, title: (c.precondicion ? `Precondición: ${c.precondicion}\n` : '') + (turnosC ? turnosC.map((m, i) => `Turno ${i + 1}: ${m}`).join('\n') : c.pregunta) }),
-      el('td', { className: 'nw', textContent: nuevo ? (c.categoria || '—') : '—' }),
-      el('td', { className: 'nw', textContent: c.grupo || '—', title: c.grupoFicha ? `En la ficha: ${c.grupoFicha}` : '' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: nuevo ? c.esperado : c.motivo, title: nuevo ? c.esperado : c.motivo }),
+      el('td', { className: 'nw', textContent: (nuevo || eliminado) ? (c.categoria || '—') : '—' }),
+      el('td', { className: 'nw', textContent: c.grupo || '—', title: c.grupoFicha ? `En la ficha: ${c.grupoFicha}` : '' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: (nuevo || eliminado) ? c.esperado : c.motivo, title: (nuevo || eliminado) ? c.esperado : c.motivo }),
       el('td', { className: 'nw sub', textContent: c.fuente || '—' }), el('td', {}, botones));
-  }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'La propuesta no trae casos para este filtro.' }))]));
+  }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: G.filtro === 'eliminados' ? 'No hay casos eliminados en esta propuesta.' : 'La propuesta no trae casos para este filtro.' }))]));
   dibujarEditor();
   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
   $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${S.agentes.find((x) => x.clave === G.agente)?.te || p.te})` : 'Marque al menos un caso nuevo';
@@ -1131,7 +1156,7 @@ $('#g-previa').addEventListener('click', () => {
   const vacios = lista.filter((c) => !String(c.pregunta).trim() || !String(c.esperado).trim());
   if (vacios.length) return avisar(`Complete la pregunta y el resultado esperado de: ${vacios.map((c) => c.codigo).join(', ')}`);
   $('#g-previa-titulo').textContent = `Se crearán ${lista.length} Sub Tests en ${S.agentes.find((x) => x.clave === G.agente)?.te || G.prop.te} (${G.prop.nombreAgente}):`;
-  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, ` · ${c.categoria || '—'}`, Array.isArray(c.turnos) && c.turnos.length > 1 ? ` · ${c.turnos.length} turnos` : '', c.origen === 'ficha' ? (fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? ' · de la ficha, EDITADO' : ' · de la ficha') : '', c.critico ? ' · crítico' : '')));
+  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, ` · ${c.categoria || '—'}`, Array.isArray(c.turnos) && c.turnos.length > 1 ? ` · ${c.turnos.length} turnos` : '', c.origen === 'ficha' ? (fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? ' · de la ficha, EDITADO' : ' · de la ficha') : '', c.critico ? ' · crítico' : '', c.pendiente ? el('span', { style: 'color:var(--av)', textContent: ` · ${avisoPendiente(c.pendiente)}`, title: c.pendiente }) : '')));
   $('#g-previa-caja').hidden = false;
 });
 $('#g-cancelar').addEventListener('click', () => { $('#g-previa-caja').hidden = true; });

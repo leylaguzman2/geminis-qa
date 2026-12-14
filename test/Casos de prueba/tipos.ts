@@ -144,7 +144,7 @@ export interface TurnoEjecutado {
 // para que el reporte diga exactamente QUÉ cumplió el agente y qué no.
 //   omitido  → no hubo juez (falta GROQ_API_KEY o el agente no terminó de responder)
 //   error    → Groq falló; no es culpa del agente: la repetición queda NO EVALUADO
-export interface CriterioJuez { criterio: string, cumple: boolean, explicacion: string }
+export interface CriterioJuez { criterio: string, cumple: boolean, explicacion: string, exigido?: boolean }
 
 // Dimensiones que el juez revisa en TODOS los casos, además de los criterios de
 // la rúbrica. Se documentan una por una en el Word/PDF de evidencia.

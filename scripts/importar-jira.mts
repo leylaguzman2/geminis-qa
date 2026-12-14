@@ -42,7 +42,7 @@ const AGENTES: Record<string, { prefijo: string, excelPorDefecto?: string }> = {
     dui: { prefijo: 'DUI', excelPorDefecto: process.env.EXCEL_CASOS_DUI },
     // Defensa del consumidor (HU GOOG-488): C-01 → DEF-C-01
     consumidor: { prefijo: 'DEF', excelPorDefecto: process.env.EXCEL_CASOS_CONSUMIDOR },
-    // Compras públicas (HU GOOG-178): C-01 → COMP-C-01
+    // Opiniones sobre el portal (HU GOOG-487; clave «compras» por el nombre anterior): C-01 → COMP-C-01
     compras: { prefijo: 'COMP', excelPorDefecto: process.env.EXCEL_CASOS_COMPRAS }
 }
 // Agentes agregados desde el panel (npm run panel → «Agregar agente»).

@@ -63,9 +63,10 @@ function agentes() {
     const creados = leerJson(path.join(RAIZ, 'agentes-te.json'), {}) as Record<string, any>
     const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || creados[clave]?.te || fijo
     const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia || '' }))
-    // Defensa del consumidor (GOOG-488) y Compras públicas (GOOG-178) todavía no tienen
+    // «compras» es Opiniones sobre el portal (HU GOOG-487; se registró por error como Compras públicas, GOOG-178).
+    // Defensa del consumidor (GOOG-488) y Opiniones sobre el portal (GOOG-487) todavía no tenían
     // Test Execution: ponerlo aquí cuando exista. DUI: GOOG-510 (creado el 8 dic 2026).
-    const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', compras: 'GOOG-178' }
+    const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', compras: 'GOOG-487' }
     const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: 'GOOG-510' }
     // Módulos funcionales del portal (no son agentes de chat): uno por archivo de
     // test/Casos de prueba/casos-portal (p. ej. «Inicio de sesión», GOOG-434).
@@ -399,7 +400,7 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-14b'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-14f'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -557,8 +558,12 @@ const servidor = http.createServer(async (req, res) => {
                     .map((n: any) => ({ codigoFicha: n.codigoFicha || '', texto: textoDe(n), pregunta: n.pregunta, documento: n.documento || prop.documento || '', fecha: ahora, por: USUARIO }))
                 fs.writeFileSync(archivoEliminados, JSON.stringify([...eliminados, ...nuevosEliminados], null, 2))
             } else if (url.pathname === '/api/generar/restaurar') {
-                devolver([...(prop.quitados ?? [])])
-                delete prop.avisoEliminados
+                // Todos, o solo los códigos indicados (botón «Restaurar» de cada fila en «Eliminados»).
+                const codigos = Array.isArray(d.codigos) ? new Set(d.codigos.map((x: any) => String(x))) : null
+                const lista = (prop.quitados ?? []).filter((q: any) => !codigos || codigos.has(q.codigo))
+                if (!lista.length) return responder(res, 400, { error: 'No hay casos eliminados para restaurar.' })
+                devolver(lista)
+                if (!(prop.quitados ?? []).some((q: any) => q.reaparecido)) delete prop.avisoEliminados
             } else {
                 // Respuesta a «¿Desea volver a cargar los casos que eliminó antes?»
                 if (d.cargar === true) devolver((prop.quitados ?? []).filter((q: any) => q.reaparecido))
@@ -599,6 +604,7 @@ const servidor = http.createServer(async (req, res) => {
                     codigoFicha: String(p.codigoFicha || ''),
                     precondicion,
                     grupoFicha: String(p.grupoFicha || ''),
+                    ...(p.pendiente ? { pendiente: String(p.pendiente).slice(0, 300) } : {}),
                     ...(editado ? { editado: true } : {}),
                     critico: !!c.critico
                 }

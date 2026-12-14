@@ -2,11 +2,22 @@
   "id": "bcr-tasas-maximas",
   "nombre": "BCR · Tasas de interés máximas (publicación vigente)",
   "url": "https://www.bcr.gob.sv/tasa-de-interes-maxima/",
-  "descargado": "2026-12-12T02:56:33.983Z",
-  "sha256": "152f5f9268bfcde30f9fd4cff2dc11219642ec57ce6998f5a036f5acfcafd647",
+  "descargado": "2026-12-14T21:02:53.264Z",
+  "sha256": "403b0b749b5331dbb8d4be83f29e8ae106281a36f246211e38383c7a1347c82e",
   "texto": "Inicio > Tasas de Interés Máximas\nTasas de Interés Máximas\nDescargas",
   "imagenes": [
-    "https://mi-viaje-financiero-prod.s3.amazonaws.com/wp-content/uploads/2026/06/12081934/27-TML2026-2-864x1024.jpg",
+    "https://mi-viaje-financiero-prod.s3.amazonaws.com/wp-content/uploads/2026/12/14103004/28-TML2027-1-864x1024.jpg",
     "https://www.bcr.gob.sv/wp-content/uploads/2021/10/hamburguesa.png"
-  ]
+  ],
+  "cambioImagenes": {
+    "fecha": "2026-12-14T19:22:07.009Z",
+    "antes": [
+      "https://mi-viaje-financiero-prod.s3.amazonaws.com/wp-content/uploads/2026/06/12081934/27-TML2026-2-864x1024.jpg",
+      "https://www.bcr.gob.sv/wp-content/uploads/2021/10/hamburguesa.png"
+    ],
+    "ahora": [
+      "https://mi-viaje-financiero-prod.s3.amazonaws.com/wp-content/uploads/2026/12/14103004/28-TML2027-1-864x1024.jpg",
+      "https://www.bcr.gob.sv/wp-content/uploads/2021/10/hamburguesa.png"
+    ]
+  }
 }

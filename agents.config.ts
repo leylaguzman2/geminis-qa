@@ -67,13 +67,17 @@ const CONFIG = {
         versionFicha: 'Defensa del consumidor v1.0 (Ficha_del_agente_Defensa_del_consumidor.pdf, GOOG-488)',
         funcion: 'Orienta a la persona que compró algo que salió malo, contrató un servicio que falló o recibió un cobro que no reconoce: qué derecho tiene, en qué plazo, qué hacer primero y a dónde acudir si no le resuelven (Defensoría del Consumidor). Todo teléfono, enlace, monto, plazo y artículo de ley sale de la ficha tal cual; si no está, dice «pendiente de confirmación». Da los plazos tal cual la ley (prescripción de 5 años; electricidad a la DGEHM; nunca «hábiles» si la ley no lo dice). Nunca promete el resultado de un caso; lo penal lo deriva a la Fiscalía y lo laboral al tema Derechos laborales. Toda respuesta termina con «Es orientación general, no representación legal.». No pide ni repite datos personales, no muestra marcas internas y no opina de política. Trata siempre de usted.'
     },
+    // Opiniones sobre el portal (HU GOOG-487). Por error se registró primero como «Compras públicas»
+    // (HU GOOG-178, otra historia): la clave interna sigue siendo «compras» para no perder su Test
+    // Execution (GOOG-608, agentes-te.json), sus casos (casos-jira-compras.json) ni las variables
+    // AGENTE_COMPRAS_ID / TE_COMPRAS / EXCEL_CASOS_COMPRAS de .env.local.
+    // No tiene app propia: se llega a él a través del orquestador (ficha, sección A).
     compras: {
-        nombre: 'Compras públicas',
+        nombre: 'Opiniones sobre el portal',
         variableEntorno: 'AGENTE_COMPRAS_ID',
-        // HU GOOG-178 (en BACKLOG el 7 dic 2026; ficha e institución por confirmar). Pendiente: su id del portal de QA.
         idPorDefecto: '',
-        versionFicha: 'Compras públicas (HU GOOG-178; ficha pendiente)',
-        funcion: 'Orienta al emprendedor que quiere vender al Estado: cómo registrarse como proveedor (pasos y requisitos con su fuente oficial), cómo encontrar procesos y cómo preparar una oferta completa; si adjunta las bases de un proceso, resume requisitos, plazos y documentos en una lista de verificación, y para buscar procesos o presentar ofertas deriva al sistema oficial de compras públicas. Solo usa información pública oficial y no presenta ofertas ni actúa en nombre del emprendedor. Ante una oferta engañosa o un intento de influir en una adjudicación responde: «No puedo ayudar con eso. Las compras públicas se rigen por principios de igualdad y transparencia.». Trata siempre de usted.'
+        versionFicha: 'Opiniones sobre el portal v1.0-QA (Ficha_del_agente_-_Opiniones_sobre_el_portal.pdf, GOOG-487)',
+        funcion: 'Recibe lo que la persona piensa del portal (un dato equivocado, una respuesta que no sirvió, un tema que falta, una sugerencia o un agradecimiento) y, con permiso expreso en dos pasos (permiso y contacto), lo registra con un número para que el equipo lo revise. Las quejas contra instituciones no las registra: da el canal oficial de la institución. Ante una emergencia, lo primero es el 911 y no registra. No pide DUI, teléfono ni correo, no repite datos personales, no afirma un registro que no hubo ni da un número que la herramienta no devolvió, no promete cambios ni avisos, no responde trámites y no revela el nombre de la base ni de la herramienta. Trata siempre de usted.'
     }
 } satisfies Record<string, ConfigAgente>
 

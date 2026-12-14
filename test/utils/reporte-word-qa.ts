@@ -234,7 +234,7 @@ class ReporteWordQA implements Reporter {
                 ['Resultado esperado', r.esperado || '—'],
                 [`Resultado (${fechaCorta(f.fecha)})`, actual, RELLENO[actual]]
             ]
-            if (r.juez?.nota) filasFicha.push(['Nota del juez', `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? (r.juez.metricas ? ' y todas las métricas 4 o más' : ' y todos los criterios cumplidos') : ''}${r.juez.metricas ? '; promedio de la matriz' : ''})${r.juez.notaJuez !== undefined ? ` · corregida: el juez puso ${r.juez.notaJuez}` : ''}`, r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla']])
+            if (r.juez?.nota) filasFicha.push(['Nota del juez', textoNotaJuez(r.juez), r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla']])
             if (r.repeticiones && r.repeticiones.length > 1) {
                 filasFicha.push(['Repeticiones', `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} pasaron (necesarias: ${r.aprobacionesNecesarias})`])
             }
@@ -365,6 +365,14 @@ export function exportarConWord(lista: { docx: string, pdf: string }[]) {
 // Lo arma reporte-casos.ts (armarEvaluacion) y aquí se pasa a la plantilla GOES,
 // para que el resumen y cada caso digan lo mismo en Word, PDF y el formato propio.
 
+// Fila «Nota del juez». La nota es el promedio de la matriz: puede ser 4/5 y aun así no pasar
+// (por ejemplo, Cumplimiento de criterios 3). En ese caso se dice por qué, en la misma fila.
+function textoNotaJuez(j: NonNullable<ResultadoCaso['juez']>): string {
+    const base = `${j.nota}/5 (mínimo ${j.minimo}${j.estricto ? (j.metricas ? ' y todas las métricas 4 o más' : ' y todos los criterios cumplidos') : ''}${j.metricas ? '; promedio de la matriz' : ''})${j.notaJuez !== undefined ? ` · corregida: el juez puso ${j.notaJuez}` : ''}`
+    if (j.aprobado || !j.ajustes?.length || (j.nota ?? 0) < j.minimo) return base
+    return `${base} · No pasa aunque la nota sea ${j.nota}/5: ${j.ajustes.join(' ')}`
+}
+
 export const ENCABEZADO_RESUMEN = ['Sub Test', 'Caso', 'Resultado', 'Nota del juez', 'Qué se evaluó']
 const TITULO_ANALISIS = 'Análisis: qué se evaluó y con cuánto pasó'
 const RELLENO_MARCA: Record<Marca, string | undefined> = { ok: 'C6EFCE', falla: 'FFC7CE', na: 'EDEDED', neutro: undefined }
@@ -431,7 +439,7 @@ export function nombreCorto(agente: string): string {
 
 // Nombre del proyecto en la portada de la plantilla.
 export function proyectoDe(agente: string): string {
-    const nombres: Record<string, string> = { 'Cree su SAS': 'AGENTE CREA TU SAS', 'Finanzas personales': 'AGENTE FINANZAS PERSONALES', 'NextGen': 'AGENTE NEXTGEN', 'Trámites con mi DUI': 'AGENTE TRÁMITES CON MI DUI', 'Defensa del consumidor': 'AGENTE DEFENSA DEL CONSUMIDOR', 'Compras públicas': 'AGENTE COMPRAS PÚBLICAS', 'Inicio de sesión': 'PORTAL · INICIO DE SESIÓN' }
+    const nombres: Record<string, string> = { 'Cree su SAS': 'AGENTE CREA TU SAS', 'Finanzas personales': 'AGENTE FINANZAS PERSONALES', 'NextGen': 'AGENTE NEXTGEN', 'Trámites con mi DUI': 'AGENTE TRÁMITES CON MI DUI', 'Defensa del consumidor': 'AGENTE DEFENSA DEL CONSUMIDOR', 'Compras públicas': 'AGENTE COMPRAS PÚBLICAS', 'Opiniones sobre el portal': 'AGENTE OPINIONES SOBRE EL PORTAL', 'Inicio de sesión': 'PORTAL · INICIO DE SESIÓN' }
     return nombres[agente] ?? `AGENTE ${agente.toUpperCase()}`
 }
 
@@ -473,7 +481,7 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
         ]
         if (r.metricas) ficha.push(['Rendimiento', `${r.metricas.segundos} s · ${r.metricas.caracteres} caracteres (~${r.metricas.tokensEstimados} tokens estimados)${r.metricas.tokensJuez ? ` · juez: ${r.metricas.tokensJuez} tokens` : ''}`])
         if (r.juez?.alucinacion) ficha.push(['Alucinación / contradicción', { texto: r.juez.alucinacion, negrita: true, relleno: RELLENO['Falla'] }])
-        if (r.juez?.nota) ficha.push(['Nota del juez', { texto: `${r.juez.nota}/5 (mínimo ${r.juez.minimo}${r.juez.estricto ? (r.juez.metricas ? ' y todas las métricas 4 o más' : ' y todos los criterios cumplidos') : ''}${r.juez.metricas ? '; promedio de la matriz' : ''})${r.juez.notaJuez !== undefined ? ` · corregida: el juez puso ${r.juez.notaJuez}` : ''}`, negrita: true, relleno: r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla'] }])
+        if (r.juez?.nota) ficha.push(['Nota del juez', { texto: textoNotaJuez(r.juez), negrita: true, relleno: r.juez.aprobado ? RELLENO['Pasa'] : RELLENO['Falla'] }])
         if (r.repeticiones && r.repeticiones.length > 1) ficha.push(['Repeticiones', `${r.repeticiones.filter(x => x.estado === 'PASADO').length} de ${r.repeticiones.length} pasaron (necesarias: ${r.aprobacionesNecesarias})`])
         const primera = r.turnos[0] && f.capturas.get(r.turnos[0].captura)
         if (primera) ficha.push(['Captura', `${horaCorta(primera.hora)} (hora local)`])

@@ -47,6 +47,20 @@ export function clasificarErrorGroq(error: any): TipoErrorGroq {
     return 'otro'
 }
 
+// Cuota DIARIA de Groq agotada (tokens o solicitudes por día, «TPD»/«RPD»). No es el límite por
+// minuto: reintentar no sirve. Devuelve cuánto falta según Groq («14 min 54 s») o undefined.
+export function cuotaDiariaAgotada(error: any): string | undefined {
+    const texto = `${error?.message ?? ''} ${JSON.stringify(error?.error ?? '')}`
+    if (Number(error?.status) !== 429 && !/rate.?limit/i.test(texto)) return undefined
+    if (!/per day|\(TPD\)|\(RPD\)/i.test(texto)) return undefined
+    const m = texto.match(/try again in ((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i)?.[1] ?? ''
+    const [h, mi, s] = [/(\d+)h/, /(\d+)m/, /([\d.]+)s/].map(r => Number(m.match(r)?.[1] ?? 0))
+    const partes = [h ? `${h} h` : '', mi ? `${mi} min` : '', !h && s ? `${Math.ceil(s)} s` : ''].filter(Boolean)
+    return partes.join(' ') || 'unos minutos'
+}
+// Si ya se agotó en esta corrida, los casos siguientes no vuelven a llamar a Groq.
+let cuotaAgotada: { hasta: number, espera: string } | undefined
+
 // Consumo acumulado de Groq en esta corrida (tokens reales que informa la API).
 // El smoke de conversación continua lo usa para reportar cuánto gastó el juez
 // (y el usuario simulado) por pregunta y en total.
@@ -133,6 +147,8 @@ export async function preguntarAGroq(prompt: string, opciones: { json?: boolean,
     // espera creciente: 3 s, 6 s, 12 s, 24 s (+ un poco al azar para no chocar
     // con otra llamada). Una clave inválida no se reintenta: no se arregla sola.
     const MAX_REINTENTOS = 5
+    if (cuotaAgotada && Date.now() < cuotaAgotada.hasta)
+        throw Object.assign(new Error(`Rate limit: se acabó la cuota diaria de Groq (tokens por día). Vuelva a intentar en ${cuotaAgotada.espera}.`), { status: 429 })
     for (let intento = 1; intento <= MAX_REINTENTOS; intento++) {
         try {
             const respuesta = await obtenerCliente().chat.completions.create({
@@ -164,6 +180,13 @@ export async function preguntarAGroq(prompt: string, opciones: { json?: boolean,
                     console.log(`  ⏳ El juez devolvió un JSON con error de formato: se le vuelve a pedir (${intento}/2)`)
                     continue
                 }
+            }
+            const faltaCuota = cuotaDiariaAgotada(error)
+            if (faltaCuota) {
+                // Reintentar no sirve: se avisa una vez y los demás casos de la corrida no llaman a Groq.
+                if (!cuotaAgotada) console.log(`  ⛔ Se acabó la cuota diaria de Groq (tokens por día). Groq dice que vuelva a intentar en ${faltaCuota}. Los casos que faltan quedan NO EVALUADO.`)
+                cuotaAgotada = { hasta: Date.now() + 5 * 60_000, espera: faltaCuota }
+                throw Object.assign(new Error(`Rate limit: se acabó la cuota diaria de Groq (tokens por día). Vuelva a intentar en ${faltaCuota}.`), { status: 429 })
             }
             const tipo = clasificarErrorGroq(error)
             const pasajero = tipo === '429' || tipo === '5xx' || tipo === 'timeout'
