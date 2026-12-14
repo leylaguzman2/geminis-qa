@@ -18,6 +18,8 @@ interface CasoImportado {
     esperado: string, precondicion: string, estadoCaso: string, fuente: string,
     criterios?: string[]   // casos creados desde un documento (npm run generar) o un Excel propio
     origen?: string        // 'excel' si se cargó desde la plantilla en el panel
+    turnos?: string[]      // conversación (Memoria y contexto): mensajes del usuario en orden
+    tipoPrueba?: string    // categoría de «Generar casos» (Razonamiento, Prueba de clarificación…)
 }
 
 function leerImportados(): CasoImportado[] {
@@ -43,5 +45,7 @@ export const CASOS_JIRA: CasoDePrueba[] = leerImportados()
         ...(c.criterios?.length ? { criterios: c.criterios } : {}),
         // Columna «fuente» del Excel/Jira: con ella el juez sabe qué tema de la ficha usar (T-xx).
         ...(c.fuente?.trim() ? { refFuente: c.fuente.trim() } : {}),
-        turnos: [{ mensaje: c.mensaje }]
+        ...(c.tipoPrueba ? { tipoPrueba: c.tipoPrueba } : {}),
+        // Un caso de varios turnos se envía en la misma conversación y el juez califica todas las respuestas.
+        turnos: (c.turnos?.length ? c.turnos : [c.mensaje]).map(mensaje => ({ mensaje }))
     }))

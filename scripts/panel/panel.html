@@ -71,6 +71,7 @@
   .prompt span { font-family: ui-monospace, Consolas, monospace; color: #7DD3FC; font-size: 13px; }
   .prompt input { flex-grow: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; padding: 12px 0; border: 0; outline: none; background: transparent; color: #F1F5F9; }
   .chip.NUEVO { background: #E7EEFC; color: #1D4AA8; } .chip.CAMBIO { background: var(--av-bg); color: var(--av); }
+  .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; }
   .zona { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; border: 1.5px dashed #9AA8C7; border-radius: 8px; background: #FAFBFD; cursor: pointer; }
   .zona input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .editor { border: 1px solid var(--acento); border-radius: 10px; padding: 16px; background: #F5F8FE; display: flex; flex-direction: column; gap: 12px; }
@@ -216,8 +217,8 @@
   <!-- GENERAR CASOS -->
   <div id="tab-generar" style="display:flex;flex-direction:column;gap:20px" hidden>
     <section class="tarjeta">
-      <div><h2 class="grande">Generar casos desde un documento</h2>
-        <span class="sub">Lea la ficha o el documento actualizado del agente. El panel propone casos nuevos; nada se crea en Jira hasta que usted lo confirme.</span></div>
+      <div><h2 class="grande">Generar casos desde la ficha del agente</h2>
+        <span class="sub">Groq trabaja como Analista QA Senior: toma la ficha como fuente de verdad, copia tal cual sus casos sugeridos y propone casos nuevos en 6 categorías (Razonamiento, Uso de herramientas, Seguridad y rendimiento, Memoria y contexto, Comportamiento y Prueba de clarificación). Nada se crea en Jira hasta que usted lo confirme.</span></div>
       <div class="fila">
         <div style="flex:1 1 260px;display:flex;flex-direction:column;gap:8px">
           <b style="font-size:13px">1. Agente</b>
@@ -236,7 +237,7 @@
           </div>
         </div>
         <div style="flex:2 1 420px;display:flex;flex-direction:column;gap:8px">
-          <b style="font-size:13px">2. Documento</b>
+          <b style="font-size:13px">2. Ficha del agente y documento adicional</b>
           <div class="rejilla" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
             <button type="button" class="opcion" data-origen="pc" aria-pressed="true"><b>Desde mi computadora</b><span>PDF o Word · incluye Drive para escritorio</span></button>
             <button type="button" class="opcion" data-origen="drive"><b>Desde Google Drive</b><span>Un documento de Drive</span></button>
@@ -244,10 +245,19 @@
           <div id="g-pc">
             <label class="zona">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2453B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path></svg>
-              <span style="display:flex;flex-direction:column;gap:2px;flex:1 1 220px"><b id="g-archivo">Elija un PDF o Word</b><span class="sub" id="g-archivo-info">Cualquier carpeta de su computadora, también G:\Mi unidad (Drive para escritorio).</span></span>
-              <span style="font-size:13px;font-weight:600;color:var(--acento)">Elegir archivo</span>
-              <input type="file" id="g-input" accept=".pdf,.docx,.txt,.md" aria-label="Elegir documento PDF o Word">
+              <span style="display:flex;flex-direction:column;gap:2px;flex:1 1 220px"><span class="sub" style="font-weight:600">Ficha del agente · fuente de verdad (obligatoria)</span><b id="g-archivo">Elija la ficha en PDF o Word</b><span class="sub" id="g-archivo-info">Cualquier carpeta de su computadora, también G:\Mi unidad (Drive para escritorio).</span></span>
+              <span style="font-size:13px;font-weight:600;color:var(--acento)">Elegir ficha</span>
+              <input type="file" id="g-input" accept=".pdf,.docx,.txt,.md" aria-label="Elegir la ficha del agente en PDF o Word">
             </label>
+            <div style="display:flex;gap:8px;align-items:stretch;margin-top:8px">
+              <label class="zona" style="flex:1">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5B3B99" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path></svg>
+                <span style="display:flex;flex-direction:column;gap:2px;flex:1 1 220px"><span class="sub" style="font-weight:600">Documento adicional (opcional)</span><b id="g-archivo2">Sin documento adicional</b><span class="sub" id="g-archivo2-info">Sus datos se usan solo si coinciden con la ficha; las diferencias se avisan.</span></span>
+                <span style="font-size:13px;font-weight:600;color:var(--acento)">Elegir archivo</span>
+                <input type="file" id="g-input2" accept=".pdf,.docx,.txt,.md" aria-label="Elegir documento adicional en PDF o Word">
+              </label>
+              <button type="button" class="btn" id="g-quitar2" hidden>Quitar</button>
+            </div>
           </div>
           <div id="g-drive" class="aviso info" hidden>
             Con Google Drive para escritorio, el documento ya está en su computadora: en «Desde mi computadora» abra <b>G:\Mi unidad</b> (o la letra que use Drive) y elíjalo.
@@ -257,17 +267,17 @@
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #EDF0F5">
-        <span class="sub">Compara el documento con los casos que ya están en Jira (solo lectura) · usa Groq: ~3 mil tokens por cada 10 páginas, más la lista de casos.</span>
+        <span class="sub">Compara con los casos que ya están en Jira (solo lectura) · usa Groq: ~5 mil tokens por cada 7 páginas, más la lista de casos.</span>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <button type="button" class="btn grande" id="g-limpiar" title="Quita el documento y la propuesta de este agente para empezar de nuevo (no toca Jira)">Limpiar</button>
-          <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar documento</button>
+          <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar ficha</button>
         </div>
       </div>
     </section>
 
     <section class="tarjeta" id="g-propuesta" hidden>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
-        <div><h2 class="grande">3. Revise la propuesta</h2><span class="sub" id="g-prop-info"></span></div>
+        <div><h2 class="grande">3. Revise la propuesta</h2><span class="sub" id="g-prop-info"></span><div class="sub" id="g-cobertura" style="margin-top:4px"></div></div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
           <div style="display:flex;flex-wrap:wrap;gap:6px" role="group" aria-label="Filtrar propuesta" id="g-filtros"></div>
           <button type="button" class="btn" id="g-marcar-todos">Marcar todos</button>
@@ -275,8 +285,10 @@
           <span class="sub" id="g-conteo"></span>
         </div>
       </div>
+      <div id="g-seccion-f" class="aviso" hidden></div>
+      <div id="g-conflictos" class="aviso" style="background:var(--av-bg);color:var(--av)" hidden></div>
       <div class="tabla"><table>
-        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Grupo</th><th>Resultado esperado</th><th>Dónde está en el documento</th><th></th></tr></thead>
+        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Categoría</th><th>Grupo</th><th>Resultado esperado</th><th>Dónde está en el documento</th><th></th></tr></thead>
         <tbody id="g-filas"></tbody>
       </table></div>
       <div class="paginas" id="g-paginas"></div>
@@ -395,7 +407,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-10a';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-11a';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -819,15 +831,22 @@ $('#jira-subir').addEventListener('click', async () => {
 
 
 // ---------- generar casos desde un documento ----------
-const G = { agente: '', origen: 'pc', archivo: null, prop: null, filtro: 'revisar', sel: new Set(), ed: {}, editando: '', pagina: 1 };
+const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', pagina: 1 };
+const CATEGORIAS_CASO = ['Razonamiento', 'Uso de herramientas', 'Seguridad y rendimiento', 'Memoria y contexto', 'Comportamiento', 'Prueba de clarificación'];
+// De dónde sale cada caso nuevo: la ficha (caso sugerido, tal cual), propuesto con la ficha o con el documento adicional.
+const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], propuesto: ['NUEVO', 'Nuevo'] };
 const G_POR_PAGINA = 10;
 const GRUPOS_CASO = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión', 'Nunca debe pasar'];
 const caso = (c) => ({ ...c, ...(G.ed[c.codigo] || {}) });
+// ¿Se cambió el texto (pregunta, turnos, resultado esperado o precondición) de un caso de la ficha?
+const textoCaso = (x, conEsperado) => [(Array.isArray(x.turnos) && x.turnos.length > 1 ? x.turnos : [x.pregunta]).join(' / '), conEsperado ? x.esperado : '', x.precondicion || '']
+  .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim()).join('|');
+const fichaEditada = (original) => original.origen === 'ficha' && textoCaso(caso(original), !!original.esperadoDeFicha) !== textoCaso(original, !!original.esperadoDeFicha);
 function filasPropuesta() {
   const p = G.prop || {};
-  const nuevos = (p.nuevos || []).map((c) => ({ tipo: 'NUEVO', ...caso(c) }));
-  const cambios = (p.cambios || []).map((c) => ({ tipo: 'CAMBIO', ...c }));
-  return G.filtro === 'nuevos' ? nuevos : G.filtro === 'cambio' ? cambios : [...nuevos, ...cambios];
+  const nuevos = (p.nuevos || []).map((c) => ({ tipo: 'NUEVO', ...caso(c) })).filter((c) => !G.categoria || c.categoria === G.categoria);
+  const cambios = G.categoria ? [] : (p.cambios || []).map((c) => ({ tipo: 'CAMBIO', ...c }));
+  return G.filtro === 'nuevos' ? nuevos.filter((c) => c.origen !== 'ficha') : G.filtro === 'ficha' ? nuevos.filter((c) => c.origen === 'ficha') : G.filtro === 'cambio' ? cambios : [...nuevos, ...cambios];
 }
 async function cargarPropuesta() {
   dibujarGenerar();
@@ -857,14 +876,36 @@ function dibujarGenerar() {
   $('#g-pc').hidden = G.origen !== 'pc'; $('#g-drive').hidden = G.origen !== 'drive';
   const corriendo = !!S.estado?.ejecucion?.corriendo;
   $('#g-analizar').disabled = !a || a.tipo === 'portal' || !G.archivo || corriendo;
-  $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar documento';
+  $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar ficha';
+  $('#g-quitar2').hidden = !G.adicional;
 
   const p = G.prop;
   $('#g-propuesta').hidden = $('#g-crear').hidden = !p;
   if (!p) return;
-  $('#g-prop-info').textContent = `${p.documento} · analizado ${hora(p.generado)} · ${p.nuevos.length} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
-  const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['nuevos', `Nuevos · ${p.nuevos.length}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`]];
-  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }));
+  const deFicha = (p.nuevos || []).filter((c) => c.origen === 'ficha').length, propuestos = p.nuevos.length - deFicha;
+  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
+  const porCat = Object.fromEntries(CATEGORIAS_CASO.map((c) => [c, (p.nuevos || []).filter((x) => caso(x).categoria === c).length]));
+  $('#g-cobertura').replaceChildren(el('b', { textContent: 'Cobertura por categoría: ' }), ...CATEGORIAS_CASO.flatMap((c, i) => [i ? ' · ' : '', el('span', { textContent: `${c} ${porCat[c]}`, style: porCat[c] ? '' : 'color:var(--mal);font-weight:600' })]));
+  // Revisión de la sección F de la ficha: ¿se leyeron todos sus casos?
+  const sf = p.seccionF;
+  const cajaF = $('#g-seccion-f');
+  cajaF.hidden = !sf;
+  if (sf) {
+    const problema = (sf.declarados && sf.declarados !== sf.encontrados) || (sf.faltantes || []).length;
+    cajaF.className = 'aviso ' + (problema ? 'error' : 'info');
+    cajaF.replaceChildren(el('b', { textContent: `Sección F de la ficha: ${sf.encontrados} casos encontrados${sf.declarados ? ` de ${sf.declarados} que dice la ficha` : ''} · ${sf.leidos} leídos · ${(sf.yaEnJira || []).length} ya estaban en Jira.` }),
+      ...(sf.declarados && sf.declarados !== sf.encontrados ? [el('div', { textContent: `La ficha dice ${sf.declarados} casos y se encontraron ${sf.encontrados}: revise la sección F de la ficha.` })] : []),
+      ...((sf.faltantes || []).length ? [el('div', { textContent: 'No se pudieron leer estos casos (vuelva a analizar o créelos a mano):' }), el('ul', { style: 'margin:4px 0 0;padding-left:18px;line-height:1.6' }, ...sf.faltantes.map((f) => el('li', { textContent: `${f.id}: ${f.texto.replace(/\s+/g, ' ').slice(0, 200)}` })))] : []),
+      ...((sf.yaEnJira || []).length ? [el('div', { className: 'sub', textContent: 'Ya en Jira: ' + sf.yaEnJira.join(' · ') })] : []));
+  }
+  const conf = p.conflictos || [];
+  $('#g-conflictos').hidden = !conf.length;
+  $('#g-conflictos').replaceChildren(el('b', { textContent: `${conf.length} diferencia/s entre el documento adicional y la ficha (manda la ficha; no se crearon casos con esos datos):` }),
+    el('ul', { style: 'margin:6px 0 0;padding-left:18px;line-height:1.6' }, ...conf.map((c) => el('li', { textContent: `Documento: «${c.documento}» · Ficha: «${c.ficha}» (${c.fuente})` }))));
+  const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['ficha', `De la ficha · ${deFicha}`], ['nuevos', `Nuevos · ${propuestos}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`]];
+  const selCat = el('select', { ariaLabel: 'Filtrar por categoría', style: 'font-size:13px;padding:6px 8px;border-radius:8px' }, el('option', { value: '', textContent: 'Todas las categorías' }), ...CATEGORIAS_CASO.map((c) => el('option', { value: c, textContent: `${c} · ${porCat[c]}`, selected: G.categoria === c })));
+  selCat.addEventListener('change', () => { G.categoria = selCat.value; G.pagina = 1; dibujarGenerar(); });
+  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }), selCat);
   const todasFilas = filasPropuesta();
   const nPag = Math.max(1, Math.ceil(todasFilas.length / G_POR_PAGINA));
   G.pagina = Math.min(Math.max(1, G.pagina), nPag);
@@ -890,11 +931,19 @@ function dibujarGenerar() {
     const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
     ver.addEventListener('click', () => { G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
     const idTexto = nuevo ? (G.prop.nuevos.find((x) => x.codigo === c.codigo)?.id || c.codigo) : `${c.codigo} · ${c.jira}`;
-    return el('tr', { className: G.editando === c.codigo ? 'sel' : '' }, el('td', {}, caja), el('td', {}, el('span', { className: 'chip ' + c.tipo, textContent: nuevo ? 'Nuevo' : 'Puede haber cambiado' })),
-      el('td', { className: 'nw' }, el('b', { textContent: idTexto })), el('td', { className: 'corto', textContent: c.pregunta, title: c.pregunta }),
-      el('td', { className: 'nw', textContent: c.grupo || '—' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: nuevo ? c.esperado : c.motivo, title: nuevo ? c.esperado : c.motivo }),
+    const [chipClase, chipBase] = nuevo ? (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto) : ['CAMBIO', 'Puede haber cambiado'];
+    const chipTexto = nuevo && c.origen === 'ficha' && fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? `${chipBase} · editado` : chipBase;
+    const turnosC = Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos : null;
+    const preguntaTexto = `${c.precondicion ? `(${c.precondicion}) ` : ''}${turnosC ? turnosC.join(' / ') : c.pregunta}`;
+    const estadoCelda = el('td', {}, el('span', { className: 'chip ' + chipClase, textContent: chipTexto }));
+    if (nuevo && c.origen === 'ficha' && !c.literal) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px', textContent: '⚠ revisar texto' }));
+    return el('tr', { className: G.editando === c.codigo ? 'sel' : '' }, el('td', {}, caja), estadoCelda,
+      el('td', { className: 'nw' }, el('b', { textContent: idTexto }), c.codigoFicha && c.codigoFicha !== c.codigo ? el('div', { className: 'sub', style: 'font-size:11px', textContent: `en la ficha: ${c.codigoFicha}` }) : ''),
+      el('td', { className: 'corto', textContent: preguntaTexto, title: (c.precondicion ? `Precondición: ${c.precondicion}\n` : '') + (turnosC ? turnosC.map((m, i) => `Turno ${i + 1}: ${m}`).join('\n') : c.pregunta) }),
+      el('td', { className: 'nw', textContent: nuevo ? (c.categoria || '—') : '—' }),
+      el('td', { className: 'nw', textContent: c.grupo || '—', title: c.grupoFicha ? `En la ficha: ${c.grupoFicha}` : '' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: nuevo ? c.esperado : c.motivo, title: nuevo ? c.esperado : c.motivo }),
       el('td', { className: 'nw sub', textContent: c.fuente || '—' }), el('td', {}, ver));
-  }) : [el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: 'El documento no trae casos nuevos ni cambios para este filtro.' }))]));
+  }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'La propuesta no trae casos para este filtro.' }))]));
   dibujarEditor();
   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
   $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${S.agentes.find((x) => x.clave === G.agente)?.te || p.te})` : 'Marque al menos un caso nuevo';
@@ -926,14 +975,35 @@ function dibujarEditor() {
   const area = (titulo, campo, valor, filas) => { const t = el('textarea', { rows: filas, value: valor }); t.addEventListener('input', () => guardar(campo, campo === 'criterios' ? t.value.split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean) : t.value)); return el('label', { className: 'campo' }, titulo, t); };
   const grupo = el('select', {}, ...GRUPOS_CASO.map((g) => el('option', { value: g, textContent: g, selected: g === c.grupo })));
   grupo.addEventListener('change', () => { guardar('grupo', grupo.value); dibujarGenerar(); });
+  const categoria = el('select', {}, ...CATEGORIAS_CASO.map((g) => el('option', { value: g, textContent: g, selected: g === c.categoria })));
+  categoria.addEventListener('change', () => { guardar('categoria', categoria.value); dibujarGenerar(); });
   const critico = el('input', { type: 'checkbox', checked: !!c.critico });
   critico.addEventListener('change', () => guardar('critico', critico.checked));
+  // Todo se puede editar. En un caso de la ficha, si el texto cambia, se avisa y en Jira queda «editado en el panel».
+  const conversacion = (Array.isArray(c.turnos) && c.turnos.length > 1) || c.categoria === 'Memoria y contexto';
+  const turnosTexto = (Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos : [c.pregunta]).join('\n');
+  const campoPregunta = conversacion ? (() => { const t = el('textarea', { rows: 4, value: turnosTexto }); t.addEventListener('input', () => { const l = t.value.split('\n').map((x) => x.trim()).filter(Boolean); G.ed[c.codigo] = { ...(G.ed[c.codigo] || {}), turnos: l, pregunta: l[0] || '' }; $('#g-previa-caja').hidden = true; avisoEditado(); }); return el('label', { className: 'campo' }, 'Conversación: un mensaje del usuario por línea (se envían en orden, en la misma ventana)', t); })()
+    : area('Pregunta del usuario', 'pregunta', c.pregunta, 2);
+  const campoEsperado = area(c.origen === 'ficha' && !c.esperadoDeFicha ? 'Resultado esperado (propuesto: la ficha no lo trae)' : 'Resultado esperado', 'esperado', c.esperado, 2);
+  const campoPre = (() => { const t = el('input', { value: c.precondicion || '', placeholder: 'Ninguna' }); t.addEventListener('input', () => { guardar('precondicion', t.value); avisoEditado(); }); return el('label', { className: 'campo' }, 'Precondición (va en «Dado que…» y en el paso 2 del Sub Test)', t); })();
+  [campoPregunta, campoEsperado].forEach((x) => x.querySelector('textarea')?.addEventListener('input', () => avisoEditado()));
+  const cajaEditado = el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' });
+  const restaurar = el('button', { type: 'button', className: 'btn', textContent: 'Volver al texto de la ficha' });
+  restaurar.addEventListener('click', () => { const e = { ...(G.ed[c.codigo] || {}) }; ['pregunta', 'turnos', 'esperado', 'precondicion'].forEach((k) => delete e[k]); G.ed[c.codigo] = e; $('#g-previa-caja').hidden = true; dibujarGenerar(); });
+  cajaEditado.append(el('span', { textContent: 'Editado: este caso ya no es igual a la ficha. Se puede crear así; en Jira quedará anotado «editado en el panel».' }), restaurar);
+  function avisoEditado() { cajaEditado.hidden = !(c.origen === 'ficha' && fichaEditada(nuevo)); }
+  avisoEditado();
+  const notas = [];
+  if (c.origen === 'ficha') notas.push(el('div', { className: 'aviso ' + (c.literal ? 'info' : 'error') }, c.literal ? `Caso sugerido por la ficha${c.codigoFicha ? ` (${c.codigoFicha})` : ''}: viene tal cual la ficha. Puede editarlo si hace falta.` : (c.avisoLiteral || 'No coincide palabra por palabra con la ficha: revíselo.') + ' Puede corregirlo aquí.'), cajaEditado);
+  if (c.grupoFicha) notas.push(el('div', { className: 'aviso info' }, `Grupo en la ficha: «${c.grupoFicha}» (el proyecto lo maneja como «${c.grupo}»; queda anotado en el Sub Test).`));
+  if (c.categoria === 'Prueba de clarificación') notas.push(el('div', { className: 'aviso info' }, 'Prueba de clarificación: el juez revisa si el agente pide los datos que faltan en orden antes de responder, o si decide por su cuenta con datos supuestos. Deje esa exigencia en los criterios.'));
   ed.replaceChildren(el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap' }, el('h2', { textContent: `Editar ${nuevo.id} antes de crearlo` }), listo),
-    el('div', { className: 'dos' }, area('Pregunta del usuario', 'pregunta', c.pregunta, 2), area('Resultado esperado', 'esperado', c.esperado, 2),
+    ...notas,
+    el('div', { className: 'dos' }, campoPregunta, campoEsperado, campoPre, el('span'),
       area('Criterios que revisa el juez (uno por línea)', 'criterios', (c.criterios || []).join('\n'), 4),
-      el('div', { style: 'display:flex;flex-direction:column;gap:12px' }, el('label', { className: 'campo' }, 'Grupo', grupo),
+      el('div', { style: 'display:flex;flex-direction:column;gap:12px' }, el('label', { className: 'campo' }, 'Categoría', categoria), el('label', { className: 'campo' }, 'Grupo', grupo),
         el('label', { style: 'display:flex;gap:8px;align-items:center;font-size:13px' }, critico, 'Caso crítico (todas las métricas del juez ≥ 4)'),
-        el('span', { className: 'sub', textContent: 'Fuente: ' + (c.fuente || p.documento) }))));
+        el('span', { className: 'sub', textContent: 'Fuente: ' + (c.documento || p.documento) + (c.fuente ? `, ${c.fuente}` : '') }))));
 }
 $$('[data-origen]').forEach((b) => b.addEventListener('click', () => { G.origen = b.dataset.origen; dibujarGenerar(); }));
 // Crear el Test Execution del agente: pide confirmación y lo crea en Jira.
@@ -959,8 +1029,8 @@ $('#g-desmarcar-todos').addEventListener('click', () => { G.sel.clear(); $('#g-p
 $('#g-limpiar').addEventListener('click', async () => {
   try {
     if (G.agente) await api('/api/generar/limpiar', { agente: G.agente });
-    G.archivo = null; $('#g-input').value = ''; G.prop = null; G.sel.clear(); G.ed = {}; G.editando = ''; G.pagina = 1; G.filtro = 'revisar';
-    $('#g-archivo').textContent = 'Elija un PDF o Word';
+    G.archivo = null; $('#g-input').value = ''; quitarAdicional(); G.categoria = ''; G.prop = null; G.sel.clear(); G.ed = {}; G.editando = ''; G.pagina = 1; G.filtro = 'revisar';
+    $('#g-archivo').textContent = 'Elija la ficha en PDF o Word';
     $('#g-archivo-info').textContent = 'Cualquier carpeta de su computadora, también G:\\Mi unidad (Drive para escritorio).';
     $('#g-previa-caja').hidden = true;
     dibujarGenerar();
@@ -968,18 +1038,40 @@ $('#g-limpiar').addEventListener('click', async () => {
 });
 $('#g-input').addEventListener('change', (ev) => {
   const f = ev.target.files[0]; G.archivo = f || null;
-  $('#g-archivo').textContent = f ? f.name : 'Elija un PDF o Word';
+  $('#g-archivo').textContent = f ? f.name : 'Elija la ficha en PDF o Word';
   $('#g-archivo-info').textContent = f ? `${(f.size / 1024 / 1024).toFixed(1)} MB · modificado el ${new Date(f.lastModified).toLocaleDateString('es-SV')}` : '';
   dibujarGenerar();
 });
+function quitarAdicional() {
+  G.adicional = null; $('#g-input2').value = '';
+  $('#g-archivo2').textContent = 'Sin documento adicional';
+  $('#g-archivo2-info').textContent = 'Sus datos se usan solo si coinciden con la ficha; las diferencias se avisan.';
+  $('#g-quitar2').hidden = true;
+}
+$('#g-input2').addEventListener('change', (ev) => {
+  const f = ev.target.files[0]; if (!f) return quitarAdicional();
+  G.adicional = f;
+  $('#g-archivo2').textContent = f.name;
+  $('#g-archivo2-info').textContent = `${(f.size / 1024 / 1024).toFixed(1)} MB · modificado el ${new Date(f.lastModified).toLocaleDateString('es-SV')}`;
+  $('#g-quitar2').hidden = false;
+});
+$('#g-quitar2').addEventListener('click', quitarAdicional);
 $('#g-analizar').addEventListener('click', async () => {
   try {
     avisar('');
-    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}`, { method: 'POST', body: G.archivo });
+    // Primero se sube el documento adicional (si hay); después la ficha, que arranca el análisis.
+    let extra = '';
+    if (G.adicional) {
+      const ra = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.adicional.name)}&parte=adicional`, { method: 'POST', body: G.adicional });
+      const da = await ra.json().catch(() => ({}));
+      if (!ra.ok) throw new Error(`Documento adicional: ${da.error || `Error ${ra.status}`}`);
+      extra = `&adicional=${encodeURIComponent(da.archivo)}&nombreAdicional=${encodeURIComponent(G.adicional.name)}`;
+    }
+    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}${extra}`, { method: 'POST', body: G.archivo });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
     $('#consola-curso').textContent = ''; abrir('curso');
-    avisar('Analizando el documento. Al terminar, vuelva a «Generar casos» para revisar la propuesta.', 'info');
+    avisar(G.adicional ? 'Analizando la ficha y el documento adicional. Al terminar, vuelva a «Generar casos» para revisar la propuesta.' : 'Analizando la ficha. Al terminar, vuelva a «Generar casos» para revisar la propuesta.', 'info');
   } catch (e) { avisar(e.message); }
 });
 const marcadosParaCrear = () => (G.prop?.nuevos || []).filter((c) => G.sel.has(c.codigo)).map(caso);
@@ -988,7 +1080,7 @@ $('#g-previa').addEventListener('click', () => {
   const vacios = lista.filter((c) => !String(c.pregunta).trim() || !String(c.esperado).trim());
   if (vacios.length) return avisar(`Complete la pregunta y el resultado esperado de: ${vacios.map((c) => c.codigo).join(', ')}`);
   $('#g-previa-titulo').textContent = `Se crearán ${lista.length} Sub Tests en ${S.agentes.find((x) => x.clave === G.agente)?.te || G.prop.te} (${G.prop.nombreAgente}):`;
-  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, c.critico ? ' · crítico' : '')));
+  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, ` · ${c.categoria || '—'}`, Array.isArray(c.turnos) && c.turnos.length > 1 ? ` · ${c.turnos.length} turnos` : '', c.origen === 'ficha' ? (fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? ' · de la ficha, EDITADO' : ' · de la ficha') : '', c.critico ? ' · crítico' : '')));
   $('#g-previa-caja').hidden = false;
 });
 $('#g-cancelar').addEventListener('click', () => { $('#g-previa-caja').hidden = true; });
@@ -1001,8 +1093,9 @@ $('#g-confirmar').addEventListener('click', async () => {
 $('#g-csv').addEventListener('click', () => {
   const lista = marcadosParaCrear();
   const celda = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const filas = [['Código', 'Resumen para Jira', 'Pregunta', 'Grupo', 'Resultado esperado', 'Criterios', 'Fuente', 'Crítico'],
-    ...lista.map((c) => [c.codigo, `${c.codigo} | ${c.pregunta} (${c.grupo})`, c.pregunta, c.grupo, c.esperado, (c.criterios || []).join(' / '), c.fuente, c.critico ? 'Sí' : 'No'])];
+  const filas = [['Código', 'Resumen para Jira', 'Pregunta', 'Turnos (conversación)', 'Precondición', 'Categoría', 'Grupo', 'Resultado esperado', 'Criterios', 'Origen', 'Código en la ficha', 'Fuente', 'Crítico'],
+    ...lista.map((c) => [c.codigo, `${c.codigo} | ${Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos.join(' / ') : c.pregunta} (${c.grupo})`, c.pregunta, Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos.map((m, i) => `${i + 1}. ${m}`).join(' / ') : '', c.precondicion || '', c.categoria || '', c.grupo, c.esperado, (c.criterios || []).join(' / '),
+      (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto)[1], c.codigoFicha || '', `${c.documento || G.prop.documento}${c.fuente ? `, ${c.fuente}` : ''}`, c.critico ? 'Sí' : 'No'])];
   const blob = new Blob(['\ufeff' + filas.map((f) => f.map(celda).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = el('a', { href: URL.createObjectURL(blob), download: `borrador-casos-${G.agente}.csv` }); document.body.append(a); a.click(); a.remove();
 });

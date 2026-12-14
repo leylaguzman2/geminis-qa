@@ -399,7 +399,7 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-10a'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-11a'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -483,9 +483,19 @@ const servidor = http.createServer(async (req, res) => {
             if (!datos?.length) return responder(res, 400, { error: 'El documento está vacío o pesa más de 25 MB.' })
             const carpeta = path.join(GENERAR, 'documentos')
             fs.mkdirSync(carpeta, { recursive: true })
-            const ruta = path.join(carpeta, `${agente.clave}-${new Date().toISOString().replace(/[:.]/g, '-')}-${nombre}`)
+            const guardado = `${agente.clave}-${new Date().toISOString().replace(/[:.]/g, '-')}-${nombre}`
+            const ruta = path.join(carpeta, guardado)
             fs.writeFileSync(ruta, datos)
-            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"`, {}, 0, agente.nombre)
+            // El documento adicional (opcional) se sube primero y solo se guarda; la ficha sube después y arranca el análisis.
+            if (url.searchParams.get('parte') === 'adicional') return responder(res, 200, { archivo: guardado })
+            let adicional = ''
+            const archivoAdicional = path.basename(String(url.searchParams.get('adicional') || ''))
+            if (archivoAdicional) {
+                const rutaAdicional = path.join(carpeta, archivoAdicional)
+                if (!archivoAdicional.startsWith(`${agente.clave}-`) || nombreSeguro(archivoAdicional) !== archivoAdicional || !fs.existsSync(rutaAdicional)) return responder(res, 400, { error: 'No encuentro el documento adicional: vuelva a elegirlo.' })
+                adicional = ` --adicional "${rutaAdicional}" --nombre-adicional "${nombreSeguro(url.searchParams.get('nombreAdicional') || archivoAdicional)}"`
+            }
+            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, {}, 0, agente.nombre)
             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
         }
 
@@ -520,15 +530,35 @@ const servidor = http.createServer(async (req, res) => {
             if (!agente.te) return responder(res, 400, { error: `${agente.nombre} todavía no tiene Test Execution en Jira: no se puede crear. Use «Descargar borrador (Excel)».` })
             const propuesta = leerJson(path.join(GENERAR, `propuesta-${agente.clave}.json`), {})
             const permitidos = new Map<string, any>((propuesta.nuevos ?? []).map((n: any) => [n.codigo, n]))
-            const casos = (Array.isArray(d.casos) ? d.casos : []).filter((c: any) => permitidos.has(c?.codigo)).map((c: any) => ({
-                codigo: c.codigo,
-                pregunta: String(c.pregunta || '').trim().slice(0, 400),
-                esperado: String(c.esperado || '').trim().slice(0, 2000),
-                grupo: String(c.grupo || 'Típico'),
-                criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6),
-                fuente: String(permitidos.get(c.codigo).fuente || ''),
-                critico: !!c.critico
-            })).filter((c: any) => c.pregunta && c.esperado)
+            const casos = (Array.isArray(d.casos) ? d.casos : []).filter((c: any) => permitidos.has(c?.codigo)).map((c: any) => {
+                const p = permitidos.get(c.codigo)
+                // Todo se puede editar en el panel. Si se cambió el texto de un caso sugerido por la ficha
+                // (pregunta, turnos, resultado esperado o precondición), en Jira queda anotado como editado.
+                const listaTurnos = (Array.isArray(c.turnos) ? c.turnos : []).map((x: any) => String(x).trim().slice(0, 400)).filter(Boolean).slice(0, 6)
+                const pregunta = listaTurnos.length > 1 ? listaTurnos[0] : String(c.pregunta || '').trim().slice(0, 400)
+                const esperado = String(c.esperado || '').trim().slice(0, 2000)
+                const precondicion = String(c.precondicion ?? p.precondicion ?? '').trim().slice(0, 300)
+                const texto = (x: any, conEsperado: boolean) => [(Array.isArray(x.turnos) && x.turnos.length > 1 ? x.turnos : [x.pregunta]).join(' / '), conEsperado ? x.esperado : '', x.precondicion || '']
+                    .map((v: any) => String(v ?? '').replace(/\s+/g, ' ').trim()).join('|')
+                const editado = p.origen === 'ficha' && texto({ pregunta, turnos: listaTurnos, esperado, precondicion }, !!p.esperadoDeFicha) !== texto(p, !!p.esperadoDeFicha)
+                return {
+                    codigo: c.codigo,
+                    pregunta,
+                    ...(listaTurnos.length > 1 ? { turnos: listaTurnos } : {}),
+                    esperado,
+                    grupo: String(c.grupo || 'Típico'),
+                    categoria: String(c.categoria || p.categoria || ''),
+                    criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6),
+                    fuente: String(p.fuente || ''),
+                    documento: String(p.documento || ''),
+                    origen: String(p.origen || ''),
+                    codigoFicha: String(p.codigoFicha || ''),
+                    precondicion,
+                    grupoFicha: String(p.grupoFicha || ''),
+                    ...(editado ? { editado: true } : {}),
+                    critico: !!c.critico
+                }
+            }).filter((c: any) => c.pregunta && c.esperado)
             if (!casos.length) return responder(res, 400, { error: 'Marque al menos un caso nuevo con pregunta y resultado esperado.' })
             if (d.confirmar !== true) return responder(res, 400, { error: 'Falta la confirmación.' })
             fs.mkdirSync(GENERAR, { recursive: true })

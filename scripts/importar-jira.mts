@@ -115,14 +115,21 @@ function seccion(texto: string, titulo: string): string {
 
 function interpretar(descripcion: string) {
     const esperadoCompleto = seccion(descripcion, 'Resultado esperado')
-    const esperado = esperadoCompleto.split(/\n?Fuente:/)[0].trim()
+    // Los casos de «Generar casos» traen «Criterios del juez: 1. … 2. …» antes de «Fuente:»:
+    // se separan para que el juez los reciba como rúbrica y no mezclados con el resultado esperado.
+    const [esperadoTexto, criteriosTexto = ''] = esperadoCompleto.split(/\n?Fuente:/)[0].split(/\n?Criterios del juez:\s*/)
+    const esperado = esperadoTexto.trim()
+    const criterios = [...criteriosTexto.matchAll(/^\s*\d+[.)]\s*(.+)$/gm)].map(m => m[1].trim()).filter(Boolean)
     const mensaje = descripcion.match(/Cuando escribe el mensaje:\s*["“](.+?)["”]\s*(?:\n|Entonces)/)?.[1]?.trim() ?? ''
+    // Conversación (Memoria y contexto): «Y luego escribe: "…"» después del primer mensaje.
+    const siguientes = [...descripcion.matchAll(/Y luego escribe:\s*["“](.+?)["”]\s*(?=\n|Entonces|$)/g)].map(m => m[1].trim())
+    const categoria = descripcion.match(/Categoría de prueba:\s*([^\n]+)/)?.[1]?.trim() ?? ''
     // La precondición va entre paréntesis al final de "Dado que…" (si la hay).
     const dado = descripcion.match(/Dado que [^\n]*/)?.[0] ?? ''
     const precondicion = dado.match(/\(([^)]*)\)\s*$/)?.[1]?.trim() ?? ''
     const estadoCaso = descripcion.match(/Estado del caso:\s*([^\n·]+)/)?.[1]?.trim() ?? ''
     const fuente = descripcion.match(/Fuente:\s*([^\n·]+)/)?.[1]?.trim() ?? ''
-    return { mensaje, esperado, precondicion, estadoCaso, fuente }
+    return { mensaje, esperado, precondicion, estadoCaso, fuente, criterios, siguientes, categoria }
 }
 
 // ---------- Excel ----------
@@ -246,6 +253,9 @@ for (const { clave, texto } of filas) {
             titulo: mensaje.length > 70 ? `${mensaje.slice(0, 67)}…` : mensaje,
             mensaje,
             esperado: datos.esperado,
+            ...(datos.criterios.length ? { criterios: datos.criterios } : {}),
+            ...(datos.siguientes.length ? { turnos: [mensaje, ...datos.siguientes] } : {}),
+            ...(datos.categoria ? { tipoPrueba: datos.categoria } : {}),
             precondicion: datos.precondicion,
             estadoCaso: datos.estadoCaso,
             fuente: datos.fuente
