@@ -399,7 +399,7 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-11a'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-14b'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -522,6 +522,50 @@ const servidor = http.createServer(async (req, res) => {
             fs.rmSync(path.join(GENERAR, `propuesta-${agente.clave}.json`), { force: true })
             fs.rmSync(path.join(GENERAR, `crear-${agente.clave}.json`), { force: true })
             return responder(res, 200, { ok: true })
+        }
+        if (url.pathname === '/api/generar/quitar' || url.pathname === '/api/generar/restaurar' || url.pathname === '/api/generar/eliminados-respuesta') {
+            // Quita casos nuevos de la propuesta del panel o los devuelve. Solo cambia archivos de
+            // .panel/generar (la propuesta y la lista de eliminados): no borra ni toca nada en Jira.
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (proceso && /^(Analizar documento|Crear \d+ caso)/.test(ejecucion?.titulo ?? '')) return responder(res, 409, { error: 'Hay un análisis o una creación en curso: espere a que termine.' })
+            const archivo = path.join(GENERAR, `propuesta-${agente.clave}.json`)
+            const prop = leerJson(archivo, null)
+            if (!prop?.generado) return responder(res, 400, { error: 'No hay propuesta para este agente.' })
+            // Lista de eliminados a mano por agente: sobrevive a un nuevo análisis de la ficha.
+            const archivoEliminados = path.join(GENERAR, `eliminados-${agente.clave}.json`)
+            const eliminados = leerJson(archivoEliminados, []) as any[]
+            const normal = (t: string) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim()
+            const textoDe = (n: any) => normal((Array.isArray(n.turnos) && n.turnos.length > 1 ? n.turnos : [n.pregunta]).join(' / '))
+            const esElMismo = (e: any, n: any) => (n.codigoFicha && e.codigoFicha && e.codigoFicha === n.codigoFicha) || (e.texto && e.texto === textoDe(n))
+            const numero = (c: string) => Number(String(c).match(/(\d+)$/)?.[1] ?? 0)
+            const devolver = (lista: any[]) => {
+                const fuera = lista.map(({ quitado, quitadoPor, reaparecido, eliminadoAntes, eliminadoPor, ...n }: any) => n)
+                prop.nuevos = [...(prop.nuevos ?? []), ...fuera].sort((a: any, b: any) => numero(a.codigo) - numero(b.codigo))
+                prop.quitados = (prop.quitados ?? []).filter((q: any) => !lista.includes(q))
+                // Al volver a cargarlos, dejan de estar en la lista de eliminados.
+                fs.writeFileSync(archivoEliminados, JSON.stringify(eliminados.filter(e => !fuera.some(n => esElMismo(e, n))), null, 2))
+            }
+            if (url.pathname === '/api/generar/quitar') {
+                const codigos = new Set((Array.isArray(d.codigos) ? d.codigos : []).map((x: any) => String(x)))
+                const quitados = (prop.nuevos ?? []).filter((n: any) => codigos.has(n.codigo))
+                if (!quitados.length) return responder(res, 400, { error: 'Ese caso ya no está en la propuesta.' })
+                prop.nuevos = (prop.nuevos ?? []).filter((n: any) => !codigos.has(n.codigo))
+                const ahora = new Date().toISOString()
+                prop.quitados = [...(prop.quitados ?? []), ...quitados.map((n: any) => ({ ...n, quitado: ahora, quitadoPor: USUARIO }))]
+                const nuevosEliminados = quitados.filter((n: any) => !eliminados.some(e => esElMismo(e, n)))
+                    .map((n: any) => ({ codigoFicha: n.codigoFicha || '', texto: textoDe(n), pregunta: n.pregunta, documento: n.documento || prop.documento || '', fecha: ahora, por: USUARIO }))
+                fs.writeFileSync(archivoEliminados, JSON.stringify([...eliminados, ...nuevosEliminados], null, 2))
+            } else if (url.pathname === '/api/generar/restaurar') {
+                devolver([...(prop.quitados ?? [])])
+                delete prop.avisoEliminados
+            } else {
+                // Respuesta a «¿Desea volver a cargar los casos que eliminó antes?»
+                if (d.cargar === true) devolver((prop.quitados ?? []).filter((q: any) => q.reaparecido))
+                prop.avisoEliminados = d.cargar === true ? 'cargados' : 'no'
+            }
+            fs.writeFileSync(archivo, JSON.stringify(prop, null, 2))
+            return responder(res, 200, prop)
         }
         if (url.pathname === '/api/generar/crear') {
             // Solo llega aquí después de la vista previa y de «Confirmar creación en Jira».

@@ -558,12 +558,26 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
 
     fs.mkdirSync(CARPETA, { recursive: true })
     const archivo = path.join(CARPETA, `propuesta-${clave}.json`)
-    const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, todos.filter(x => x.categoria === c).length]))
+    // Casos que el usuario eliminó a mano en un análisis anterior (botón «Eliminar» del panel):
+    // si vuelven a salir, llegan todavía eliminados y el panel pregunta si se vuelven a cargar.
+    const eliminadosAntes: any[] = (() => { try { return JSON.parse(fs.readFileSync(path.join(CARPETA, `eliminados-${clave}.json`), 'utf8')) } catch { return [] } })()
+    const textoDe = (n: any) => normal((Array.isArray(n.turnos) && n.turnos.length > 1 ? n.turnos : [n.pregunta]).join(' / '))
+    const eliminadoAntes = (n: any) => eliminadosAntes.find(e => (n.codigoFicha && e.codigoFicha && e.codigoFicha === n.codigoFicha) || (e.texto && e.texto === textoDe(n)))
+    const quitados: any[] = []
+    const ofrecidos = todos.filter(n => {
+        const e = eliminadoAntes(n)
+        if (!e) return true
+        quitados.push({ ...n, reaparecido: true, eliminadoAntes: e.fecha ?? '', eliminadoPor: e.por ?? '' })
+        return false
+    })
+    const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, ofrecidos.filter(x => x.categoria === c).length]))
     fs.writeFileSync(archivo, JSON.stringify({
         generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te,
         documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens,
-        categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: todos, cambios, conflictos
+        categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: ofrecidos, cambios, conflictos,
+        quitados, ...(quitados.length ? { avisoEliminados: 'pendiente' } : {})
     }, null, 2))
+    if (quitados.length) console.log(`   🗂  ${quitados.length} caso/s que usted eliminó antes volvieron a salir: quedan eliminados y el panel le preguntará si los vuelve a cargar.`)
     console.log(`\n💾 Propuesta: ${sugeridos.length} casos sugeridos por la ficha · ${nuevos.length} casos nuevos · ${cambios.length} casos que pueden haber cambiado · ${ya.length} ya existentes`)
     console.log(`   Por categoría: ${CATEGORIAS.map(c => `${c} ${porCategoria[c]}`).join(' · ')}`)
     const noLiterales = sugeridos.filter(s => !s.literal).length
@@ -627,12 +641,26 @@ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
     if (!casos.length) salir('No hay casos marcados para crear.')
     const proyecto = agente.te.split('-')[0]
 
-    // Evita duplicados: si el código o la pregunta ya están en el Test Execution, se omite.
+    // Evita duplicados: si la pregunta (o la conversación) ya está en el Test Execution, se omite.
+    // Si solo el código está ocupado por OTRO caso, se le da el siguiente código libre.
     const ya = await existentes(agente.te)
+    const yaExisten: { codigo: string, jira: string }[] = []
+    const usados = new Set(ya.map(e => e.codigo))
+    const numero = (cod: string) => Number(cod.match(/^C-(\d+)$/)?.[1] ?? 0)
+    // El código libre tampoco debe chocar con los demás casos de la propuesta del panel.
+    const enPropuesta: string[] = (() => { try { return (JSON.parse(fs.readFileSync(path.join(CARPETA, `propuesta-${clave}.json`), 'utf8')).nuevos ?? []).map((n: any) => n.codigo) } catch { return [] } })()
+    let mayor = Math.max(0, ...ya.map(e => numero(e.codigo)), ...casos.map(c => numero(c.codigo)), ...enPropuesta.map(numero))
     const aCrear = casos.filter(c => {
-        const dup = ya.find(e => e.codigo === c.codigo || normal(e.mensaje) === normal(textoCompleto(c)))
-        if (dup) console.log(`  ⏭  ${c.codigo} ya existe como ${dup.clave}: no se crea`)
-        return !dup
+        const dup = ya.find(e => normal(e.mensaje) === normal(textoCompleto(c)))
+        if (dup) { console.log(`  ⏭  ${c.codigo} ya existe como ${dup.clave}: no se crea`); yaExisten.push({ codigo: c.codigo, jira: dup.clave }); return false }
+        if (usados.has(c.codigo)) {
+            const libre = `C-${String(++mayor).padStart(2, '0')}`
+            console.log(`  🔢 ${c.codigo} ya lo usa otro caso en ${agente.te}: se crea como ${libre}`)
+            c.codigoPropuesta = c.codigo
+            c.codigo = libre
+        }
+        usados.add(c.codigo)
+        return true
     })
     console.log(`\n${confirmar ? '📤 Creando' : '👀 Vista previa:'} ${aCrear.length} Sub Test/s en ${agente.te} (${agente.nombre})`)
     for (const c of aCrear) console.log(`  • ${c.codigo} | ${c.pregunta} (${c.grupo})${c.categoria ? ` · ${c.categoria}` : ''}${turnosDe(c).length > 1 ? ` · ${turnosDe(c).length} turnos` : ''}${c.editado ? ' · editado (no es igual a la ficha)' : ''}`)
@@ -676,6 +704,22 @@ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
         }
         fs.writeFileSync(archivo, JSON.stringify(actual, null, 2))
         console.log(`\n💾 ${creados.length} caso/s agregados a ${path.relative(process.cwd(), archivo)}: ya aparecen en «Ejecutar».`)
+    }
+
+    // Los casos creados (y los que ya existían en Jira) salen de la propuesta del panel:
+    // así ya no aparecen para crear otra vez. Quedan anotados en «creados».
+    const rutaPropuesta = path.join(CARPETA, `propuesta-${clave}.json`)
+    const listos = [...creados.map(c => ({ codigo: c.codigoPropuesta ?? c.codigo, jira: c.jira, codigoJira: c.codigo })), ...yaExisten.map(x => ({ ...x, codigoJira: '', yaExistia: true }))]
+    if (listos.length && fs.existsSync(rutaPropuesta)) {
+        try {
+            const prop = JSON.parse(fs.readFileSync(rutaPropuesta, 'utf8'))
+            const fuera = new Set(listos.map(x => x.codigo))
+            const antes = (prop.nuevos ?? []).length
+            prop.nuevos = (prop.nuevos ?? []).filter((n: any) => !fuera.has(n.codigo))
+            prop.creados = [...(prop.creados ?? []), ...listos.map(x => ({ ...x, fecha: new Date().toISOString() }))]
+            fs.writeFileSync(rutaPropuesta, JSON.stringify(prop, null, 2))
+            console.log(`🧹 ${antes - prop.nuevos.length} caso/s quitados de la propuesta del panel (ya están en Jira).`)
+        } catch (e: any) { console.log(`  ⚠️  No se pudo actualizar la propuesta del panel: ${e?.message ?? e}`) }
     }
     console.log(`\n✔ Creados: ${creados.map(c => c.jira).join(', ') || 'ninguno'} · no se cambió ningún estado ni caso existente.`)
 }

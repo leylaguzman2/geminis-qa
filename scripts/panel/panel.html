@@ -285,10 +285,11 @@
           <span class="sub" id="g-conteo"></span>
         </div>
       </div>
+      <div id="g-reaparecidos" class="aviso" hidden style="background:var(--av-bg);color:var(--av)"></div>
       <div id="g-seccion-f" class="aviso" hidden></div>
       <div id="g-conflictos" class="aviso" style="background:var(--av-bg);color:var(--av)" hidden></div>
       <div class="tabla"><table>
-        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Categoría</th><th>Grupo</th><th>Resultado esperado</th><th>Dónde está en el documento</th><th></th></tr></thead>
+        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Categoría</th><th>Grupo</th><th>Resultado esperado</th><th title="Dónde está en la ficha o el documento">Fuente</th><th></th></tr></thead>
         <tbody id="g-filas"></tbody>
       </table></div>
       <div class="paginas" id="g-paginas"></div>
@@ -407,7 +408,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-11a';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-14b';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -705,7 +706,7 @@ function agregarLinea(texto) {
 }
 function conectar() {
   const fuente = new EventSource('/api/eventos');
-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); } });
+  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); } });
   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
 }
@@ -831,7 +832,7 @@ $('#jira-subir').addEventListener('click', async () => {
 
 
 // ---------- generar casos desde un documento ----------
-const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', pagina: 1 };
+const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', confirmarQuitar: '', pagina: 1 };
 const CATEGORIAS_CASO = ['Razonamiento', 'Uso de herramientas', 'Seguridad y rendimiento', 'Memoria y contexto', 'Comportamiento', 'Prueba de clarificación'];
 // De dónde sale cada caso nuevo: la ficha (caso sugerido, tal cual), propuesto con la ficha o con el documento adicional.
 const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], propuesto: ['NUEVO', 'Nuevo'] };
@@ -855,7 +856,23 @@ async function cargarPropuesta() {
   const nueva = p && p.generado && (!G.prop || G.prop.generado !== p.generado);
   G.prop = p && p.generado ? p : null;
   if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; }
+  else if (G.prop) depurarSeleccion();
   dibujarGenerar();
+}
+// Tras crear en Jira o eliminar casos, la propuesta trae menos casos: se olvidan los que ya no están.
+function depurarSeleccion() {
+  const hay = new Set((G.prop?.nuevos || []).map((c) => c.codigo));
+  G.sel = new Set([...G.sel].filter((k) => hay.has(k)));
+  for (const k of Object.keys(G.ed)) if (!hay.has(k)) delete G.ed[k];
+  if (G.editando && !hay.has(G.editando) && !(G.prop?.cambios || []).some((c) => c.codigo === G.editando)) G.editando = '';
+  if (G.confirmarQuitar && !hay.has(G.confirmarQuitar)) G.confirmarQuitar = '';
+  $('#g-previa-caja').hidden = true;
+}
+async function quitarDePropuesta(codigos) {
+  try {
+    const p = await api('/api/generar/quitar', { agente: G.agente, codigos });
+    G.prop = p; G.confirmarQuitar = ''; depurarSeleccion(); dibujarGenerar();
+  } catch (e) { avisar(e.message); }
 }
 function dibujarGenerar() {
   const cont = $('#g-agentes'); cont.replaceChildren();
@@ -883,9 +900,26 @@ function dibujarGenerar() {
   $('#g-propuesta').hidden = $('#g-crear').hidden = !p;
   if (!p) return;
   const deFicha = (p.nuevos || []).filter((c) => c.origen === 'ficha').length, propuestos = p.nuevos.length - deFicha;
-  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
+  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
   const porCat = Object.fromEntries(CATEGORIAS_CASO.map((c) => [c, (p.nuevos || []).filter((x) => caso(x).categoria === c).length]));
   $('#g-cobertura').replaceChildren(el('b', { textContent: 'Cobertura por categoría: ' }), ...CATEGORIAS_CASO.flatMap((c, i) => [i ? ' · ' : '', el('span', { textContent: `${c} ${porCat[c]}`, style: porCat[c] ? '' : 'color:var(--mal);font-weight:600' })]));
+  // Casos que el usuario eliminó antes y que el nuevo análisis volvió a traer: ¿se vuelven a cargar?
+  const reaparecidos = (p.quitados || []).filter((q) => q.reaparecido);
+  const cajaR = $('#g-reaparecidos');
+  cajaR.hidden = !(p.avisoEliminados === 'pendiente' && reaparecidos.length);
+  if (!cajaR.hidden) {
+    const responder = async (cargar) => { try { G.prop = await api('/api/generar/eliminados-respuesta', { agente: G.agente, cargar }); if (cargar) reaparecidos.forEach((q) => G.sel.add(q.codigo)); depurarSeleccion(); dibujarGenerar(); } catch (e) { avisar(e.message); } };
+    const si = el('button', { type: 'button', className: 'btn prim', textContent: `Sí, volver a cargarlos (${reaparecidos.length})` });
+    const no = el('button', { type: 'button', className: 'btn', textContent: 'No, dejarlos eliminados' });
+    si.addEventListener('click', () => responder(true));
+    no.addEventListener('click', () => responder(false));
+    const fecha = (f) => f ? new Date(f).toLocaleDateString('es-SV') : '';
+    cajaR.replaceChildren(
+      el('b', { textContent: `${reaparecidos.length === 1 ? 'Un caso que usted eliminó antes volvió' : `${reaparecidos.length} casos que usted eliminó antes volvieron`} a salir en este análisis. ¿Desea volver a cargarlos en la propuesta?` }),
+      el('ul', { style: 'margin:6px 0;padding-left:18px;line-height:1.6' }, ...reaparecidos.map((q) => el('li', { textContent: `${q.codigoFicha ? `${q.codigoFicha} · ` : ''}${Array.isArray(q.turnos) && q.turnos.length > 1 ? q.turnos.join(' / ') : q.pregunta}${q.eliminadoAntes ? ` (eliminado el ${fecha(q.eliminadoAntes)}${q.eliminadoPor ? ` por ${q.eliminadoPor}` : ''})` : ''}` }))),
+      el('div', { className: 'sub', style: 'color:inherit;margin-bottom:8px', textContent: 'Mientras no responda, siguen eliminados: no se crean en Jira. Si después cambia de opinión, use «Restaurar eliminados».' }),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, si, no));
+  }
   // Revisión de la sección F de la ficha: ¿se leyeron todos sus casos?
   const sf = p.seccionF;
   const cajaF = $('#g-seccion-f');
@@ -905,7 +939,8 @@ function dibujarGenerar() {
   const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['ficha', `De la ficha · ${deFicha}`], ['nuevos', `Nuevos · ${propuestos}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`]];
   const selCat = el('select', { ariaLabel: 'Filtrar por categoría', style: 'font-size:13px;padding:6px 8px;border-radius:8px' }, el('option', { value: '', textContent: 'Todas las categorías' }), ...CATEGORIAS_CASO.map((c) => el('option', { value: c, textContent: `${c} · ${porCat[c]}`, selected: G.categoria === c })));
   selCat.addEventListener('change', () => { G.categoria = selCat.value; G.pagina = 1; dibujarGenerar(); });
-  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }), selCat);
+  const restaurar = (p.quitados || []).length ? (() => { const b = el('button', { type: 'button', className: 'btn', textContent: `Restaurar eliminados (${p.quitados.length})`, title: 'Devuelve a la lista los casos que eliminó de esta propuesta' }); b.addEventListener('click', async () => { try { G.prop = await api('/api/generar/restaurar', { agente: G.agente }); depurarSeleccion(); dibujarGenerar(); } catch (e) { avisar(e.message); } }); return b; })() : '';
+  $('#g-filtros').replaceChildren(...filtros.map(([id, t]) => { const b = el('button', { type: 'button', className: 'pildora', textContent: t }); b.setAttribute('aria-pressed', String(G.filtro === id)); b.addEventListener('click', () => { G.filtro = id; G.pagina = 1; dibujarGenerar(); }); return b; }), selCat, restaurar);
   const todasFilas = filasPropuesta();
   const nPag = Math.max(1, Math.ceil(todasFilas.length / G_POR_PAGINA));
   G.pagina = Math.min(Math.max(1, G.pagina), nPag);
@@ -930,6 +965,22 @@ function dibujarGenerar() {
     caja.addEventListener('change', () => { caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
     const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
     ver.addEventListener('click', () => { G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    // Eliminar: quita el caso de la propuesta (no de Jira), con confirmación en la misma fila.
+    const botones = el('div', { style: 'display:flex;flex-direction:column;gap:4px;align-items:stretch' }, ver);
+    if (nuevo) {
+      const chico = 'padding:5px 10px;font-size:12px;white-space:nowrap';
+      if (G.confirmarQuitar === c.codigo) {
+        const si = el('button', { type: 'button', className: 'btn', textContent: 'Sí', title: 'Quitar de la propuesta (no borra nada en Jira)', style: chico + ';color:var(--mal);border-color:var(--mal)' });
+        const no = el('button', { type: 'button', className: 'btn', textContent: 'No', style: chico });
+        si.addEventListener('click', () => quitarDePropuesta([c.codigo]));
+        no.addEventListener('click', () => { G.confirmarQuitar = ''; dibujarGenerar(); });
+        botones.replaceChildren(el('span', { className: 'sub', style: 'font-size:11px;white-space:nowrap;text-align:center', textContent: '¿Eliminar?' }), si, no);
+      } else {
+        const quitar = el('button', { type: 'button', className: 'btn', textContent: 'Eliminar', title: 'Quita este caso de la propuesta. No borra nada en Jira.', style: chico + ';color:var(--mal)' });
+        quitar.addEventListener('click', () => { G.confirmarQuitar = c.codigo; dibujarGenerar(); });
+        botones.append(quitar);
+      }
+    }
     const idTexto = nuevo ? (G.prop.nuevos.find((x) => x.codigo === c.codigo)?.id || c.codigo) : `${c.codigo} · ${c.jira}`;
     const [chipClase, chipBase] = nuevo ? (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto) : ['CAMBIO', 'Puede haber cambiado'];
     const chipTexto = nuevo && c.origen === 'ficha' && fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? `${chipBase} · editado` : chipBase;
@@ -942,7 +993,7 @@ function dibujarGenerar() {
       el('td', { className: 'corto', textContent: preguntaTexto, title: (c.precondicion ? `Precondición: ${c.precondicion}\n` : '') + (turnosC ? turnosC.map((m, i) => `Turno ${i + 1}: ${m}`).join('\n') : c.pregunta) }),
       el('td', { className: 'nw', textContent: nuevo ? (c.categoria || '—') : '—' }),
       el('td', { className: 'nw', textContent: c.grupo || '—', title: c.grupoFicha ? `En la ficha: ${c.grupoFicha}` : '' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: nuevo ? c.esperado : c.motivo, title: nuevo ? c.esperado : c.motivo }),
-      el('td', { className: 'nw sub', textContent: c.fuente || '—' }), el('td', {}, ver));
+      el('td', { className: 'nw sub', textContent: c.fuente || '—' }), el('td', {}, botones));
   }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'La propuesta no trae casos para este filtro.' }))]));
   dibujarEditor();
   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
