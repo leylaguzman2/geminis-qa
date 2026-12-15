@@ -71,9 +71,9 @@ const COLOR_ESTADO: Record<string, string> = { 'Pasa': 'FFC6EFCE', 'Falla': 'FFF
 // Libro de la plantilla: hoja «Casos de prueba» (con los casos que se pasen) + hoja «Instrucciones».
 export async function crearLibro(agente: AgenteExcel, filas: FilaExcel[] = []): Promise<Buffer> {
     const libro = new ExcelJS.Workbook()
-    libro.creator = 'Geminys QA'
+    libro.creator = 'Geminis QA'
     libro.title = `Casos de prueba · ${agente.nombre}`
-    libro.keywords = `geminys-qa agente=${agente.clave}`
+    libro.keywords = `geminis-qa agente=${agente.clave}`
     const hoja = libro.addWorksheet(HOJA, { views: [{ state: 'frozen', ySplit: 1 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' } })
     hoja.columns = COLUMNAS.map(c => ({ header: c.titulo, key: c.clave, width: c.ancho }))
     const encabezado = hoja.getRow(1)

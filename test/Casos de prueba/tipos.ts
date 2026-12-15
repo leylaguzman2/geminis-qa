@@ -165,7 +165,7 @@ export interface AlucinacionJuez { afirmacion: string, tipo: 'contradice_fuente'
 // Por qué no calificó el juez: clave inválida, límite de Groq, tiempo agotado,
 // JSON inválido, error del servidor de Groq u otro. Así no se mezcla con «No evaluado».
 export type ErrorJuez = 'clave' | '429' | 'timeout' | 'json' | '5xx' | 'otro'
-export interface InfoJuez { modelo: string, rubrica: string, estado: 'ok' | 'error' | 'omitido', error: ErrorJuez | '', latencia_ms: number }
+export interface InfoJuez { modelo: string, rubrica: string, estado: 'ok' | 'error' | 'omitido', error: ErrorJuez | '', latencia_ms: number, eleccion?: string }   // eleccion: por qué se usó ese juez (modo automático)
 
 // Cálculo que el juez rehízo: lo que dijo el agente frente a lo correcto.
 export interface CalculoJuez { operacion: string, valorAgente: string, valorCorrecto: string, correcto: boolean }

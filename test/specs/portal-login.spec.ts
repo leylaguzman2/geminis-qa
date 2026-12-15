@@ -245,7 +245,7 @@ const CASOS: Record<string, (login: LoginPortal, pasos: Pasos) => Promise<void>>
 }
 
 // ---------- pruebas ----------
-test.describe(`Geminys - ${MODULO} (portal) @casos`, () => {
+test.describe(`Geminis - ${MODULO} (portal) @casos`, () => {
     // Navegador sin sesión guardada: como una ventana de incógnito.
     test.use({ storageState: { cookies: [], origins: [] } })
 

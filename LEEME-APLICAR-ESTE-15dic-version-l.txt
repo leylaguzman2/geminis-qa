@@ -1,0 +1,199 @@
+GEMINIS QA · Panel versión 2026-12-15l
+ZIP: geminis-qa-APLICAR-ESTE-15dic-version-l-elegir-pregunta-1a1-o-todos.zip
+Base: GitHub v.27 (9c29ab2). Es ACUMULADO: trae todo lo de hoy. Solo aplique ESTE ZIP
+(puede borrar los ZIP anteriores del 15 de diciembre).
+
+QUÉ CAMBIA (respecto a la versión k)
+Usted decide si cada caso mantiene la pregunta de Jira o la cambia a la de la ficha:
+- 1 a 1: en cada caso de la vista previa (y en el editor de un caso) aparecen dos opciones:
+    ( ) Mantener la pregunta de Jira
+    ( ) Cambiar a la pregunta de la ficha
+  Viene marcada la que sugiere la ficha: «Cambiar» cuando la respuesta de la ficha no encaja
+  con la pregunta de Jira (dice «sugerido»); «Mantener» en los demás casos.
+- Todos: arriba de la vista previa, «Pregunta en todos»:
+    [Mantener la de Jira en todos]  [Cambiar todos a la de la ficha]  [Como sugiere la ficha]
+- En la tabla vuelve a verse «Sugiere cambiar también la pregunta: …» cuando la ficha lo
+  sugiere («usted decide en la vista previa»).
+- «Cancelar» y «No» siguen deshaciendo todo lo que puso la vista previa.
+
+CÓMO APLICARLO (PowerShell)
+1. Detenga el panel: Ctrl + C.
+2. Expand-Archive -Path "$HOME\Downloads\geminis-qa-APLICAR-ESTE-15dic-version-l-elegir-pregunta-1a1-o-todos.zip" -DestinationPath "C:\Users\Usuario\Desktop\geminys-qa" -Force
+3. Compruebe (deben salir 2 líneas):
+   cd C:\Users\Usuario\Desktop\geminys-qa
+   Select-String -Path scripts\panel\panel.html, scripts\panel\servidor.mts -Pattern "2026-12-15l"
+4. npm run panel  →  Ctrl + F5  →  arriba debe decir v2026-12-15l.
+
+Mensaje de commit (PowerShell, sin comillas dobles dentro):
+git add -A
+git commit -m 'v.28 - Corregir casos ya creados en Jira segun la ficha' -m '- Elegir mantener o cambiar la pregunta: 1 a 1 o en todos; Cancelar deshace la vista previa' -m '- Actualizar todos, vista previa editable, confirmacion con Excel y los mismos casos al confirmar' -m '- Empareja cada caso de Jira con su caso de la seccion F; editar desde Ejecutar; PASADO no se edita' -m '- Version del panel 2026-12-15l'
+git push
+
+GIT DIFF (respecto a la versión 2026-12-15k)
+diff --git /a/scripts/panel/panel.html b/b/scripts/panel/panel.html
+index 2f8ad1a..01f6dba 100644
+--- /a/scripts/panel/panel.html
++++ b/b/scripts/panel/panel.html
+@@ -371,7 +371,7 @@
+       <div id="gj-ficha" class="aviso info" hidden style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+         <span><b>Edición según la ficha.</b> <span id="gj-ficha-texto"></span></span>
+         <span style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+-          <span class="sub" style="font-size:12px">La pregunta de Jira se mantiene (puede cambiarla caso por caso en la vista previa).</span>
++          <span class="sub" style="font-size:12px">La pregunta: como sugiere la ficha; en la vista previa la decide caso por caso o para todos.</span>
+           <button type="button" class="btn prim" id="gj-ficha-btn">Preparar según la ficha</button>
+         </span>
+       </div>
+@@ -479,7 +479,7 @@
+ const $ = (s) => document.querySelector(s);
+ const $$ = (s) => [...document.querySelectorAll(s)];
+ const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
+-const VERSION = '2026-12-15k';   // debe coincidir con VERSION_PANEL en servidor.mts
++const VERSION = '2026-12-15l';   // debe coincidir con VERSION_PANEL en servidor.mts
+ // Cualquier error de la página se muestra arriba en vez de quedar oculto.
+ window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
+ window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
+@@ -1072,6 +1072,26 @@ async function cargarJira(forzar, agente = G.agente) {
+   if (G.jiraDe === agente) G.jira = datos;
+   dibujarJira(); dibujarCasos();
+ }
++// Pregunta de la ficha: se puede usar si es de un solo mensaje y distinta de la de Jira.
++const preguntaUsable = (c, f) => !!(f?.pregunta && !c.conversacion && !f.pregunta.includes(' / ') && normalJ(f.pregunta) !== normalJ(c.pregunta));
++// Por defecto (como sugiere la ficha): se cambia solo si la respuesta de la ficha no encaja con la pregunta de Jira.
++const preguntaSugerida = (c, f) => preguntaUsable(c, f) && !!f.cambiarPregunta;
++// Opción de la pregunta (1 a 1): «Mantener la pregunta de Jira» o «Cambiar a la pregunta de la ficha».
++function opcionPregunta(c, f, x, redibujar) {
++  if (!preguntaUsable(c, f)) return '';
++  const nombre = `preg-${c.jira}-${Math.random().toString(36).slice(2, 7)}`;
++  const usaFicha = normalJ(x.pregunta) === normalJ(f.pregunta);
++  const opcion = (valor, texto, marcado) => {
++    const r = el('input', { type: 'radio', name: nombre, checked: marcado });
++    r.addEventListener('change', () => { if (r.checked) { G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: valor }; redibujar(); } });
++    return el('label', { style: 'display:flex;gap:6px;align-items:flex-start;cursor:pointer' }, r, el('span', {}, texto));
++  };
++  const sug = f.cambiarPregunta;
++  return el('div', { style: 'font-size:12px;display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-radius:8px;background:#F6F8FC' },
++    el('b', { textContent: 'Pregunta:' }),
++    opcion(c.pregunta, el('span', {}, `Mantener la pregunta de Jira${sug ? '' : ' (sugerido)'}: `, el('i', { textContent: c.pregunta })), !usaFicha),
++    opcion(f.pregunta, el('span', {}, `Cambiar a la pregunta de la ficha${sug ? ' (sugerido: la respuesta de la ficha no encaja con la pregunta de Jira)' : ''}: `, el('i', { textContent: f.pregunta })), usaFicha));
++}
+ // Pone en el editor el texto de la ficha (y, si se pide, también la pregunta de la ficha).
+ function usarFicha(c, f, conPregunta) {
+   G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), esperado: f.esperado, criterios: (f.criterios?.length ? f.criterios : criteriosDeEsperado(f.esperado)).slice(), fuente: fuenteFicha(f),
+@@ -1094,7 +1114,7 @@ function prepararSegunFicha() {
+   if (!lista.length) { avisar('La ficha no propone cambios para los casos de Jira (o ya están actualizados). Analice la ficha para buscarlos.', 'info'); return; }
+   const tope = topeAct(), elegidos = lista.slice(0, tope);
+   if (tope !== 1 && !G.jPaso) G.edJAntes = JSON.parse(JSON.stringify(G.edJ));   // antes de poner el texto de la ficha
+-  for (const c of elegidos) usarFicha(c, c.ficha, false);
++  for (const c of elegidos) usarFicha(c, c.ficha, preguntaSugerida(c, c.ficha));
+   if (tope === 1) { editarJira(elegidos[0].jira, null, 'generar'); return; }
+   G.selJ = new Set(elegidos.map((c) => c.jira));
+   abrirConfirmarJira([...G.selJ], 'generar');
+@@ -1152,7 +1172,8 @@ function dibujarJira() {
+       el('td', { className: 'corto' }, x.pregunta, c.conversacion ? el('div', { className: 'sub', style: 'font-size:11px', textContent: 'conversación de varios mensajes' }) : ''),
+       el('td', { className: 'corto' }, x.esperado || el('span', { className: 'sub', textContent: '(sin resultado esperado)' }),
+         editado ? el('div', { className: 'sub', style: 'font-size:11px;color:var(--av)', textContent: '✏ editado, sin subir a Jira' }) : '',
+-        f && !editado && !pasado ? el('div', { style: 'font-size:11px;color:#1D4AA8;margin-top:3px' }, el('b', { textContent: `Según la ficha (${f.id}): ` }), f.esperado) : ''),
++        f && !editado && !pasado ? el('div', { style: 'font-size:11px;color:#1D4AA8;margin-top:3px' }, el('b', { textContent: `Según la ficha (${f.id}): ` }), f.esperado,
++          preguntaSugerida(c, f) ? el('div', { style: 'color:var(--av)' }, el('b', { textContent: 'Sugiere cambiar también la pregunta: ' }), f.pregunta, el('span', { className: 'sub', textContent: ' (usted decide en la vista previa)' })) : '') : ''),
+       el('td', { className: 'nw' }, el('span', { className: 'chip ' + String(c.estado || '').toUpperCase().replace(/ /g, '-'), textContent: c.estado || 'Sin estado' })),
+       el('td', { className: 'nw' }, pasado ? el('span', { className: 'sub', textContent: 'PASADO: no se edita' }) : editar));
+   }));
+@@ -1173,13 +1194,9 @@ function dibujarEditorJira() {
+   const botones = [];
+   if (f) {
+     const b = el('button', { type: 'button', className: 'btn', textContent: `Usar el texto de la ficha (${f.id})`, title: 'Resultado esperado y criterios de la ficha; la pregunta de Jira se mantiene' });
+-    b.addEventListener('click', () => { usarFicha(c, f, false); dibujarJira(); });
++    b.addEventListener('click', () => { usarFicha(c, f, normalJ(x.pregunta) === normalJ(f.pregunta || '') || preguntaSugerida(c, f)); dibujarJira(); });
+     botones.push(b);
+-    if (f.pregunta && !c.conversacion && !f.pregunta.includes(' / ') && normalJ(f.pregunta) !== normalJ(x.pregunta)) {
+-      const bp = el('button', { type: 'button', className: 'btn', textContent: 'Usar también la pregunta de la ficha' });
+-      bp.addEventListener('click', () => { usarFicha(c, f, true); dibujarJira(); });
+-      botones.push(bp);
+-    }
++
+   }
+   for (const y of fichasF) { const b = el('button', { type: 'button', className: 'btn', textContent: `Usar la ficha (${y.id})` }); b.addEventListener('click', () => editarJira(c.jira, y.caso, donde)); botones.push(b); }
+   const subir = el('button', { type: 'button', className: 'btn prim', textContent: 'Actualizar este caso en Jira' });
+@@ -1194,6 +1211,7 @@ function dibujarEditorJira() {
+       el('b', { style: 'font-size:15px', textContent: `Editar ${c.codigo} · ${c.jira} · ${c.estado || 'sin estado'}` }),
+       el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, ...botones, deshacer, cerrar)),
+     ...verFicha.map((y) => el('div', { className: 'aviso info', style: 'font-size:13px' }, el('b', { textContent: `En la ficha (${y.id}${y.tema ? `, ${y.tema}` : ''}): ` }), y.pregunta || '', y.pregunta ? el('br') : '', el('span', { className: 'sub', textContent: 'Resultado esperado: ' }), y.esperado, y.nota ? el('div', { style: 'color:var(--av);margin-top:2px', textContent: `⚠ ${y.nota}` }) : '')),
++    f ? opcionPregunta(c, f, x, () => dibujarJira()) : '',
+     el('div', { className: 'gj-editor' },
+       el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta del usuario (conversación: se edita en Jira)' : 'Pregunta del usuario (puede editarla)' }), area(x.pregunta, (v) => guardar('pregunta', v.replace(/\s+/g, ' ')), { disabled: c.conversacion, style: 'min-height:52px' })),
+       el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado (puede editarlo)' }), area(x.esperado, (v) => guardar('esperado', v.trim()))),
+@@ -1207,7 +1225,7 @@ function abrirConfirmarJira(claves, donde = 'generar') {
+   if (!casos.length) { avisar('Los casos marcados están en PASADO o ya no están en la lista: vuelva a «Leer de Jira».'); return; }
+   // Paso 1 = vista previa editable. Si un caso no se ha editado y la ficha propone otro texto, ya viene puesto.
+   if (!G.edJAntes) G.edJAntes = JSON.parse(JSON.stringify(G.edJ));   // «Cancelar» / «No» vuelven a esto
+-  for (const c of casos) if (!jCambio(c) && segunFicha(c)) usarFicha(c, c.ficha, false);
++  for (const c of casos) if (!jCambio(c) && segunFicha(c)) usarFicha(c, c.ficha, preguntaSugerida(c, c.ficha));
+   G.jLista = casos.map((c) => c.jira); G.jPaso = 1; G.donde = donde; dibujarConfirmarJira();
+   $(donde === 'ejecutar' ? '#ej-caja' : '#gj-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+ }
+@@ -1249,17 +1267,6 @@ function dibujarConfirmarJira() {
+         $(G.donde === 'ejecutar' ? '#ej-caja' : '#gj-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+       } catch (e) { avisar(e.message); seguir.disabled = false; }
+     });
+-    // Pregunta de la ficha: solo como referencia; se usa en Jira únicamente si se marca la casilla.
+-    const preguntaFicha = (c, f, x) => {
+-      if (!f?.pregunta || c.conversacion || f.pregunta.includes(' / ') || normalJ(f.pregunta) === normalJ(c.pregunta)) return '';
+-      const casilla = el('input', { type: 'checkbox', checked: normalJ(x.pregunta) === normalJ(f.pregunta) });
+-      casilla.addEventListener('change', () => {
+-        G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: casilla.checked ? f.pregunta : c.pregunta };
+-        dibujarConfirmarJira();
+-      });
+-      return el('label', { style: 'font-size:12px;display:flex;gap:6px;align-items:flex-start;color:#3B4452' }, casilla,
+-        el('span', {}, el('b', { textContent: 'Pregunta en la ficha: ' }), f.pregunta, el('span', { className: 'sub', textContent: ' · Usar también esta pregunta en Jira (si no la marca, se queda la de Jira)' })));
+-    };
+     const tarjeta = ({ c }) => {
+       const x = jCaso(c), f = segunFicha(c) || c.ficha;
+       const estado = el('span', { style: 'font-size:12px' });
+@@ -1275,7 +1282,7 @@ function dibujarConfirmarJira() {
+       const botones = el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' });
+       if (f) {
+         const bf = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: `Usar la ficha (${f.id})`, title: 'Resultado esperado y criterios de la ficha; la pregunta de Jira se mantiene' });
+-        bf.addEventListener('click', () => { usarFicha(c, f, false); dibujarConfirmarJira(); });
++        bf.addEventListener('click', () => { usarFicha(c, f, normalJ(x.pregunta) === normalJ(f.pregunta || '') || preguntaSugerida(c, f)); dibujarConfirmarJira(); });
+         botones.append(bf);
+       }
+       const bj = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: 'Dejar el texto de Jira' });
+@@ -1289,14 +1296,24 @@ function dibujarConfirmarJira() {
+           el('span', {}, el('b', { textContent: `${c.codigo} · ${c.jira} · ${c.estado || 'sin estado'}` }), ' · ', estado), botones),
+         el('div', { className: 'sub', style: 'font-size:12px' }, el('b', { textContent: 'Hoy en Jira: ' }), c.esperado || '(sin resultado esperado)'),
+         f ? el('div', { style: 'font-size:12px;color:#1D4AA8' }, el('b', { textContent: `Según la ficha (${f.id}${f.tema ? `, ${f.tema}` : ''}): ` }), f.esperado) : '',
+-        preguntaFicha(c, f, x),
++        f ? opcionPregunta(c, f, x, () => dibujarConfirmarJira()) : '',
+         el('div', { className: 'gj-editor' },
+           el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta (conversación: se edita en Jira)' : 'Pregunta del usuario' }), area(x.pregunta, 'pregunta', { disabled: c.conversacion, style: 'min-height:44px' })),
+           el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado' }), area(x.esperado, 'esperado', { style: 'min-height:44px' })),
+           el('label', { style: 'grid-column:1/-1' }, el('span', { className: 'sub', textContent: 'Criterios del juez (uno por línea)' }), area(x.criterios.join('\n'), 'criterios', { style: 'min-height:44px' }))));
+     };
++    // Pregunta para todos: mantener la de Jira en todos o cambiar todos a la de la ficha.
++    const conOpcion = lista.filter(({ c }) => preguntaUsable(c, segunFicha(c) || c.ficha));
++    const todosPregunta = (aFicha) => { for (const { c } of conOpcion) { const f = segunFicha(c) || c.ficha; G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: aFicha ? f.pregunta : c.pregunta }; } dibujarConfirmarJira(); };
++    const bMantener = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Mantener la de Jira en todos' });
++    bMantener.addEventListener('click', () => todosPregunta(false));
++    const bCambiar = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Cambiar todos a la de la ficha' });
++    bCambiar.addEventListener('click', () => todosPregunta(true));
++    const bSugerido = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Como sugiere la ficha' });
++    bSugerido.addEventListener('click', () => { for (const { c } of conOpcion) { const f = segunFicha(c) || c.ficha; G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: preguntaSugerida(c, f) ? f.pregunta : c.pregunta }; } dibujarConfirmarJira(); });
+     caja.replaceChildren(
+       el('b', { textContent: `Vista previa: ${lista.length} caso${lista.length === 1 ? '' : 's'} de ${G.jira.te}. Revise y edite el texto; luego «Continuar».` }),
++      conOpcion.length > 1 ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px' }, el('b', { textContent: `Pregunta en todos (${conOpcion.length}):` }), bMantener, bCambiar, bSugerido, el('span', { className: 'sub', textContent: 'o decídala caso por caso abajo.' })) : '',
+       el('div', { style: `display:flex;flex-direction:column;gap:10px;${lista.length > 3 ? 'max-height:640px;overflow:auto;padding-right:4px' : ''}` }, ...lista.map(tarjeta)),
+       el('span', { className: 'sub', textContent: 'Cambia el título (si cambió la pregunta), la descripción y una nota en «Fuente» con la fecha, quién lo actualizó y el texto anterior. No cambia el estado, los adjuntos ni los comentarios. Los que estén en PASADO en Jira en ese momento no se tocan.' }),
+       el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, seguir, cancelar, resumenP));
+diff --git /a/scripts/panel/servidor.mts b/b/scripts/panel/servidor.mts
+index 3f4cd04..9812f3b 100644
+--- /a/scripts/panel/servidor.mts
++++ b/b/scripts/panel/servidor.mts
+@@ -476,7 +476,7 @@ function juezActual(refrescar = false) {
+ }
+ 
+ // ---------- servidor ----------
+-const VERSION_PANEL = '2026-12-15k'   // debe coincidir con VERSION en panel.html
++const VERSION_PANEL = '2026-12-15l'   // debe coincidir con VERSION en panel.html
+ const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+ 
+ const servidor = http.createServer(async (req, res) => {

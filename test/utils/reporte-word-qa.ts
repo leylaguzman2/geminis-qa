@@ -291,7 +291,7 @@ class ReporteWordQA implements Reporter {
                 fecha: `${dos(hoy.getDate())}/${dos(hoy.getMonth() + 1)}/${hoy.getFullYear()}`,
                 elaboradoPor: process.env.QA_NOMBRE || 'Leyla Guzmán',
                 tituloEncabezado: `QA - Casos de prueba · ${[...new Set(filas.map(f => f.r.agente === 'Inicio de sesión' ? 'Portal · Inicio de sesión' : `Agente ${nombreCorto(f.r.agente)}`))].join(' / ')}`,
-                pie: process.env.PIE_REPORTE || 'Productos Internos - QA · Gemini Enterprise',
+                pie: process.env.PIE_REPORTE || 'Trámites Internos - QA · Gemini Enterprise',
                 bloques: bloquesPlantilla(filas, datosTexto, pre, conteo)
             })
         }
@@ -336,7 +336,7 @@ export async function exportarPdf(lista: { docx: string, pdf: string, e: Ejecuci
 }
 
 export function exportarConWord(lista: { docx: string, pdf: string }[]) {
-    const archivoLista = path.join(os.tmpdir(), `geminys-pdf-${Date.now()}.json`)
+    const archivoLista = path.join(os.tmpdir(), `geminis-pdf-${Date.now()}.json`)
     fs.writeFileSync(archivoLista, JSON.stringify(lista), 'utf8')
     const ps = [
         "$ErrorActionPreference = 'Stop'",

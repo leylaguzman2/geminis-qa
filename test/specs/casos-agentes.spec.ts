@@ -114,7 +114,7 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
     return rep
 }
 
-test.describe('Geminys - Casos de prueba de los agentes @casos', () => {
+test.describe('Geminis - Casos de prueba de los agentes @casos', () => {
 
     for (const caso of CASOS_DE_PRUEBA) {
         test(`${caso.id} · ${caso.agente.nombre} · ${caso.categoria} · ${caso.titulo}`, async ({ page }, testInfo) => {

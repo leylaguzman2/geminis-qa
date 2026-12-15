@@ -1,4 +1,4 @@
-# Geminys QA
+# Geminis QA
 
 - Responder siempre en español. La usuaria/el usuario está aprendiendo a validar agentes: avanzar paso a paso y explicar cada archivo (ver la guía en README.md).
 - Objetivo: validar los agentes **Cree su SAS** y **Finanzas personales** de https://piloto-qa.geminisv.com.

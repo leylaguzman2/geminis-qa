@@ -1,7 +1,7 @@
 # Juez más lógico, 5 repeticiones y evaluación en el reporte con la plantilla GOES
 
-Copia la carpeta geminys-qa encima del proyecto (solo trae los archivos que cambian).
-Reemplaza a todas las versiones anteriores de geminys-qa-juez-evaluacion.zip.
+Copia la carpeta geminis-qa encima del proyecto (solo trae los archivos que cambian).
+Reemplaza a todas las versiones anteriores de geminis-qa-juez-evaluacion.zip.
 
 ## Reporte (plantilla GOES)
 - Resumen: Sub Test · Caso · Resultado · Nota del juez · Qué se evaluó (sin «Anterior»).

@@ -8,7 +8,7 @@ import { HOST_APP, URL_AGENTES } from '../utils/sesion'
 // para saber cómo se llaman los agentes y sus botones/campos antes de
 // escribir las pruebas reales.
 // Correr con: npm run explorar
-test.describe('Geminys - Exploración del sitio @explorar', () => {
+test.describe('Geminis - Exploración del sitio @explorar', () => {
 
     test('Abrir la página de agentes con la sesión guardada y capturar la estructura', async ({ page }) => {
         await page.goto(URL_AGENTES)

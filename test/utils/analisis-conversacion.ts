@@ -8,7 +8,7 @@ import { ESTADO, Ejecucion, RELLENO, horaCorta, tamañoJpg } from './reporte-wor
 //   - Cobertura por tipo de prueba (funcional, multi-turno, herramientas, gobernanza, seguridad).
 //   - Rendimiento y consumo: latencia promedio / p50 / p95 / máxima, preguntas
 //     lentas (> LATENCIA_MAX_S, por defecto 60 s), tokens estimados del agente
-//     y tokens reales del juez (Groq).
+//     y tokens reales del juez (Claude o Groq).
 //   - Benchmarking (regresión antes / después de un cambio): cada corrida se
 //     guarda en Smoke/historial-conversacion.json y se compara con la LÍNEA BASE
 //     (Smoke/linea-base-conversacion.json) o, si aún no hay, con la corrida
@@ -128,7 +128,7 @@ export function bloquesAnalisis(a: Analisis): Bloque[] {
         ['Tiempo total del agente', `${l.total} s (${redondo(l.total / 60)} min) respondiendo`],
         [`Respuestas lentas (> ${a.latenciaMax} s)`, a.lentas.length ? { texto: a.lentas.map(x => `${x.id} (${x.segundos} s)`).join(' · '), relleno: RELLENO['Revisar'] } : 'Ninguna'],
         ['Tokens del agente (estimados)', `~${a.registro.tokensAgenteEstimados} (caracteres / 4: el portal no informa el consumo real de Gemini)`],
-        ['Tokens del juez (Groq, reales)', `${a.registro.tokensJuez}`]
+        ['Tokens del juez (reales)', `${a.registro.tokensJuez}`]
     ] })
 
     b.push({ tipo: 'titulo1', texto: 'Comparación antes / después (benchmarking)' })
@@ -193,7 +193,7 @@ export function bloquesComplementarias(extras: Ejecucion[]): Bloque[] {
 export function imprimirAnalisis(a: Analisis, extras: ResultadoCaso[]) {
     const l = a.registro.latencia
     console.log(`\n  ⏱️  Latencia: promedio ${l.promedio} s · p50 ${l.p50} s · p95 ${l.p95} s · máx ${l.max} s${a.lentas.length ? ` · lentas (> ${a.latenciaMax} s): ${a.lentas.map(x => x.id).join(', ')}` : ''}`)
-    console.log(`  🔢 Tokens: agente ~${a.registro.tokensAgenteEstimados} (estimados) · juez ${a.registro.tokensJuez} (Groq)`)
+    console.log(`  🔢 Tokens: agente ~${a.registro.tokensAgenteEstimados} (estimados) · juez ${a.registro.tokensJuez}`)
     const c = a.comparacion
     if (!c) console.log('  📊 Benchmarking: primera corrida, queda como referencia.')
     else {

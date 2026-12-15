@@ -1,7 +1,7 @@
 # Smoke de conversación continua · Cree su SAS · tipos de prueba de agentes (25 nov 2026)
 
-Copie la carpeta `geminys-qa` de este zip sobre su proyecto y acepte **reemplazar**. No hace falta `npm install`.
-Se aplica encima de `geminys-qa-solo-smoke.zip` y REEMPLAZA a `geminys-qa-smoke-conversacion-sas.zip` (no hace falta aplicar ese).
+Copie la carpeta `geminis-qa` de este zip sobre su proyecto y acepte **reemplazar**. No hace falta `npm install`.
+Se aplica encima de `geminis-qa-solo-smoke.zip` y REEMPLAZA a `geminis-qa-smoke-conversacion-sas.zip` (no hace falta aplicar ese).
 
 ## Comandos
     npm run test:smoke:sas:conversacion                         → gate de 20 preguntas + caída de red

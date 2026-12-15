@@ -1,0 +1,245 @@
+GEMINIS QA · Panel versión 2026-12-15i
+ZIP: geminis-qa-APLICAR-ESTE-15dic-version-i-confirmar-con-vista-previa-y-excel.zip
+Base: GitHub v.27 (9c29ab2). Es ACUMULADO: trae todo lo de hoy. Solo aplique ESTE ZIP
+(puede borrar los ZIP anteriores del 15 de diciembre).
+
+QUÉ CAMBIA (respecto a la versión h)
+Paso 2 de «Actualizar en Jira» (la confirmación «¿Está seguro de que se actualice en Jira?»):
+- Vista previa final: tabla con cada caso y, por columna, lo de HOY en Jira (tachado) y lo
+  que QUEDARÁ (en azul): pregunta, resultado esperado, criterios del juez y fuente.
+- Botón «Descargar en Excel» (.xlsx): la misma lista, una fila por caso, con las columnas
+  Caso, Sub Test, Estado en Jira, Pregunta (antes/después), Resultado esperado
+  (antes/después), Criterios del juez (antes/después), Fuente y «Qué cambia». Las celdas que
+  cambian van resaltadas. Archivo: actualizar-en-jira-<agente>-<número de vista previa>.xlsx
+- Mismos casos al confirmar: al pasar al paso 2 la lista se guarda con un número de vista
+  previa (aparece en pantalla y en el Excel). «Sí, actualizar en Jira» sube EXACTAMENTE esa
+  lista. Cada vista previa se usa una sola vez; si algo cambió, el panel pide prepararla
+  de nuevo. Un caso que haya pasado a PASADO en Jira entre tanto no se toca.
+- Botones: «Sí, actualizar los N en Jira», «Descargar en Excel», «Volver a editar» y «No».
+- Vale para todas las formas: de 1 en 1, de 5 en 5, todos, «Preparar según la ficha» y
+  «Editar» desde Ejecutar.
+
+CÓMO APLICARLO (PowerShell)
+1. Detenga el panel: Ctrl + C.
+2. Expand-Archive -Path "$HOME\Downloads\geminis-qa-APLICAR-ESTE-15dic-version-i-confirmar-con-vista-previa-y-excel.zip" -DestinationPath "C:\Users\Usuario\Desktop\geminys-qa" -Force
+3. Compruebe (deben salir 2 líneas):
+   cd C:\Users\Usuario\Desktop\geminys-qa
+   Select-String -Path scripts\panel\panel.html, scripts\panel\servidor.mts -Pattern "2026-12-15i"
+4. npm run panel  →  Ctrl + F5  →  arriba debe decir v2026-12-15i.
+   (Si es la primera vez que usa este panel después de un tiempo sin «npm install», no hace
+   falta nada más: el Excel usa exceljs, que ya está en el proyecto.)
+
+Mensaje de commit (PowerShell, sin comillas dobles dentro):
+git add -A
+git commit -m 'v.28 - Corregir casos ya creados en Jira segun la ficha' -m '- Confirmacion con vista previa antes y despues, descarga en Excel y los mismos casos al confirmar' -m '- Vista previa editable; empareja cada caso de Jira con su caso de la seccion F' -m '- Editar desde Ejecutar y en Casos ya creados en Jira: 1 en 1, 5 en 5 o todos; PASADO no se edita' -m '- Version del panel 2026-12-15i'
+git push
+
+GIT DIFF (respecto a la versión 2026-12-15h)
+diff --git /a/scripts/panel/panel.html b/b/scripts/panel/panel.html
+index a3e69e3..46eeacd 100644
+--- /a/scripts/panel/panel.html
++++ b/b/scripts/panel/panel.html
+@@ -476,7 +476,7 @@
+ const $ = (s) => document.querySelector(s);
+ const $$ = (s) => [...document.querySelectorAll(s)];
+ const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
+-const VERSION = '2026-12-15h';   // debe coincidir con VERSION_PANEL en servidor.mts
++const VERSION = '2026-12-15i';   // debe coincidir con VERSION_PANEL en servidor.mts
+ // Cualquier error de la página se muestra arriba en vez de quedar oculto.
+ window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
+ window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
+@@ -1224,12 +1224,18 @@ function dibujarConfirmarJira() {
+       seguir.textContent = con ? `Continuar con ${con} caso${con === 1 ? '' : 's'}` : 'Continuar';
+       resumenP.textContent = con === lista.length ? '' : `${lista.length - con} sin cambios: no se ${lista.length - con === 1 ? 'actualiza' : 'actualizan'}.`;
+     };
+-    seguir.addEventListener('click', () => {
++    seguir.addEventListener('click', async () => {
+       const con = lista.filter(({ c }) => jCambio(c)).map(({ c }) => c.jira);
+       if (!con.length) return;
+       const vacios = lista.filter(({ c }) => con.includes(c.jira) && !jCaso(c).esperado.trim());
+       if (vacios.length) { avisar(`Falta el resultado esperado de: ${vacios.map(({ c }) => c.codigo).join(', ')}.`); return; }
+-      G.jLista = con; G.jPaso = 2; dibujarConfirmarJira();
++      seguir.disabled = true;
++      try {
++        const casosP = lista.filter(({ c }) => con.includes(c.jira)).map(({ c }) => { const x = jCaso(c); return { jira: c.jira, ...(x.pregunta !== c.pregunta ? { pregunta: x.pregunta } : {}), esperado: x.esperado, criterios: x.criterios, fuente: x.fuente }; });
++        G.jPrep = await api('/api/generar/actualizar-preparar', { agente: G.jiraDe, casos: casosP });
++        G.jLista = con; G.jPaso = 2; dibujarConfirmarJira();
++        $(G.donde === 'ejecutar' ? '#ej-caja' : '#gj-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
++      } catch (e) { avisar(e.message); seguir.disabled = false; }
+     });
+     const tarjeta = ({ c }) => {
+       const x = jCaso(c), f = segunFicha(c) || c.ficha;
+@@ -1272,17 +1278,39 @@ function dibujarConfirmarJira() {
+       el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, seguir, cancelar, resumenP));
+     actualizarEstado();
+   } else {
+-    const si = el('button', { type: 'button', className: 'btn prim', textContent: lista.length > 1 ? `Sí, actualizar los ${lista.length} en Jira` : 'Sí, actualizar en Jira' });
++    // Paso 2: vista previa final de lo GUARDADO en el servidor (G.jPrep): lo mismo que el Excel y lo que se sube.
++    const prep = G.jPrep;
++    if (!prep?.casos?.length) { G.jPaso = 1; dibujarConfirmarJira(); return; }
++    const n = prep.casos.length;
++    const si = el('button', { type: 'button', className: 'btn prim', textContent: n > 1 ? `Sí, actualizar los ${n} en Jira` : 'Sí, actualizar en Jira' });
+     si.addEventListener('click', async () => {
++      si.disabled = true;
+       try {
+-        await api('/api/generar/actualizar', { agente: G.jiraDe, origen: 'jira', todos: lista.length > 5, casos: lista.map(({ c, x }) => ({ jira: c.jira, ...(x.pregunta !== c.pregunta ? { pregunta: x.pregunta } : {}), esperado: x.esperado, criterios: x.criterios, fuente: x.fuente })), confirmar: true, seguro: true });
+-        G.jPaso = 0; G.jLista = []; G.selJ.clear(); G.editJ = ''; $('#consola-curso').textContent = ''; abrir('curso');
+-      } catch (e) { avisar(e.message); }
++        await api('/api/generar/actualizar', { agente: prep.agente, preparado: prep.id, confirmar: true, seguro: true });
++        for (const c of prep.casos) delete G.edJ[c.jira];
++        G.jPaso = 0; G.jLista = []; G.jPrep = null; G.selJ.clear(); G.editJ = ''; $('#consola-curso').textContent = ''; abrir('curso');
++      } catch (e) { avisar(e.message); si.disabled = false; }
+     });
+-    caja.replaceChildren(el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
++    const excel = el('a', { className: 'btn', href: `/api/generar/actualizar-excel?agente=${encodeURIComponent(prep.agente)}&id=${encodeURIComponent(prep.id)}`, download: `actualizar-en-jira-${prep.agente}-${prep.id}.xlsx`, textContent: 'Descargar en Excel', style: 'text-decoration:none' });
++    const volver = el('button', { type: 'button', className: 'btn', textContent: 'Volver a editar' });
++    volver.addEventListener('click', () => { G.jPaso = 1; G.jLista = prep.casos.map((c) => c.jira); dibujarConfirmarJira(); });
++    const tachado = (antes, despues) => (antes === despues ? el('span', { textContent: despues }) : el('span', {}, el('s', { className: 'sub', textContent: antes || '(vacío)' }), el('br'), el('b', { style: 'color:#1D4AA8', textContent: despues })));
++    const lista2 = (v) => (v || []).map((x, k) => `${k + 1}. ${x}`).join('\n');
++    const celda = (contenido) => el('td', { style: 'vertical-align:top;white-space:pre-wrap;font-size:12px;max-width:360px' }, contenido);
++    caja.replaceChildren(
++      el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
+         el('b', { textContent: '¿Está seguro de que se actualice en Jira?' }), el('br'),
+-        `${lista.length > 8 ? `${lista.length} casos (${lista.map(({ c }) => c.codigo).join(', ')})` : lista.map(({ c }) => `${c.codigo} · ${c.jira}`).join(', ')}. Esta acción cambia ${lista.length === 1 ? 'el Sub Test' : 'los Sub Tests'} en Jira.`),
+-      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, cancelar));
++        `Vista previa ${prep.id}: se actualizarán exactamente estos ${n} caso${n === 1 ? '' : 's'} con estos textos. Los que estén en PASADO en Jira en ese momento no se tocan.`),
++      el('div', { className: 'tabla', style: `${n > 4 ? 'max-height:560px;overflow:auto' : ''}` }, el('table', {},
++        el('thead', {}, el('tr', {}, ...['Caso', 'Pregunta', 'Resultado esperado', 'Criterios del juez', 'Fuente'].map((t) => el('th', { textContent: t })))),
++        el('tbody', {}, ...prep.casos.map((c) => el('tr', {},
++          el('td', { className: 'nw', style: 'vertical-align:top' }, el('b', { textContent: c.codigo }), el('div', { className: 'sub', style: 'font-size:11px', textContent: `${c.jira} · ${c.estado || 'sin estado'}` })),
++          celda(tachado(c.preguntaAntes, c.pregunta || c.preguntaAntes)),
++          celda(tachado(c.esperadoAntesTexto, c.esperado)),
++          celda(tachado(lista2(c.criteriosAntes), lista2(c.criterios))),
++          celda(el('span', { className: 'sub', textContent: c.fuente || '' }))))))),
++      el('span', { className: 'sub', textContent: 'Tachado: lo que tiene hoy Jira. En azul: lo que quedará. El Excel trae esta misma lista (antes y después).' }),
++      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, excel, volver, cancelar));
+   }
+ }
+ // «Editar» en la pestaña Ejecutar: usa la lista de casos ya creados en Jira de ese agente.
+diff --git /a/scripts/panel/servidor.mts b/b/scripts/panel/servidor.mts
+index 705f9ce..c826ad9 100644
+--- /a/scripts/panel/servidor.mts
++++ b/b/scripts/panel/servidor.mts
+@@ -1,5 +1,6 @@
+ import { spawn, spawnSync, ChildProcess } from 'child_process'
+ import dotenv from 'dotenv'
++import ExcelJS from 'exceljs'
+ import fs from 'fs'
+ import http from 'http'
+ import os from 'os'
+@@ -391,6 +392,39 @@ const previaEstado = new Map<string, Set<string>>()
+ // El documento llega desde el navegador (no hace falta la ruta: sirve cualquier
+ // carpeta, también las de Google Drive para escritorio) y se guarda en .panel/generar.
+ const GENERAR = path.join(RAIZ, '.panel', 'generar')
++
++// «Casos ya creados en Jira»: la vista previa del paso 2 se guarda («preparado») para que el Excel y la
++// confirmación usen EXACTAMENTE los mismos casos y textos.
++const archivoPreparado = (clave: string) => path.join(GENERAR, `preparado-${clave}.json`)
++async function excelPreparado(prep: any, agente: any): Promise<Buffer> {
++    const libro = new ExcelJS.Workbook()
++    libro.creator = 'Geminis QA'
++    const hoja = libro.addWorksheet('Actualizar en Jira', { views: [{ state: 'frozen', ySplit: 4 }] })
++    const columnas = [['Caso', 9], ['Sub Test', 12], ['Estado en Jira', 14], ['Pregunta (antes)', 38], ['Pregunta (después)', 38],
++        ['Resultado esperado (antes)', 48], ['Resultado esperado (después)', 48], ['Criterios del juez (antes)', 42], ['Criterios del juez (después)', 42], ['Fuente', 26], ['Qué cambia', 22]] as const
++    hoja.columns = columnas.map(([, ancho]) => ({ width: ancho }))
++    hoja.mergeCells(1, 1, 1, columnas.length)
++    hoja.getCell(1, 1).value = `Actualización de casos en Jira · ${agente.nombre} (${agente.te})`
++    hoja.getCell(1, 1).font = { bold: true, size: 14, color: { argb: 'FF1B2A4A' } }
++    hoja.mergeCells(2, 1, 2, columnas.length)
++    hoja.getCell(2, 1).value = `Vista previa ${prep.id} · ${new Date(prep.fecha).toLocaleString('es-SV')} · ${prep.por} · ${prep.casos.length} caso/s. Al confirmar se actualizan exactamente estos casos con estos textos (los que estén en PASADO en Jira en ese momento no se tocan).`
++    hoja.getCell(2, 1).font = { italic: true, size: 10, color: { argb: 'FF5B6472' } }
++    const cab = hoja.getRow(4)
++    columnas.forEach(([t], i) => { const c = cab.getCell(i + 1); c.value = t; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B2A4A' } }; c.alignment = { vertical: 'middle', wrapText: true } })
++    cab.height = 30
++    const lista = (v: string[]) => (v ?? []).map((x, i) => `${i + 1}. ${x}`).join('\n')
++    for (const c of prep.casos) {
++        const pAntes = c.preguntaAntes ?? '', pDespues = c.pregunta || pAntes
++        const crAntes = lista(c.criteriosAntes), crDespues = lista(c.criterios)
++        const cambia = [pDespues !== pAntes && 'pregunta', c.esperado !== c.esperadoAntesTexto && 'resultado esperado', crDespues !== crAntes && 'criterios'].filter(Boolean).join(', ')
++        const fila = hoja.addRow([c.codigo, c.jira, c.estado || '', pAntes, pDespues, c.esperadoAntesTexto ?? '', c.esperado, crAntes, crDespues, c.fuente || '', cambia])
++        fila.alignment = { vertical: 'top', wrapText: true }
++        const marcar = (col: number, si: boolean) => { if (si) fila.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4D6' } } }
++        marcar(5, pDespues !== pAntes); marcar(7, c.esperado !== c.esperadoAntesTexto); marcar(9, crDespues !== crAntes)
++    }
++    hoja.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: columnas.length } }
++    return Buffer.from(await libro.xlsx.writeBuffer())
++}
+ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buffer | null>((ok) => {
+     const partes: Buffer[] = []
+     let total = 0
+@@ -442,7 +476,7 @@ function juezActual(refrescar = false) {
+ }
+ 
+ // ---------- servidor ----------
+-const VERSION_PANEL = '2026-12-15h'   // debe coincidir con VERSION en panel.html
++const VERSION_PANEL = '2026-12-15i'   // debe coincidir con VERSION en panel.html
+ const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+ 
+ const servidor = http.createServer(async (req, res) => {
+@@ -510,6 +544,14 @@ const servidor = http.createServer(async (req, res) => {
+             previaEstado.set(agente.clave, new Set((datos.filas ?? []).filter((f: any) => f.estadoPropuesto === 'PASADO').map((f: any) => f.id)))
+             return responder(res, 200, { agente: agente.nombre, jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), ...datos })
+         }
++        if (url.pathname === '/api/generar/actualizar-excel') {
++            const agente = agentes().find(a => a.clave === url.searchParams.get('agente'))
++            const prep = agente ? leerJson(archivoPreparado(agente.clave), null) : null
++            if (!agente || !prep || prep.id !== url.searchParams.get('id')) return responder(res, 404, { error: 'La vista previa ya no existe: vuelva a preparar los casos.' })
++            const datos = await excelPreparado(prep, agente)
++            res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="actualizar-en-jira-${agente.clave}-${prep.id}.xlsx"`, 'Content-Length': datos.length })
++            return res.end(datos)
++        }
+         if (url.pathname === '/api/generar/jira') {
+             // «Casos ya creados en Jira» (lo último que se leyó de Jira para ese agente).
+             const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
+@@ -624,6 +666,51 @@ const servidor = http.createServer(async (req, res) => {
+         }
+         // «Editar y actualizar en Jira» (casos de «Puede haber cambiado»): máximo 5 por vez y con doble
+         // confirmación en el panel (vista previa + «¿Está seguro de que se actualice en Jira?»).
++        if (url.pathname === '/api/generar/actualizar-preparar') {
++            // Paso 1 → paso 2: congela los casos y textos que se van a subir (vista previa, Excel y confirmación).
++            const agente = agentes().find(a => a.clave === d.agente)
++            if (!agente || !agente.te) return responder(res, 400, { error: 'Elija un agente con Test Execution en Jira.' })
++            const lista = new Map<string, any>((leerJson(path.join(GENERAR, `jira-${agente.clave}.json`), {}).casos ?? []).map((c: any) => [c.jira, c]))
++            const pedidos = Array.isArray(d.casos) ? d.casos : []
++            if (!pedidos.length) return responder(res, 400, { error: 'No hay casos con cambios.' })
++            if (pedidos.length > 300) return responder(res, 400, { error: 'Demasiados casos a la vez (máximo 300).' })
++            const pasados = pedidos.filter((c: any) => /^\s*pasado\s*$/i.test(lista.get(c?.jira)?.estado ?? ''))
++            if (pasados.length) return responder(res, 400, { error: `${pasados.map((c: any) => c.jira).join(', ')}: en PASADO, no se edita${pasados.length === 1 ? '' : 'n'}.` })
++            const casos = pedidos.filter((c: any) => lista.has(c?.jira) && String(c?.esperado || '').trim()).map((c: any) => {
++                const j = lista.get(c.jira)
++                const pregunta = String(c.pregunta || '').replace(/\s+/g, ' ').trim().slice(0, 220)
++                return {
++                    codigo: j.codigo, jira: j.jira, estado: j.estado || '',
++                    ...(pregunta && pregunta !== j.pregunta ? { pregunta } : {}), preguntaAntes: j.pregunta,
++                    esperado: String(c.esperado).trim().slice(0, 2000), esperadoAntesTexto: j.esperado ?? '',
++                    criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6), criteriosAntes: j.criterios ?? [],
++                    fuente: String(c.fuente || 'edición en el panel').replace(/[\r\n]+/g, ' ').slice(0, 120),
++                    esperadoAntes: `${j.esperado ?? ''}${j.criterios?.length ? `\nCriterios del juez:\n${j.criterios.map((x: string, i: number) => `${i + 1}. ${x}`).join('\n')}` : ''}`
++                }
++            })
++            if (casos.length !== pedidos.length) return responder(res, 400, { error: 'Algún caso ya no está en la lista de Jira o no tiene resultado esperado: vuelva a «Leer de Jira».' })
++            const prep = { id: new Date().toISOString().replace(/\D/g, '').slice(2, 14), agente: agente.clave, por: USUARIO, fecha: new Date().toISOString(), casos }
++            fs.mkdirSync(GENERAR, { recursive: true })
++            fs.writeFileSync(archivoPreparado(agente.clave), JSON.stringify(prep, null, 2))
++            return responder(res, 200, prep)
++        }
++
++        if (url.pathname === '/api/generar/actualizar' && d.preparado) {
++            // Confirmación de la vista previa: se suben EXACTAMENTE los casos guardados en el paso 2.
++            const agente = agentes().find(a => a.clave === d.agente)
++            if (!agente || !agente.te) return responder(res, 400, { error: 'Elija un agente con Test Execution en Jira.' })
++            if (d.confirmar !== true || d.seguro !== true) return responder(res, 400, { error: 'Falta la doble confirmación.' })
++            const prep = leerJson(archivoPreparado(agente.clave), null)
++            if (!prep || prep.id !== d.preparado) return responder(res, 409, { error: 'La vista previa cambió o ya se usó: vuelva a preparar los casos.' })
++            const archivo = path.join(GENERAR, `actualizar-${agente.clave}.json`)
++            fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), preparado: prep.id, ...(prep.casos.length > 5 ? { todos: true } : {}), casos: prep.casos }, null, 2))
++            const e = iniciar(`Actualizar ${prep.casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --actualizar "${archivo}" --confirmar`, {}, 0, agente.nombre)
++            if (e) return responder(res, 409, { error: e })
++            // Una vista previa se usa una sola vez.
++            fs.renameSync(archivoPreparado(agente.clave), path.join(GENERAR, `preparado-${agente.clave}-usado-${prep.id}.json`))
++            return responder(res, 200, resumen())
++        }
++
+         if (url.pathname === '/api/generar/actualizar') {
+             const agente = agentes().find(a => a.clave === d.agente)
+             if (!agente) return responder(res, 400, { error: 'Elija un agente.' })

@@ -1,0 +1,816 @@
+GEMINIS QA · Cambios del 15/12/2026 (versión del panel 2026-12-15c)
+ZIP: geminis-qa-editar-en-jira-y-generar-con-claude-2026-12-15.zip
+Base: GitHub v.27 (9c29ab2). El ZIP es acumulado: trae también todo lo de los ZIP anteriores del 14 y 15 de diciembre.
+
+====================================================================
+1. «Editar y actualizar en Jira» (casos que ya existen)
+====================================================================
+Dónde: Generar casos › propuesta › «Puede haber cambiado».
+
+- Cada caso de esa lista tiene:
+  · una casilla para marcarlo (máximo 5 a la vez; al marcar un 6.º sale el aviso
+    «Se actualizan como máximo 5 casos por vez…»);
+  · el botón «Editar y actualizar», que abre el editor con:
+      - Hoy en Jira / Lo que dice ahora el documento (solo lectura),
+      - Resultado esperado nuevo (se puede editar),
+      - Criterios del juez nuevos (uno por línea, se pueden editar),
+      - botón «Actualizar este caso en Jira».
+- Para varios a la vez: marque hasta 5 y use «Actualizar N seleccionados en Jira».
+- Doble confirmación SIEMPRE:
+  · Paso 1: vista previa de lo que cambiará → «Continuar» o «Cancelar».
+  · Paso 2: «¿Está seguro de que se actualice en Jira?» → «Sí, actualizar en Jira» o «No».
+- Qué cambia en Jira (solo la descripción del Sub Test; nada más):
+  · la línea BDD «Entonces el agente responde: …»;
+  · «Resultado esperado» y «Criterios del juez»;
+  · al final de «Fuente:» se agrega
+    «· Actualizado el dd/mm/aaaa por <su correo> desde <fuente> (antes: <texto anterior>)».
+  · «Falla conocida (x de y)» NO se copia a Jira.
+- Seguridad:
+  · no toca un Sub Test que no sea del TE de ese agente (sale «⛔ … no se toca»);
+  · el servidor rechaza más de 5 casos y cualquier pedido sin la doble confirmación;
+  · sin «Sí» en el paso 2 no se cambia nada.
+- Después, el caso sale de «Puede haber cambiado», se actualiza el archivo local
+  casos-jira-<agente>.json y la propuesta muestra «N actualizado/s».
+- Por consola: node scripts/generar-casos.mts --agente consumidor --actualizar <archivo.json>
+  (sin --confirmar solo muestra la vista previa).
+
+====================================================================
+2. «¿Quién genera los casos?» (Automático / Claude / Groq)
+====================================================================
+Dónde: Generar casos, junto a «Analizar ficha».
+
+- Automático (por defecto): Claude si esta computadora tiene Claude Code con sesión
+  iniciada; si no, Groq (lo avisa en el registro: «ℹ️ Claude no está disponible … se usa Groq»).
+- Claude · suscripción: usa el límite de uso de su plan. Si no hay sesión, se detiene
+  y lo explica. Si se acaba el límite, se detiene sin tocar Jira ni la propuesta anterior.
+- Groq: igual que antes (necesita GROQ_API_KEY).
+- Las instrucciones son las mismas con los dos (incluidas las reglas solo de Defensa
+  del consumidor).
+- La propuesta muestra quién la generó y los tokens: «Claude sonnet (suscripción): N tokens».
+- En .env.local puede fijar el valor inicial del selector: GENERAR_PROVEEDOR=auto | claude | groq
+  (opcional; si no la pone, queda «Automático»).
+- Nuevo archivo scripts/lib/claude-cliente.mts: es una copia del cliente de Claude del juez
+  (test/utils/claude/cliente.ts). El proyecto es «commonjs» y Node no deja que el generador
+  importe ese archivo directamente. Si un día cambia uno, cambie el otro igual.
+
+====================================================================
+PASOS
+====================================================================
+1. Detenga el panel (Ctrl + C en la terminal donde corre).
+2. Descomprima el ZIP dentro de C:\Users\Usuario\Desktop\geminys-qa y acepte reemplazar.
+   (Debe quedar test\... y scripts\... dentro de esa carpeta, sin una carpeta extra.)
+3. Si todavía existe comandos-geminys-qa.txt, bórrelo (ahora es comandos-geminis-qa.txt).
+4. Revise que en .env.local esté:
+      CLAUDE_COMANDO=C:\Users\Usuario\.local\bin\claude.exe
+   (Opcional) GENERAR_PROVEEDOR=auto
+5. Inicie el panel:  npm run panel   (debe decir versión 2026-12-15c; si el navegador
+   muestra la anterior, recargue con Ctrl + F5).
+6. Prueba sugerida (Defensa del consumidor):
+   a) Generar casos › «¿Quién genera los casos?» › Claude · suscripción › Analizar ficha.
+   b) En «Puede haber cambiado», abra GOOG-580 con «Editar y actualizar», revise el texto
+      y, SOLO si está de acuerdo, confirme los dos pasos.
+
+Mensaje de commit (para PowerShell, sin comillas dobles dentro):
+git add -A
+git commit -m 'v.28 - Editar y actualizar casos en Jira y generar casos con Claude o Groq' -m '- Boton Editar y actualizar en Jira: 1 o hasta 5 casos, con doble confirmacion' -m '- Selector Quien genera los casos: Automatico, Claude o Groq' -m '- Version del panel 2026-12-15c'
+git push
+
+====================================================================
+ARCHIVOS QUE CAMBIAN EN ESTA ENTREGA (respecto al ZIP anterior)
+====================================================================
+  .env.example                    (GENERAR_PROVEEDOR)
+  GUIA-JUEZ-CLAUDE.md             (generar casos con Claude)
+  scripts/generar-casos.mts       (--actualizar y Claude/Groq)
+  scripts/lib/claude-cliente.mts  (NUEVO)
+  scripts/panel/panel.html        (botones, editor, confirmación, selector)
+  scripts/panel/servidor.mts      (/api/generar/actualizar y el selector)
+  test/utils/claude/cliente.ts    (solo un comentario arriba)
+
+====================================================================
+GIT DIFF DE ESTA ENTREGA (respecto al ZIP anterior)
+====================================================================
+diff --git /a/.env.example b/b/.env.example
+index 45edb4f..cfb880f 100644
+--- /a/.env.example
++++ b/b/.env.example
+@@ -26,14 +26,19 @@ CLAUDE_TIMEOUT_MS=300000
+ # Opcional: ruta de claude.exe si «claude» no está en el PATH
+ CLAUDE_COMANDO=
+ 
++# Quién genera los casos en «Generar casos» (el panel también lo deja elegir en «¿Quién genera los casos?»):
++#   auto (por defecto) = Claude si Claude Code tiene sesión en esta computadora; si no, Groq.
++#   claude = siempre Claude con su suscripción · groq = siempre Groq
++GENERAR_PROVEEDOR=auto
++
+ # Generar casos: agentes con las reglas de la ficha del 15-dic (tema de la sección E, «pendiente» sin
+ # corchetes, no repetir la sección F, revisar los casos viejos de Jira, esperado tal cual de la sección F y
+ # «Falla conocida» fuera del caso). Por defecto solo Defensa del consumidor. Varios: consumidor,dui
+ # Todos: todos
+ REGLAS_FICHA_AGENTES=consumidor
+ 
+-# Groq (juez si JUEZ_PROVEEDOR=groq o en modo auto sin Claude; también lo usan
+-# «Generar casos» y el usuario simulado). Clave NUEVA de Groq.
++# Groq (juez si JUEZ_PROVEEDOR=groq o en modo auto sin Claude; «Generar casos» si GENERAR_PROVEEDOR=groq
++# o en modo auto sin Claude; y el usuario simulado). Clave NUEVA de Groq.
+ GROQ_API_KEY=
+ 
+ # Opciones de la versión 2 (si no se ponen, se usan estos mismos valores)
+diff --git /a/GUIA-JUEZ-CLAUDE.md b/b/GUIA-JUEZ-CLAUDE.md
+index 7a65fc6..b3c0ace 100644
+--- /a/GUIA-JUEZ-CLAUDE.md
++++ b/b/GUIA-JUEZ-CLAUDE.md
+@@ -47,6 +47,7 @@ Cada persona usa **su propia cuenta**: la suscripción no se comparte.
+ | `CLAUDE_ESFUERZO` | `low`, `medium` o `high`. Vacío = el «Razonamiento del juez» del panel |
+ | `CLAUDE_TIMEOUT_MS` | Tiempo máximo por calificación (por defecto 300000 = 5 min) |
+ | `CLAUDE_COMANDO` | Ruta de `claude.exe` si «claude» no se encuentra |
++| `GENERAR_PROVEEDOR` | Quién genera los casos: `auto` (por defecto), `claude` o `groq`. El panel también lo deja elegir en «¿Quién genera los casos?» |
+ 
+ ## Diferencias con Groq
+ 
+@@ -56,7 +57,9 @@ Cada persona usa **su propia cuenta**: la suscripción no se comparte.
+ - **Nota:** con Claude no se puede fijar la temperatura en 0: la nota puede variar un poco
+   entre ejecuciones (para eso están las repeticiones).
+ - **Tiempo:** cada calificación tarda unos segundos más.
+-- **Generar casos y usuario simulado** siguen con Groq (necesitan GROQ_API_KEY).
++- **Generar casos** puede usar Claude o Groq: «¿Quién genera los casos?» en el panel
++  (Automático = Claude si tiene sesión; si no, Groq). Las instrucciones son las mismas.
++- **Usuario simulado** sigue con Groq (necesita GROQ_API_KEY).
+ 
+ ## Seguridad
+ 
+diff --git /a/scripts/generar-casos.mts b/b/scripts/generar-casos.mts
+index 793d0dc..6c15f65 100644
+--- /a/scripts/generar-casos.mts
++++ b/b/scripts/generar-casos.mts
+@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
+ import fs from 'fs'
+ import path from 'path'
+ import { guardarFichaJuez } from './lib/ficha-juez.mts'
++import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaude } from './lib/claude-cliente.mts'
+ 
+ // Genera casos de prueba a partir de un documento (PDF o Word) y, solo si se
+ // confirma, los crea como Sub Tests en Jira (npm run generar).
+@@ -31,6 +32,8 @@ import { guardarFichaJuez } from './lib/ficha-juez.mts'
+ //   2) Crear en Jira (lo usa el panel después de su vista previa):
+ //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json            (vista previa)
+ //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json --confirmar (crea)
++//      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json            (vista previa)
++//      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json --confirmar (actualiza en Jira, máx. 5)
+ //      → crea SOLO Sub Tests nuevos (tipo «Sub Test Execution») bajo el Test
+ //        Execution del agente, con el mismo formato de los existentes.
+ //        Nunca cambia estados, ni edita ni borra issues existentes.
+@@ -323,7 +326,51 @@ JSON: {"nuevos":[${FORMATO_CASO}]}`
+ 
+ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '', timeout: Number(process.env.GROQ_TIMEOUT_MS) || 120_000, maxRetries: 0 })
+ let tokens = 0
++
++// Quién genera los casos (GENERAR_PROVEEDOR en .env.local, o «¿Quién genera los casos?» en el panel):
++//   auto (por defecto) → Claude si esta computadora tiene Claude Code con sesión; si no, Groq.
++//   claude             → Claude con la SUSCRIPCIÓN (claude -p), sin herramientas: solo lee y responde.
++//   groq               → como antes.
++// Las instrucciones (SISTEMA y las tareas) son las mismas con los dos.
++const PEDIDO_GENERA = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.GENERAR_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
++let generador: 'claude' | 'groq' | null = null
++let nombreGenerador = ''
++async function elegirGenerador(): Promise<'claude' | 'groq'> {
++    if (generador) return generador
++    if (PEDIDO_GENERA === 'groq') generador = 'groq'
++    else {
++        const motivo = await sesionClaude()
++        if (!motivo) generador = 'claude'
++        else if (PEDIDO_GENERA === 'claude') salir(`Eligió generar los casos con Claude, pero no está disponible: ${motivo}\n   Elija «Groq» o «Automático» en el panel.`)
++        else { console.log(`   ℹ️  Claude no está disponible (${motivo.replace(/\s*Abra una terminal.*$/, '')}): se usa Groq.`); generador = 'groq' }
++    }
++    nombreGenerador = generador === 'claude' ? `Claude ${claudeConfig.modelo} (suscripción)` : `Groq ${MODELO}`
++    console.log(`   🧠 Genera los casos: ${nombreGenerador}`)
++    return generador!
++}
++
++// Claude: devuelve texto; se toma el objeto JSON (si viene entre ``` o con texto alrededor).
++async function preguntarClaude(prompt: string): Promise<any> {
++    for (let intento = 1; intento <= 2; intento++) {
++        const antes = consumoClaude.tokensEntrada + consumoClaude.tokensSalida
++        try {
++            const texto = await preguntarAClaude(`${prompt}\n\nResponde SOLO con el objeto JSON pedido, sin texto antes ni después.`, { sistema: SISTEMA })
++            tokens += consumoClaude.tokensEntrada + consumoClaude.tokensSalida - antes
++            const i = texto.indexOf('{'), j = texto.lastIndexOf('}')
++            return JSON.parse(i >= 0 && j > i ? texto.slice(i, j + 1) : texto)
++        } catch (e: any) {
++            if (e instanceof ErrorClaude) {
++                if (e.tipo === '429') salir(`${e.message}\n   Nada se creó en Jira y la propuesta anterior del panel no cambió. Puede elegir «Groq» en «¿Quién genera los casos?».`)
++                if (e.tipo === 'clave') salir(`${e.message}\n   Nada se creó en Jira y la propuesta anterior del panel no cambió.`)
++                if (intento === 2) throw e
++            } else if (intento === 2) throw new Error(`Claude no devolvió el JSON pedido: ${String(e?.message ?? e).slice(0, 200)}`)
++            console.log(`  ⏳ Claude no devolvió una respuesta válida: se pide otra vez.`)
++        }
++    }
++}
++
+ async function preguntar(prompt: string): Promise<any> {
++    if ((await elegirGenerador()) === 'claude') return preguntarClaude(prompt)
+     for (let intento = 1; intento <= 6; intento++) {
+         try {
+             const r = await groq.chat.completions.create({
+@@ -578,7 +625,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
+     const agente = AGENTES[clave]
+     const nombreFicha = argumento('nombre') || path.basename(rutaFicha)   // el panel pasa el nombre original
+     const nombreAdicional = rutaAdicional ? (argumento('nombre-adicional') || path.basename(rutaAdicional)) : ''
+-    if (!process.env.GROQ_API_KEY) salir('Falta GROQ_API_KEY en .env.local.')
++    if ((await elegirGenerador()) === 'groq' && !process.env.GROQ_API_KEY) salir('Falta GROQ_API_KEY en .env.local.')
+ 
+     console.log(`\n📘 Leyendo la ficha del agente (fuente de verdad): ${nombreFicha}`)
+     const ficha = await leerDocumento(rutaFicha)
+@@ -824,10 +871,12 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
+         quitados.push({ ...n, reaparecido: true, eliminadoAntes: e.fecha ?? '', eliminadoPor: e.por ?? '' })
+         return false
+     })
++    // Cada «Puede haber cambiado» lleva criterios propuestos desde el texto correcto (se editan en el panel).
++    for (const c of cambios) if (!c.criteriosNuevos && c.textoDocumento) c.criteriosNuevos = criteriosDeEsperado(String(c.textoDocumento).replace(FALLA_CONOCIDA, '').trim())
+     const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, ofrecidos.filter(x => x.categoria === c).length]))
+     fs.writeFileSync(archivo, JSON.stringify({
+         generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te,
+-        documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens,
++        documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens, generadoCon: nombreGenerador,
+         categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: ofrecidos, cambios, conflictos,
+         quitados, ...(quitados.length ? { avisoEliminados: 'pendiente' } : {})
+     }, null, 2))
+@@ -887,6 +936,98 @@ function descripcion(c: any, agente: string, documento: string) {
+     }
+ }
+ 
++// ---------- Actualizar casos que YA ESTÁN en Jira («Editar y actualizar en Jira» del panel) ----------
++// Solo cambia, dentro de la descripción del Sub Test: el resultado esperado (sección «Resultado esperado»
++// y la línea «Entonces el agente responde: …»), los «Criterios del juez» y una nota en la línea «Fuente:».
++// No cambia el resumen, el estado, los adjuntos ni los comentarios. Máximo 5 por vez.
++const textoNodo = (n: any): string => n?.type === 'text' ? (n.text ?? '') : n?.type === 'hardBreak' ? '\n' : (n?.content ?? []).map(textoNodo).join('')
++function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: string[], nota: string }): { doc?: any, error?: string } {
++    const nuevo = JSON.parse(JSON.stringify(doc ?? {}))
++    const nodos: any[] = nuevo?.content
++    if (!Array.isArray(nodos) || !nodos.length) return { error: 'el Sub Test no tiene descripción' }
++    const iRes = nodos.findIndex(n => n.type === 'heading' && /^\s*resultado esperado\s*$/i.test(textoNodo(n)))
++    if (iRes < 0) return { error: 'no encontré el título «Resultado esperado» en la descripción (edítelo en Jira)' }
++    let fin = nodos.findIndex((n, i) => i > iRes && n.type === 'heading')
++    if (fin < 0) fin = nodos.length
++    const seccion = nodos.slice(iRes + 1, fin)
++    const iFuente = seccion.findIndex(n => /^\s*Fuente:/.test(textoNodo(n)))
++    const resto = iFuente >= 0 ? seccion.slice(iFuente) : []   // Fuente, Categoría, avisos: se conservan
++    if (iFuente >= 0) resto[0] = { ...resto[0], content: [...(resto[0].content ?? []), t(` · ${cambio.nota}`)] }
++    else resto.unshift(parrafo(t('Fuente:', [{ type: 'strong' }]), t(` ${cambio.nota}`)))
++    nodos.splice(iRes + 1, fin - iRes - 1,
++        parrafo(t(cambio.esperado)),
++        ...(cambio.criterios.length ? [parrafo(t('Criterios del juez:', [{ type: 'strong' }])), ...cambio.criterios.map((x, i) => parrafo(t(`${i + 1}. ${x}`)))] : []),
++        ...resto)
++    // BDD: «Entonces el agente responde: …» (hasta el salto de línea o el final del párrafo).
++    for (const n of nodos) {
++        const c: any[] = n.content ?? []
++        const k = c.findIndex(x => x.type === 'text' && /^\s*Entonces el agente responde:/.test(x.text ?? ''))
++        if (k < 0) continue
++        let hasta = c.findIndex((x, i) => i > k && x.type === 'hardBreak')
++        if (hasta < 0) hasta = c.length
++        c.splice(k, hasta - k, t(`Entonces el agente responde: ${cambio.esperado}`))
++    }
++    return { doc: nuevo }
++}
++
++async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
++    const agente = AGENTES[clave]
++    if (!agente.te) salir(`${agente.nombre} no tiene Test Execution en Jira.`)
++    if (!fs.existsSync(rutaJson)) salir(`No encuentro ${rutaJson}`)
++    const datos = JSON.parse(fs.readFileSync(rutaJson, 'utf8'))
++    const lista: any[] = (datos.casos ?? []).filter((c: any) => /^[A-Z]+-\d+$/.test(c?.jira ?? '') && String(c?.esperado ?? '').trim())
++    if (!lista.length) salir('No hay casos para actualizar.')
++    if (lista.length > 5) salir('Se actualizan como máximo 5 casos por vez.')
++    const hoy = new Date().toLocaleDateString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric' })
++    const por = datos.por || process.env.QA_USUARIO || 'QA'
++    console.log(`\n${confirmar ? '✏️  Actualizando' : '👀 Vista previa (no cambia nada)'}: ${lista.length} caso/s de ${agente.nombre} en Jira (${agente.te})`)
++    const hechos: { codigo: string, jira: string }[] = [], fallas: string[] = []
++    for (const c of lista) {
++        const r = await jira(`/rest/api/3/issue/${c.jira}?fields=summary,description,parent`)
++        if (!r.ok) { fallas.push(`${c.jira}: Jira respondió ${r.status} al leerlo`); console.log(`  ❌ ${c.jira}: Jira respondió ${r.status} al leerlo`); continue }
++        const issue: any = await r.json()
++        // Seguridad: solo Sub Tests de este agente (su Test Execution).
++        if (issue.fields?.parent?.key && issue.fields.parent.key !== agente.te) { fallas.push(`${c.jira}: no es de ${agente.te}`); console.log(`  ⛔ ${c.jira} no pertenece a ${agente.te}: no se toca.`); continue }
++        const criterios = (c.criterios ?? []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6)
++        const nota = `Actualizado el ${hoy} por ${por}${c.fuente ? ` desde ${c.fuente}` : ''} (antes: ${String(c.esperadoAntes ?? '').split(/\n?Criterios del juez/i)[0].trim().slice(0, 120) || 'sin resultado esperado'})`
++        const { doc, error } = actualizarDescripcion(issue.fields?.description, { esperado: String(c.esperado).trim(), criterios, nota })
++        if (error) { fallas.push(`${c.jira}: ${error}`); console.log(`  ⚠️  ${c.jira}: ${error}.`); continue }
++        console.log(`  • ${c.codigo} · ${c.jira} · ${issue.fields?.summary ?? ''}`)
++        console.log(`      Resultado esperado: ${String(c.esperado).trim()}`)
++        criterios.forEach((x: string, i: number) => console.log(`      ${i + 1}. ${x}`))
++        if (!confirmar) continue
++        const put = await jira(`/rest/api/3/issue/${c.jira}`, { method: 'PUT', body: JSON.stringify({ fields: { description: doc } }) })
++        if (!put.ok) { const txt = (await put.text()).slice(0, 200); fallas.push(`${c.jira}: Jira respondió ${put.status}`); console.log(`  ❌ ${c.jira}: Jira respondió ${put.status} ${txt}`); continue }
++        console.log(`  ✅ ${c.jira} actualizado en Jira.`)
++        hechos.push({ codigo: c.codigo, jira: c.jira })
++        // Copia local (casos-jira-<agente>.json): el caso queda igual que en Jira sin volver a importar.
++        try {
++            const archivo = path.join(path.resolve('test/Casos de prueb/casos-jira'), `casos-jira-${clave}.json`)
++            const local = JSON.parse(fs.readFileSync(archivo, 'utf8'))
++            const caso = (local.casos ?? []).find((x: any) => x.jira === c.jira)
++            if (caso) {
++                caso.esperado = String(c.esperado).trim()
++                if (criterios.length) caso.criterios = criterios; else delete caso.criterios
++                caso.fuente = `${caso.fuente ? `${caso.fuente} · ` : ''}${nota}`
++                fs.writeFileSync(archivo, JSON.stringify(local, null, 2))
++            }
++        } catch { /* sin copia local: se actualiza al importar */ }
++    }
++    if (confirmar && hechos.length) {
++        // Se quitan de «Puede haber cambiado» y quedan anotados como actualizados.
++        try {
++            const archivo = path.join(CARPETA, `propuesta-${clave}.json`)
++            const p = JSON.parse(fs.readFileSync(archivo, 'utf8'))
++            const claves = new Set(hechos.map(h => h.jira))
++            p.cambios = (p.cambios ?? []).filter((x: any) => !claves.has(x.jira))
++            p.actualizados = [...(p.actualizados ?? []), ...hechos.map(h => ({ ...h, fecha: new Date().toISOString(), por }))]
++            fs.writeFileSync(archivo, JSON.stringify(p, null, 2))
++        } catch { /* sin propuesta */ }
++    }
++    console.log(`\n${confirmar ? `✅ ${hechos.length} de ${lista.length} actualizado/s en Jira.` : '👀 Vista previa: no se cambió nada. Para actualizar, agregue --confirmar.'}${fallas.length ? ` · ${fallas.length} sin cambiar: ${fallas.join(' · ')}` : ''}`)
++    if (fallas.length && confirmar && !hechos.length) process.exit(1)
++}
++
+ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
+     const agente = AGENTES[clave]
+     if (!agente.te) salir(`${agente.nombre} todavía no tiene Test Execution en Jira: no se puede crear. Descargue el borrador desde el panel.`)
+@@ -1045,5 +1186,6 @@ if (!AGENTES[clave]) salir(`Indique el agente con --agente (${Object.keys(AGENTE
+ if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) salir('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
+ if (process.argv.includes('--crear-te')) await crearTestExecution(clave, argumento('nombre') || '', process.argv.includes('--confirmar'))
+ else if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!), process.argv.includes('--confirmar'))
++else if (argumento('actualizar')) await actualizar(clave, path.resolve(argumento('actualizar')!), process.argv.includes('--confirmar'))
+ else if (argumento('documento')) await analizar(clave, path.resolve(argumento('documento')!), argumento('adicional') ? path.resolve(argumento('adicional')!) : undefined)
+ else salir('Use --documento "ficha.pdf" (y opcional --adicional "otro.pdf") para analizar, o --crear archivo.json para crear en Jira.')
+diff --git /b/scripts/lib/claude-cliente.mts b/b/scripts/lib/claude-cliente.mts
+new file mode 100644
+index 0000000..4b61149
+--- /dev/null
++++ b/b/scripts/lib/claude-cliente.mts
+@@ -0,0 +1,167 @@
++// COPIA de test/utils/claude/cliente.ts para los scripts (.mts): el proyecto es «commonjs» y Node no
++// deja importar ese .ts desde un .mts. Si cambia uno, cambie el otro igual.
++import { spawn } from 'child_process'
++import crypto from 'crypto'
++import dotenv from 'dotenv'
++import fs from 'fs'
++import os from 'os'
++import path from 'path'
++
++// Juez con CLAUDE usando la SUSCRIPCIÓN de Claude (no una API key).
++// Llama a Claude Code en modo no interactivo (`claude -p`), que usa la sesión que
++// inició en esta computadora con `claude` → /login (o el token de `claude setup-token`
++// en CLAUDE_CODE_OAUTH_TOKEN). Requisitos: Claude Code instalado y sesión iniciada
++// con una cuenta Pro, Max, Team o Enterprise.
++//
++// Lo que gasta sale de los límites de uso de su suscripción (los mismos que usa en
++// claude.ai y Claude Code). Si se llega al límite, el caso queda NO EVALUADO y el
++// reporte dice que se renueva en unas horas.
++dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true })
++
++export const claudeConfig = {
++    // sonnet (recomendado para el juez), opus (más preciso, gasta más límite) o haiku (más rápido)
++    modelo: process.env.CLAUDE_MODELO || 'sonnet',
++    // Opcional: low | medium | high. Vacío = el «Razonamiento del juez» del panel (JUEZ_RAZONAMIENTO).
++    esfuerzo: process.env.CLAUDE_ESFUERZO || (['low', 'medium', 'high'].includes(process.env.JUEZ_RAZONAMIENTO ?? '') ? process.env.JUEZ_RAZONAMIENTO! : ''),
++    // Comando de Claude Code (por si no está en el PATH, ponga la ruta completa a claude.exe).
++    comando: process.env.CLAUDE_COMANDO || 'claude'
++}
++const TIEMPO_MAXIMO = Number(process.env.CLAUDE_TIMEOUT_MS) || 300_000
++
++// Consumo de esta corrida (Claude Code informa los tokens; el costo es solo una
++// estimación: con suscripción no se cobra por llamada).
++export const consumoClaude = { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 }
++export const tokensClaude = () => consumoClaude.tokensEntrada + consumoClaude.tokensSalida
++
++// Error de Claude con su tipo para la salud del juez (mismos tipos que con Groq):
++//   clave   → Claude Code no está instalado o no tiene sesión iniciada / venció
++//   429     → límite de uso de la suscripción o demasiadas solicitudes
++//   timeout → no contestó a tiempo
++//   5xx     → Claude sobrecargado o error del servidor
++//   otro    → cualquier otra cosa
++export type TipoErrorClaude = 'clave' | '429' | 'timeout' | '5xx' | 'otro'
++export class ErrorClaude extends Error {
++    tipo: TipoErrorClaude
++    reintentable: boolean
++    constructor(tipo: TipoErrorClaude, mensaje: string, reintentable = false) { super(mensaje); this.tipo = tipo; this.reintentable = reintentable }
++}
++export function clasificarErrorClaude(texto: string): ErrorClaude {
++    const t = texto.replace(/\s+/g, ' ').trim()
++    if (/hit your (session|weekly|opus|sonnet|fable) limit|usage limit|individual usage limit|spend limit|shared budget|credit balance/i.test(t))
++        return new ErrorClaude('429', `Se llegó al límite de uso de su suscripción de Claude: ${t.slice(0, 200)}. Espere a que se renueve (Claude indica la hora) o elija «Juez: Groq» en el panel (JUEZ_PROVEEDOR=groq).`)
++    if (/temporarily limiting|rate.?limit|\b429\b|too many requests/i.test(t))
++        return new ErrorClaude('429', `Claude está limitando las solicitudes por ahora: ${t.slice(0, 200)}`, true)
++    if (/not logged in|login expired|run \/login|authentication|invalid api key|\b401\b|\b403\b|oauth|sign in again/i.test(t))
++        return new ErrorClaude('clave', `Claude Code no tiene una sesión válida: ${t.slice(0, 200)}. Abra una terminal, ejecute «claude auth login» (o «claude» y luego /login) con la cuenta de su suscripción.`)
++    if (/overloaded|\b5\d\d\b|server error|internal error|api error|ECONNRESET|ENOTFOUND|EAI_AGAIN|network/i.test(t))
++        return new ErrorClaude('5xx', `Claude no respondió bien (sobrecarga o error del servidor): ${t.slice(0, 200)}`, true)
++    return new ErrorClaude('otro', t.slice(0, 300) || 'Claude Code terminó sin respuesta')
++}
++
++// El texto de instrucciones (SISTEMA del juez) va en un archivo temporal: así no hay
++// problemas de largo ni de comillas en la línea de comandos de Windows.
++const CARPETA = path.join(os.tmpdir(), 'geminis-qa-juez')
++function archivoSistema(texto: string): string {
++    fs.mkdirSync(CARPETA, { recursive: true })
++    const ruta = path.join(CARPETA, `sistema-${crypto.createHash('sha1').update(texto).digest('hex').slice(0, 12)}.txt`)
++    if (!fs.existsSync(ruta)) fs.writeFileSync(ruta, texto, 'utf8')
++    return ruta
++}
++
++// En Windows, «claude» puede ser claude.exe (instalador oficial) o claude.cmd (npm).
++// El .cmd solo se puede abrir con la consola: se reintenta así, con cada argumento entre comillas.
++const comillas = (a: string) => `"${a.replace(/"/g, '\\"')}"`
++function ejecutar(args: string[], entrada: string): Promise<{ codigo: number | null, salida: string, errores: string }> {
++    const intentar = (conConsola: boolean) => new Promise<{ codigo: number | null, salida: string, errores: string }>((resolver, rechazar) => {
++        // Se quitan las API keys del entorno: con ellas, `claude -p` las usaría en lugar de la suscripción.
++        const entorno = { ...process.env }
++        delete entorno.ANTHROPIC_API_KEY
++        delete entorno.ANTHROPIC_AUTH_TOKEN
++        const hijo = conConsola
++            ? spawn([comillas(claudeConfig.comando), ...args.map(comillas)].join(' '), { shell: true, cwd: CARPETA, env: entorno, windowsHide: true })
++            : spawn(claudeConfig.comando, args, { cwd: CARPETA, env: entorno, windowsHide: true })
++        let salida = '', errores = '', terminado = false
++        const reloj = setTimeout(() => {
++            if (terminado) return
++            terminado = true
++            hijo.kill()
++            rechazar(new ErrorClaude('timeout', `Claude no contestó en ${Math.round(TIEMPO_MAXIMO / 1000)} s (CLAUDE_TIMEOUT_MS).`, true))
++        }, TIEMPO_MAXIMO)
++        hijo.stdout.on('data', d => salida += d)
++        hijo.stderr.on('data', d => errores += d)
++        hijo.on('error', (e: any) => { if (terminado) return; terminado = true; clearTimeout(reloj); rechazar(e) })
++        hijo.on('close', codigo => { if (terminado) return; terminado = true; clearTimeout(reloj); resolver({ codigo, salida, errores }) })
++        hijo.stdin.on('error', () => { /* si Claude Code termina antes de leer todo, el error sale en «close» */ })
++        hijo.stdin.end(entrada, 'utf8')
++    })
++    fs.mkdirSync(CARPETA, { recursive: true })   // carpeta vacía: Claude Code no carga el CLAUDE.md del proyecto
++    return intentar(false).catch((e: any) => {
++        if (process.platform === 'win32' && (e?.code === 'ENOENT' || e?.code === 'EINVAL')) return intentar(true)
++        throw e
++    }).catch((e: any) => {
++        if (e instanceof ErrorClaude) throw e
++        if (e?.code === 'ENOENT' || e?.code === 'EINVAL')
++            throw new ErrorClaude('clave', `No se encontró Claude Code («${claudeConfig.comando}»). Instálelo (https://code.claude.com/docs/en/setup), ejecute «claude» una vez para iniciar sesión, o ponga la ruta de claude.exe en CLAUDE_COMANDO.`)
++        throw new ErrorClaude('otro', String(e?.message ?? e))
++    })
++}
++
++// ¿Está Claude Code instalado y con sesión? `claude auth status` termina con código 0 si hay
++// sesión iniciada. Devuelve null si está listo, o el motivo si no. Se revisa una vez por corrida.
++let sesion: Promise<string | null> | null = null
++export function sesionClaude(): Promise<string | null> {
++    sesion ??= ejecutar(['auth', 'status'], '').then(r => {
++        if (r.codigo === 0) return null
++        const texto = `${r.errores} ${r.salida}`.trim()
++        // Versiones viejas de Claude Code no tienen «auth status»: se pide actualizar.
++        if (/unknown command|unknown option|did you mean|not a valid command/i.test(texto))
++            return 'Esta versión de Claude Code no puede revisar la sesión («claude auth status»). Actualícela con «claude update».'
++        return 'Claude Code no tiene una sesión iniciada en esta computadora. Abra una terminal, ejecute «claude auth login» (o «claude» y luego /login) con la cuenta de su suscripción.'
++    }, (e: any) => e instanceof ErrorClaude ? e.message : String(e?.message ?? e))
++    return sesion
++}
++
++// ¿Está Claude Code instalado? Se revisa una sola vez por corrida.
++let revision: Promise<string> | null = null
++export function versionClaude(): Promise<string> {
++    revision ??= ejecutar(['--version'], '').then(r => {
++        if (r.codigo !== 0) throw clasificarErrorClaude(`${r.errores} ${r.salida}`)
++        return r.salida.trim()
++    })
++    return revision
++}
++
++// Manda el prompt (por la entrada estándar) con las instrucciones del juez como
++// system prompt y devuelve el texto de la respuesta. Sin herramientas, sin MCP,
++// sin guardar la sesión: Claude solo lee y contesta.
++export async function preguntarAClaude(prompt: string, opciones: { sistema?: string } = {}): Promise<string> {
++    await versionClaude()
++    const args = ['-p', '--output-format', 'json', '--model', claudeConfig.modelo,
++        '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--max-turns', '2',
++        ...(opciones.sistema ? ['--system-prompt-file', archivoSistema(opciones.sistema)] : []),
++        ...(claudeConfig.esfuerzo ? ['--effort', claudeConfig.esfuerzo] : [])]
++    const MAX_INTENTOS = 4
++    for (let intento = 1; intento <= MAX_INTENTOS; intento++) {
++        try {
++            const r = await ejecutar(args, prompt)
++            let datos: any = null
++            try { datos = JSON.parse(r.salida.trim().split('\n').filter(Boolean).pop() ?? '') } catch { /* no fue JSON */ }
++            if (!datos) throw clasificarErrorClaude(`${r.errores} ${r.salida}`.trim() || `Claude Code terminó con código ${r.codigo}`)
++            if (datos.is_error || datos.subtype !== 'success') throw clasificarErrorClaude(`${datos.result ?? ''} ${datos.subtype !== 'success' ? datos.subtype ?? '' : ''} ${r.errores}`)
++            consumoClaude.llamadas++
++            const u = datos.usage ?? {}
++            consumoClaude.tokensEntrada += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
++            consumoClaude.tokensSalida += u.output_tokens ?? 0
++            const texto = String(datos.result ?? '').trim()
++            if (!texto) throw new ErrorClaude('otro', 'Claude no devolvió texto')
++            return texto
++        } catch (e: any) {
++            const error = e instanceof ErrorClaude ? e : new ErrorClaude('otro', String(e?.message ?? e))
++            if (!error.reintentable || intento === MAX_INTENTOS) throw error
++            const espera = 5_000 * 2 ** (intento - 1) + Math.floor(Math.random() * 1_000)
++            console.log(`  ⏳ ${error.tipo === '429' ? 'Claude limita solicitudes' : error.tipo === 'timeout' ? 'Claude no contestó a tiempo' : 'Claude sobrecargado'}: reintento en ${Math.round(espera / 1000)} s (${intento}/${MAX_INTENTOS - 1})`)
++            await new Promise(res => setTimeout(res, espera))
++        }
++    }
++    throw new ErrorClaude('otro', 'Claude no respondió tras varios reintentos')
++}
+diff --git /a/scripts/panel/panel.html b/b/scripts/panel/panel.html
+index b756939..8fbeb50 100644
+--- /a/scripts/panel/panel.html
++++ b/b/scripts/panel/panel.html
+@@ -277,7 +277,15 @@
+         </div>
+       </div>
+       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #EDF0F5">
+-        <span class="sub">Compara con los casos que ya están en Jira (solo lectura) · usa Groq: ~5 mil tokens por cada 7 páginas, más la lista de casos.</span>
++        <div style="display:flex;flex-direction:column;gap:6px;flex:1 1 420px">
++          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px" id="g-quien">
++            <b style="font-size:13px">¿Quién genera los casos?</b>
++            <button type="button" class="pildora" data-quien="auto" aria-pressed="true" title="Claude si esta computadora tiene Claude Code con sesión; si no, Groq">Automático</button>
++            <button type="button" class="pildora" data-quien="claude" title="Usa el límite de uso de su plan de Claude">Claude · suscripción</button>
++            <button type="button" class="pildora" data-quien="groq" title="~200,000 tokens al día por clave">Groq</button>
++          </div>
++          <span class="sub" id="g-quien-estado">Compara con los casos que ya están en Jira (solo lectura).</span>
++        </div>
+         <div style="display:flex;flex-wrap:wrap;gap:8px">
+           <button type="button" class="btn grande" id="g-limpiar" title="Quita el documento y la propuesta de este agente para empezar de nuevo (no toca Jira)">Limpiar</button>
+           <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar ficha</button>
+@@ -320,6 +328,14 @@
+         <ul id="g-previa-lista" style="margin:0;padding-left:18px;line-height:1.7"></ul>
+         <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn prim" id="g-confirmar">Confirmar creación en Jira</button><button type="button" class="btn" id="g-cancelar">Cancelar</button></div>
+       </div>
++      <div id="g-act" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borde);padding-top:14px" hidden>
++        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
++          <div><b style="font-size:15px">Actualizar casos que ya están en Jira</b> <span id="g-act-conteo" class="sub"></span><br>
++            <span class="sub">Marque hasta 5 casos de «Puede haber cambiado». Solo cambia el resultado esperado, los criterios del juez y una nota en «Fuente». No cambia el resumen, el estado, los adjuntos ni los comentarios.</span></div>
++          <button type="button" class="btn prim" id="g-act-previa">Actualizar seleccionados en Jira</button>
++        </div>
++        <div id="g-act-caja" class="resumen" hidden></div>
++      </div>
+     </section>
+   </div>
+ 
+@@ -418,7 +434,7 @@
+ const $ = (s) => document.querySelector(s);
+ const $$ = (s) => [...document.querySelectorAll(s)];
+ const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
+-const VERSION = '2026-12-15b';   // debe coincidir con VERSION_PANEL en servidor.mts
++const VERSION = '2026-12-15c';   // debe coincidir con VERSION_PANEL en servidor.mts
+ // Cualquier error de la página se muestra arriba en vez de quedar oculto.
+ window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
+ window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
+@@ -739,7 +755,7 @@ function agregarLinea(texto) {
+ }
+ function conectar() {
+   const fuente = new EventSource('/api/eventos');
+-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); } });
++  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) cargarPropuesta(); } });
+   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
+   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
+ }
+@@ -865,7 +881,73 @@ $('#jira-subir').addEventListener('click', async () => {
+ 
+ 
+ // ---------- generar casos desde un documento ----------
+-const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', confirmarQuitar: '', pagina: 1 };
++const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', confirmarQuitar: '', pagina: 1,
++  // «Editar y actualizar en Jira»: casos de «Puede haber cambiado» marcados (máx. 5), sus textos editados y el paso de confirmación.
++  selAct: new Set(), edAct: {}, actLista: [], actPaso: 0 };
++const MAX_ACTUALIZAR = 5;
++// «¿Quién genera los casos?»: auto | claude | groq (el valor inicial sale de GENERAR_PROVEEDOR en .env.local).
++function dibujarQuien() {
++  const jz = S.estado?.juez;
++  if (jz && !G.quien) G.quien = jz.generarPredeterminado || 'auto';
++  $$('#g-quien .pildora').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quien === (G.quien || 'auto'))));
++  if (!jz) return;
++  const quien = G.quien || 'auto', claude = jz.claude.listo;
++  const efectivo = quien === 'auto' ? (claude ? 'claude' : 'groq') : quien;
++  const aviso = quien === 'claude' && jz.claude.revisado && !claude ? ` · ⚠ ${jz.claude.motivo} El análisis no podrá correr con Claude.` : quien === 'groq' && !jz.groq.listo ? ' · ⚠ Falta GROQ_API_KEY en .env.local.' : '';
++  $('#g-quien-estado').textContent = `Genera: ${efectivo === 'claude' ? `Claude ${jz.claude.modelo} (usa el límite de su plan)` : 'Groq (~5 mil tokens por cada 7 páginas, más la lista de casos)'} · compara con los casos que ya están en Jira (solo lectura)${aviso}`;
++}
++const sinFallaConocida = (t) => String(t || '').replace(/\s*\.?\s*Falla conocida\s*\(?\s*\d+\s*de\s*\d+\s*\)?\.?/gi, '').trim();
++// Texto con que se actualizaría un caso: lo editado en el panel o lo que propone la ficha.
++function actCaso(cambio) {
++  const e = G.edAct[cambio.codigo] || {};
++  return { codigo: cambio.codigo, jira: cambio.jira, esperado: e.esperado ?? sinFallaConocida(cambio.textoDocumento), criterios: e.criterios ?? (cambio.criteriosNuevos || []), fuente: cambio.fuente || '' };
++}
++function abrirActualizar(codigos) {
++  const lista = (G.prop?.cambios || []).filter((c) => codigos.includes(c.codigo)).slice(0, MAX_ACTUALIZAR);
++  if (!lista.length) return;
++  const vacios = lista.filter((c) => !actCaso(c).esperado);
++  if (vacios.length) { avisar(`Escriba el resultado esperado nuevo de: ${vacios.map((c) => c.codigo).join(', ')} (botón «Editar y actualizar»).`); return; }
++  G.actLista = lista.map((c) => c.codigo); G.actPaso = 1; dibujarActualizar();
++  $('#g-act-caja').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
++}
++function dibujarActualizar() {
++  const p = G.prop, caja = $('#g-act-caja');
++  const cambios = p?.cambios || [];
++  $('#g-act').hidden = !cambios.length;
++  if (!cambios.length) return;
++  G.selAct = new Set([...G.selAct].filter((k) => cambios.some((c) => c.codigo === k)));
++  const corriendo = !!S.estado?.ejecucion?.corriendo;
++  $('#g-act-conteo').textContent = `· ${G.selAct.size} de ${MAX_ACTUALIZAR} marcados`;
++  $('#g-act-previa').disabled = !G.selAct.size || corriendo;
++  $('#g-act-previa').textContent = G.selAct.size ? `Actualizar ${G.selAct.size} seleccionado${G.selAct.size === 1 ? '' : 's'} en Jira` : 'Actualizar seleccionados en Jira';
++  const lista = cambios.filter((c) => G.actLista.includes(c.codigo)).map(actCaso);
++  caja.hidden = !G.actPaso || !lista.length;
++  if (caja.hidden) return;
++  const cancelar = el('button', { type: 'button', className: 'btn', textContent: G.actPaso === 2 ? 'No' : 'Cancelar' });
++  cancelar.addEventListener('click', () => { G.actPaso = 0; dibujarActualizar(); });
++  if (G.actPaso === 1) {
++    const seguir = el('button', { type: 'button', className: 'btn prim', textContent: 'Continuar' });
++    seguir.addEventListener('click', () => { G.actPaso = 2; dibujarActualizar(); });
++    caja.replaceChildren(el('b', { textContent: `Se actualizarán ${lista.length} Sub Test${lista.length === 1 ? '' : 's'} en Jira (${p.te}):` }),
++      el('ul', { style: 'margin:0;padding-left:18px;line-height:1.6' }, ...lista.map((c) => el('li', {},
++        el('b', { textContent: `${c.codigo} · ${c.jira}` }), el('br'), el('span', { className: 'sub', textContent: 'Resultado esperado nuevo: ' }), c.esperado,
++        c.criterios.length ? el('ol', { style: 'margin:2px 0 6px;padding-left:20px' }, ...c.criterios.map((x) => el('li', { textContent: x }))) : el('div', { className: 'sub', textContent: '(sin criterios: el juez los saca del resultado esperado)' })))),
++      el('span', { className: 'sub', textContent: 'Solo cambia el resultado esperado, los criterios y una nota en «Fuente» con la fecha, quién lo actualizó y el texto anterior.' }),
++      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, seguir, cancelar));
++  } else {
++    const si = el('button', { type: 'button', className: 'btn prim', textContent: 'Sí, actualizar en Jira' });
++    si.addEventListener('click', async () => {
++      try {
++        await api('/api/generar/actualizar', { agente: G.agente, casos: lista.map((c) => ({ codigo: c.codigo, esperado: c.esperado, criterios: c.criterios })), confirmar: true, seguro: true });
++        G.actPaso = 0; G.actLista = []; G.selAct.clear(); $('#consola-curso').textContent = ''; abrir('curso');
++      } catch (e) { avisar(e.message); }
++    });
++    caja.replaceChildren(el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
++        el('b', { textContent: '¿Está seguro de que se actualice en Jira?' }), el('br'),
++        `${lista.map((c) => `${c.codigo} · ${c.jira}`).join(', ')}. Esta acción cambia ${lista.length === 1 ? 'el Sub Test' : 'los Sub Tests'} en Jira.`),
++      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, cancelar));
++  }
++}
+ const CATEGORIAS_CASO = ['Razonamiento', 'Uso de herramientas', 'Seguridad y rendimiento', 'Memoria y contexto', 'Comportamiento', 'Prueba de clarificación'];
+ // De dónde sale cada caso nuevo: la ficha (caso sugerido, tal cual), propuesto con la ficha o con el documento adicional.
+ const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], propuesto: ['NUEVO', 'Nuevo'] };
+@@ -892,7 +974,7 @@ async function cargarPropuesta() {
+   const p = await api('/api/generar/propuesta?agente=' + encodeURIComponent(G.agente)).catch(() => ({}));
+   const nueva = p && p.generado && (!G.prop || G.prop.generado !== p.generado);
+   G.prop = p && p.generado ? p : null;
+-  if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; }
++  if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; G.selAct = new Set(); G.edAct = {}; G.actLista = []; G.actPaso = 0; }
+   else if (G.prop) depurarSeleccion();
+   dibujarGenerar();
+ }
+@@ -922,6 +1004,7 @@ async function quitarDePropuesta(codigos) {
+   } catch (e) { avisar(e.message); }
+ }
+ function dibujarGenerar() {
++  dibujarQuien();
+   const cont = $('#g-agentes'); cont.replaceChildren();
+   for (const a of S.agentes) {
+     const b = el('button', { type: 'button', className: 'pildora', textContent: a.nombre, style: 'font-size:13px;font-weight:600;padding:8px 12px' });
+@@ -947,7 +1030,7 @@ function dibujarGenerar() {
+   $('#g-propuesta').hidden = $('#g-crear').hidden = !p;
+   if (!p) return;
+   const deFicha = (p.nuevos || []).filter((c) => c.origen === 'ficha').length, propuestos = p.nuevos.length - deFicha;
+-  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
++  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · ${p.generadoCon || 'Groq'}: ${Number(p.tokens || 0).toLocaleString('es')} tokens${(p.actualizados || []).length ? ` · ${p.actualizados.length} actualizado/s en Jira desde esta propuesta` : ''}. Los casos existentes solo se cambian con «Editar y actualizar en Jira» (doble confirmación).`;
+   const porCat = Object.fromEntries(CATEGORIAS_CASO.map((c) => [c, (p.nuevos || []).filter((x) => caso(x).categoria === c).length]));
+   $('#g-cobertura').replaceChildren(el('b', { textContent: 'Cobertura por categoría: ' }), ...CATEGORIAS_CASO.flatMap((c, i) => [i ? ' · ' : '', el('span', { textContent: `${c} ${porCat[c]}`, style: porCat[c] ? '' : 'color:var(--mal);font-weight:600' })]));
+   // Casos que el usuario eliminó antes y que el nuevo análisis volvió a traer: ¿se vuelven a cargar?
+@@ -1011,9 +1094,16 @@ function dibujarGenerar() {
+   pagG.replaceChildren(...(todasFilas.length ? [el('span', { textContent: `Mostrando ${desdeG + 1}–${Math.min(desdeG + G_POR_PAGINA, todasFilas.length)} de ${todasFilas.length} casos` }), btnsG] : []));
+   $('#g-filas').replaceChildren(...(filas.length ? filas.map((c) => {
+     const nuevo = c.tipo === 'NUEVO', eliminado = c.tipo === 'ELIMINADO';
+-    const caja = el('input', { type: 'checkbox', checked: nuevo && G.sel.has(c.codigo), disabled: !nuevo, ariaLabel: nuevo ? 'Crear ' + c.codigo : eliminado ? c.codigo + ' está eliminado: restáurelo para crearlo' : c.codigo + ' ya existe en Jira' });
+-    caja.addEventListener('change', () => { caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
+-    const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
++    const esCambio = c.tipo === 'CAMBIO';
++    const caja = el('input', { type: 'checkbox', checked: nuevo ? G.sel.has(c.codigo) : esCambio && G.selAct.has(c.codigo), disabled: !nuevo && !esCambio, ariaLabel: nuevo ? 'Crear ' + c.codigo : esCambio ? 'Actualizar ' + c.codigo + ' en Jira' : c.codigo + ' está eliminado: restáurelo para crearlo' });
++    caja.addEventListener('change', () => {
++      if (esCambio) {
++        if (caja.checked && G.selAct.size >= MAX_ACTUALIZAR) { caja.checked = false; avisar(`Se actualizan como máximo ${MAX_ACTUALIZAR} casos por vez. Actualice estos y luego marque los siguientes.`, 'info'); return; }
++        caja.checked ? G.selAct.add(c.codigo) : G.selAct.delete(c.codigo); G.actPaso = 0; dibujarGenerar(); return;
++      }
++      caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar();
++    });
++    const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : esCambio ? 'Editar y actualizar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
+     ver.addEventListener('click', () => { G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+     // Eliminar: quita el caso de la propuesta (no de Jira), con confirmación en la misma fila.
+     const botones = el('div', { style: 'display:flex;flex-direction:column;gap:4px;align-items:stretch' }, ver);
+@@ -1057,6 +1147,7 @@ function dibujarGenerar() {
+       el('td', { className: 'sub', style: 'max-width:120px;overflow-wrap:anywhere;font-size:12px', textContent: c.fuente || '—', title: c.fuente || '' }), el('td', {}, botones));
+   }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: G.filtro === 'eliminados' ? 'No hay casos eliminados en esta propuesta.' : 'La propuesta no trae casos para este filtro.' }))]));
+   dibujarEditor();
++  dibujarActualizar();
+   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
+   $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${S.agentes.find((x) => x.clave === G.agente)?.te || p.te})` : 'Marque al menos un caso nuevo';
+   // El Test Execution puede haberse creado después del análisis: manda el del agente actual.
+@@ -1079,7 +1170,18 @@ function dibujarEditor() {
+       el('div', { className: 'dos' },
+         el('div', { className: 'tarjeta', style: 'padding:12px;gap:6px' }, el('span', { className: 'sub', textContent: `Hoy en Jira (${cambio.jira})` }), el('span', { textContent: cambio.esperadoJira || '(sin resultado esperado)' })),
+         el('div', { className: 'tarjeta', style: 'padding:12px;gap:6px' }, el('span', { className: 'sub', style: 'color:var(--av)', textContent: `Lo que dice ahora el documento (${cambio.fuente || p.documento})` }), el('span', { textContent: cambio.textoDocumento || '—' }))),
+-      el('span', { className: 'sub', textContent: 'El panel no edita casos existentes. Si el cambio aplica, actualícelo usted en Jira.' }));
++      (() => {
++        const a = actCaso(cambio);
++        const esp = el('textarea', { rows: 3, value: a.esperado });
++        esp.addEventListener('input', () => { G.edAct[cambio.codigo] = { ...(G.edAct[cambio.codigo] || {}), esperado: esp.value }; G.actPaso = 0; dibujarActualizar(); });
++        const cri = el('textarea', { rows: 4, value: a.criterios.join('\n') });
++        cri.addEventListener('input', () => { G.edAct[cambio.codigo] = { ...(G.edAct[cambio.codigo] || {}), criterios: cri.value.split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean) }; G.actPaso = 0; dibujarActualizar(); });
++        const uno = el('button', { type: 'button', className: 'btn prim', textContent: 'Actualizar este caso en Jira', disabled: !!S.estado?.ejecucion?.corriendo });
++        uno.addEventListener('click', () => abrirActualizar([cambio.codigo]));
++        return el('div', { style: 'display:flex;flex-direction:column;gap:10px' },
++          el('div', { className: 'dos' }, el('label', { className: 'campo' }, 'Resultado esperado nuevo (puede editarlo)', esp), el('label', { className: 'campo' }, 'Criterios del juez nuevos (uno por línea)', cri)),
++          el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, uno, el('span', { className: 'sub', textContent: 'Pide doble confirmación antes de cambiar nada en Jira. Para varios a la vez, márquelos en la lista (hasta 5).' })));
++      })());
+     return;
+   }
+   const c = caso(nuevo);
+@@ -1179,7 +1281,7 @@ $('#g-analizar').addEventListener('click', async () => {
+       if (!ra.ok) throw new Error(`Documento adicional: ${da.error || `Error ${ra.status}`}`);
+       extra = `&adicional=${encodeURIComponent(da.archivo)}&nombreAdicional=${encodeURIComponent(G.adicional.name)}`;
+     }
+-    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}${extra}`, { method: 'POST', body: G.archivo });
++    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}&quien=${encodeURIComponent(G.quien || 'auto')}${extra}`, { method: 'POST', body: G.archivo });
+     const d = await r.json().catch(() => ({}));
+     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+     $('#consola-curso').textContent = ''; abrir('curso');
+@@ -1196,6 +1298,8 @@ $('#g-previa').addEventListener('click', () => {
+   $('#g-previa-caja').hidden = false;
+ });
+ $('#g-cancelar').addEventListener('click', () => { $('#g-previa-caja').hidden = true; });
++$('#g-act-previa').addEventListener('click', () => abrirActualizar([...G.selAct]));
++$$('#g-quien .pildora').forEach((b) => b.addEventListener('click', () => { G.quien = b.dataset.quien; dibujarQuien(); }));
+ $('#g-confirmar').addEventListener('click', async () => {
+   try {
+     await api('/api/generar/crear', { agente: G.agente, casos: marcadosParaCrear(), confirmar: true });
+diff --git /a/scripts/panel/servidor.mts b/b/scripts/panel/servidor.mts
+index bad8c43..5346f24 100644
+--- /a/scripts/panel/servidor.mts
++++ b/b/scripts/panel/servidor.mts
+@@ -433,15 +433,16 @@ function revisarClaude(): Promise<void> {
+ function juezActual(refrescar = false) {
+     if (refrescar || !estadoClaude || Date.now() - estadoClaude.hora > 120_000) void revisarClaude()
+     const pedido = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.JUEZ_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
++    const generar = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.GENERAR_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
+     return {
+-        predeterminado: pedido,
++        predeterminado: pedido, generarPredeterminado: generar,
+         claude: { listo: !!estadoClaude?.listo, revisado: !!estadoClaude, motivo: estadoClaude?.motivo ?? 'Revisando Claude Code…', modelo: process.env.CLAUDE_MODELO || 'sonnet' },
+         groq: { listo: !!(process.env.GROQ_API_KEY || '').trim(), modelo: process.env.GROQ_MODEL || 'openai/gpt-oss-120b' }
+     }
+ }
+ 
+ // ---------- servidor ----------
+-const VERSION_PANEL = '2026-12-15b'   // debe coincidir con VERSION en panel.html
++const VERSION_PANEL = '2026-12-15c'   // debe coincidir con VERSION en panel.html
+ const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+ 
+ const servidor = http.createServer(async (req, res) => {
+@@ -537,7 +538,10 @@ const servidor = http.createServer(async (req, res) => {
+                 if (!archivoAdicional.startsWith(`${agente.clave}-`) || nombreSeguro(archivoAdicional) !== archivoAdicional || !fs.existsSync(rutaAdicional)) return responder(res, 400, { error: 'No encuentro el documento adicional: vuelva a elegirlo.' })
+                 adicional = ` --adicional "${rutaAdicional}" --nombre-adicional "${nombreSeguro(url.searchParams.get('nombreAdicional') || archivoAdicional)}"`
+             }
+-            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, {}, 0, agente.nombre)
++            // Quién genera los casos (selector del panel): auto | claude | groq.
++            const quien = String(url.searchParams.get('quien') || '')
++            const envGenera: Record<string, string> = ['auto', 'claude', 'groq'].includes(quien) ? { GENERAR_PROVEEDOR: quien } : {}
++            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, envGenera, 0, agente.nombre)
+             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+         }
+ 
+@@ -613,6 +617,34 @@ const servidor = http.createServer(async (req, res) => {
+             fs.writeFileSync(archivo, JSON.stringify(prop, null, 2))
+             return responder(res, 200, prop)
+         }
++        // «Editar y actualizar en Jira» (casos de «Puede haber cambiado»): máximo 5 por vez y con doble
++        // confirmación en el panel (vista previa + «¿Está seguro de que se actualice en Jira?»).
++        if (url.pathname === '/api/generar/actualizar') {
++            const agente = agentes().find(a => a.clave === d.agente)
++            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
++            if (!agente.te) return responder(res, 400, { error: `${agente.nombre} no tiene Test Execution en Jira.` })
++            if (d.confirmar !== true || d.seguro !== true) return responder(res, 400, { error: 'Falta la doble confirmación.' })
++            if (Array.isArray(d.casos) && d.casos.length > 5) return responder(res, 400, { error: 'Se actualizan como máximo 5 casos por vez.' })
++            const propuesta = leerJson(path.join(GENERAR, `propuesta-${agente.clave}.json`), {})
++            const permitidos = new Map<string, any>((propuesta.cambios ?? []).map((c: any) => [c.codigo, c]))
++            const casos = (Array.isArray(d.casos) ? d.casos : []).filter((c: any) => permitidos.has(c?.codigo)).map((c: any) => {
++                const p = permitidos.get(c.codigo)
++                return {
++                    codigo: p.codigo, jira: p.jira,
++                    esperado: String(c.esperado || '').trim().slice(0, 2000),
++                    criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6),
++                    fuente: String(p.fuente || ''), esperadoAntes: String(p.esperadoJira || '')
++                }
++            }).filter((c: any) => c.jira && c.esperado)
++            if (!casos.length) return responder(res, 400, { error: 'Elija al menos un caso de «Puede haber cambiado» con resultado esperado.' })
++            if (casos.length > 5) return responder(res, 400, { error: 'Se actualizan como máximo 5 casos por vez.' })
++            fs.mkdirSync(GENERAR, { recursive: true })
++            const archivo = path.join(GENERAR, `actualizar-${agente.clave}.json`)
++            fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), casos }, null, 2))
++            const e = iniciar(`Actualizar ${casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --actualizar "${archivo}" --confirmar`, {}, 0, agente.nombre)
++            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
++        }
++
+         if (url.pathname === '/api/generar/crear') {
+             // Solo llega aquí después de la vista previa y de «Confirmar creación en Jira».
+             const agente = agentes().find(a => a.clave === d.agente)
+diff --git /a/test/utils/claude/cliente.ts b/b/test/utils/claude/cliente.ts
+index 0f14bcb..4ec2131 100644
+--- /a/test/utils/claude/cliente.ts
++++ b/b/test/utils/claude/cliente.ts
+@@ -1,3 +1,5 @@
++// Hay una COPIA de este archivo en scripts/lib/claude-cliente.mts (la usa «Generar casos»).
++// Si cambia uno, cambie el otro igual.
+ import { spawn } from 'child_process'
+ import crypto from 'crypto'
+ import dotenv from 'dotenv'

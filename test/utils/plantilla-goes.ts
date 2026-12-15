@@ -25,7 +25,7 @@ export interface DatosReporte {
     fecha: string               // 25/11/2026
     elaboradoPor: string        // Leyla Guzmán
     tituloEncabezado: string    // QA - Casos de prueba · Agente Crea tu SAS
-    pie: string                 // Productos Internos - QA · Gemini Enterprise
+    pie: string                 // Trámites Internos - QA · Gemini Enterprise
     bloques: Bloque[]
 }
 
@@ -71,7 +71,7 @@ export async function generarConPlantilla(rutaPlantilla: string, datos: DatosRep
 
     // 1. Portada: quitar corchetes y llenar la tabla.
     doc = reemplazarParrafos(doc, [
-        { viejo: '[PRODUCTOS INTERNOS - QA]', nuevo: 'PRODUCTOS INTERNOS - QA' },
+        { viejo: '[PRODUCTOS INTERNOS - QA]', nuevo: 'TRÁMITES INTERNOS - QA' },
         { viejo: '[AGENTE GEMINI ENTERPRISE]', nuevo: 'AGENTE GEMINI ENTERPRISE' },
         { viejo: '[QA - CASOS DE PRUEBA]', nuevo: 'QA - CASOS DE PRUEBA' },
         { viejo: '[AGENTE CREA TU SAS ]', nuevo: datos.proyecto, limpiarFormato: true },

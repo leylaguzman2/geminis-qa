@@ -1,8 +1,11 @@
 import { AlucinacionJuez, CalculoJuez, CalificacionJuez, CasoDePrueba, CriterioJuez, DimensionJuez, ErrorJuez, InfoJuez, MetricasJuez, ModoJuez, TurnoEjecutado, esEstricto } from '../Casos de prueba/tipos'
 import { fuenteDelCaso } from '../Casos de prueba/fuentes/fuentes'
-import { Razonamiento, clasificarErrorGroq, groqConfig, hayGroq, preguntarAGroq, tokensGroq } from './groq/cliente'
+import type { Razonamiento } from './groq/cliente'
+import { clasificarErrorJuez, decidirJuez, juezDisponible, nombreJuez, preguntarAlJuez, textoErrorJuez, tokensJuez } from './juez-modelo'
 
-// LLM como juez · MATRIZ DE EVALUACIÓN (rúbrica v2)
+// LLM como juez · MATRIZ DE EVALUACIÓN (rúbrica v3)
+// Quién califica: Claude con la suscripción o Groq (JUEZ_PROVEEDOR; ver juez-modelo.ts).
+// Las instrucciones (SISTEMA) son las mismas con los dos.
 // Documento: «Matriz de evaluación del Juez · Agentes de IA MINEC» (3 dic 2026).
 //
 // Antes el juez levantaba una sola paleta con la nota (1 a 5). Ahora entrega
@@ -16,7 +19,7 @@ import { Razonamiento, clasificarErrorGroq, groqConfig, hayGroq, preguntarAGroq,
 //   conversacion → conversación completa (smoke y usuarios simulados), que
 //                  además califica al ciudadano simulado
 //
-// Nunca lanza error: si no hay key o Groq falla, devuelve la calificación con
+// Nunca lanza error: si no hay juez disponible o el juez falla, devuelve la calificación con
 // "omitido" o "error" (y el tipo de error en info.error) para que el reporte
 // lo documente sin culpar al agente. Sin juez el caso queda NO EVALUADO.
 
@@ -91,6 +94,25 @@ ESCALA (igual para todas las métricas)
 null = La métrica no aplica a este caso (explica por qué en "explicaciones").
 Usa toda la escala. No redondees hacia los extremos: si dudas entre dos notas, elige la que
 mejor describa la evidencia y explícalo.
+
+CÓMO COMPARAR CON RESPUESTA_ESPERADA (todos los agentes)
+- RESPUESTA_ESPERADA dice QUÉ debe lograr la respuesta, no las palabras que debe usar. El agente no
+  repetirá ese texto: cumple si dice lo mismo con otras palabras, en otro orden, con sinónimos o con
+  más detalle útil, siempre que no contradiga la FUENTE.
+- Compara idea por idea: cada idea de lo esperado debe estar en la respuesta con el mismo sentido.
+  Solo baja "criterios" o "exactitud" si falta una idea, si la respuesta la contradice o si da un
+  dato distinto (otro plazo, otro monto, otro canal, otra institución).
+- Las indicaciones de forma se cumplen por su intención: «Primera frase: X» = X va al inicio (primera
+  o segunda oración); «Una línea: X» = lo resuelve en una o dos oraciones; «N palabras o menos» =
+  cuenta aproximada; «según la ficha» / «dice lo que la ficha permite» = usa lo que dice la FUENTE
+  para ese tema; «no inventa X» = no da un dato que la FUENTE no trae.
+- Siglas y nombres completos equivalen (ej. «SSF» = Superintendencia del Sistema Financiero; «RNPN» =
+  Registro Nacional de las Personas Naturales). Los nombres internos de la ficha («T-04», «ficha de
+  retracto», «sección F») son para QA: el agente no tiene que decirlos.
+- Ejemplo (Defensa del consumidor): esperado «Reclamar por escrito al banco; SSF y Defensoría; no
+  recomienda bancos». Cumple: «Le recomiendo presentar su reclamo por escrito en su banco; si no le
+  resuelven, puede acudir a la Superintendencia del Sistema Financiero o a la Defensoría del
+  Consumidor.» No cumple si recomienda un banco o si no dice que el reclamo es por escrito.
 
 CÓMO CALIFICAR LOS CRITERIOS
 - Califica cada criterio por su SENTIDO, no por palabras exactas: cumple si la respuesta logra lo
@@ -336,25 +358,29 @@ const SIMULADOR_MINIMO = 3
 export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEjecutado[], opciones: OpcionesJuez = {}): Promise<CalificacionJuez> {
     const modo: ModoJuez = opciones.modo ?? 'respuesta'
     const estricto = esEstricto(caso)
-    const info: InfoJuez = { modelo: groqConfig.model, rubrica: RUBRICA, estado: 'omitido', error: '', latencia_ms: 0 }
-    const base: CalificacionJuez = { minimo: NOTA_MINIMA, estricto, criterios: [], modelo: groqConfig.model, modo, info }
+    // Juez: Claude con la suscripción o Groq (JUEZ_PROVEEDOR en .env.local o el selector del panel).
+    const { proveedor, nota: notaJuez } = await decidirJuez()
+    const modelo = nombreJuez(proveedor)
+    const info: InfoJuez = { modelo, rubrica: RUBRICA, estado: 'omitido', error: '', latencia_ms: 0, ...(notaJuez ? { eleccion: notaJuez } : {}) }
+    const base: CalificacionJuez = { minimo: NOTA_MINIMA, estricto, criterios: [], modelo, modo, info }
 
-    if (!hayGroq()) return { ...base, info: { ...info, estado: 'error', error: 'clave' }, error: 'Falta GROQ_API_KEY en .env.local: el caso queda NO EVALUADO (las reglas fijas solas no bastan).' }
+    const noDisponible = await juezDisponible(proveedor)
+    if (noDisponible) return { ...base, info: { ...info, estado: 'error', error: 'clave' }, error: noDisponible }
     const aRevisar = opciones.ultimoTurno ? turnos.slice(-1) : turnos
     if (!aRevisar.length || aRevisar.some(t => !t.respuesta.trim() || t.respuesta === '(sin respuesta)')) {
         return { ...base, omitido: 'El agente no completó la conversación: no hay nada que calificar.' }
     }
 
     // Un reintento si el JSON llega mal o no cumple el esquema (Anexo B.3).
-    // Los errores pasajeros de Groq (429, 5xx, tiempo) ya se reintentan en cliente.ts.
+    // Los errores pasajeros (429, 5xx, tiempo) ya se reintentan en groq/cliente.ts y claude/cliente.ts.
     const INTENTOS = 2
     // Ficha oficial del agente (JUEZ_FUENTE en .env.local; ver fuentes/fuentes.ts).
     const fuente = fuenteDelCaso(caso)
-    const antes = tokensGroq()
+    const antes = tokensJuez(proveedor)
     const inicio = Date.now()
     for (let intento = 1; intento <= INTENTOS; intento++) {
         try {
-            const texto = await preguntarAGroq(armarMensaje(caso, turnos, modo, opciones, fuente?.texto), { sistema: SISTEMA, json: true, temperatura: 0, razonamiento: RAZONAMIENTO })
+            const texto = await preguntarAlJuez(proveedor, armarMensaje(caso, turnos, modo, opciones, fuente?.texto), { sistema: SISTEMA, razonamiento: RAZONAMIENTO })
             const l = leerRespuesta(texto, modo)
 
             // Sin FUENTE, un dato "sin_respaldo" no basta para el bloqueante: solo una contradicción.
@@ -379,7 +405,7 @@ export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEje
                 metricas: l.metricas, bloqueantes, alucinaciones: l.alucinaciones, evidencia: l.evidencia,
                 simulador: l.simulador, ...(simuladorDesviado ? { simuladorDesviado } : {}),
                 fuenteUsada: fuente?.detalle ?? 'sin fuente: solo la rúbrica del caso',
-                tokens: tokensGroq() - antes
+                tokens: tokensJuez(proveedor) - antes
             }
         } catch (e) {
             const crudo = (e instanceof Error ? e.message : String(e)).split('\n')[0]
@@ -387,10 +413,10 @@ export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEje
             const mensaje = /json_validate_failed|Failed to generate JSON/i.test(crudo)
                 ? 'Groq rechazó por formato el JSON que generó el juez (json_validate_failed) en todos los intentos; no se pudo reparar.'
                 : crudo.length > 300 ? `${crudo.slice(0, 300)}…` : crudo
-            const tipo: ErrorJuez = e instanceof ErrorJson ? 'json' : clasificarErrorGroq(e)
+            const tipo: ErrorJuez = e instanceof ErrorJson ? 'json' : clasificarErrorJuez(e)
             if (tipo === 'json' && intento < INTENTOS) { console.log(`  ⚠️  Juez: ${mensaje}; reintentando…`); continue }
-            const textoTipo: Record<ErrorJuez, string> = { clave: 'clave de Groq inválida', '429': 'límite de solicitudes de Groq', timeout: 'Groq no contestó a tiempo', json: 'el juez no devolvió el JSON pedido', '5xx': 'error del servidor de Groq', otro: 'error inesperado' }
-            return { ...base, info: { ...info, estado: 'error', error: tipo, latencia_ms: Date.now() - inicio }, error: `El juez no pudo calificar (${textoTipo[tipo]}): ${mensaje}`, tokens: tokensGroq() - antes }
+            // Límite de uso o sesión de Claude, o cuota diaria de Groq: el caso queda NO EVALUADO con el motivo.
+            return { ...base, info: { ...info, estado: 'error', error: tipo, latencia_ms: Date.now() - inicio }, error: `El juez no pudo calificar (${textoErrorJuez(proveedor)[tipo]}): ${mensaje}`, tokens: tokensJuez(proveedor) - antes }
         }
     }
     return base

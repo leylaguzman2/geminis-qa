@@ -30,7 +30,7 @@ async function guardarEvidencia(page: Page, nombre: string) {
     fs.writeFileSync(`${CARPETA}/${nombre}-aria.yml`, await page.locator('body').ariaSnapshot())
 }
 
-test.describe('Geminys - Exploración del chat de los agentes @explorar', () => {
+test.describe('Geminis - Exploración del chat de los agentes @explorar', () => {
 
     for (const [clave, agente] of Object.entries(AGENTES)) {
         test(`Abrir "${agente.nombre}", enviar un saludo y capturar el chat`, async ({ page }) => {

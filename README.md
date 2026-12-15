@@ -1,4 +1,4 @@
-# Geminys QA
+# Geminis QA
 
 Validación automatizada (Playwright + TypeScript) de los agentes de IA del sitio
 **https://piloto-qa.geminisv.com**:

@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { guardarFichaJuez } from './lib/ficha-juez.mts'
+import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaude } from './lib/claude-cliente.mts'
 
 // Genera casos de prueba a partir de un documento (PDF o Word) y, solo si se
 // confirma, los crea como Sub Tests en Jira (npm run generar).
@@ -31,6 +32,9 @@ import { guardarFichaJuez } from './lib/ficha-juez.mts'
 //   2) Crear en Jira (lo usa el panel después de su vista previa):
 //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json            (vista previa)
 //      npm run generar -- --agente finanzas --crear .panel/generar/crear-finanzas.json --confirmar (crea)
+//      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json            (vista previa)
+//      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json --confirmar (actualiza en Jira, máx. 5)
+//      npm run generar -- --agente consumidor --listar-jira   (lee los casos ya creados en Jira, solo lectura)
 //      → crea SOLO Sub Tests nuevos (tipo «Sub Test Execution») bajo el Test
 //        Execution del agente, con el mismo formato de los existentes.
 //        Nunca cambia estados, ni edita ni borra issues existentes.
@@ -159,14 +163,14 @@ function adfATexto(nodo: any): string {
     return hijos
 }
 
-type Existente = { clave: string, codigo: string, mensaje: string, grupo: string, esperado: string }
+type Existente = { clave: string, codigo: string, mensaje: string, grupo: string, esperado: string, estado: string }
 // Sub Tests que ya tiene el Test Execution (solo lectura).
 async function existentes(te: string): Promise<Existente[]> {
     const lista: Existente[] = []
     let token = ''
     do {
         const jql = encodeURIComponent(`parent = ${te} ORDER BY key ASC`)
-        const r = await jira(`/rest/api/3/search/jql?jql=${jql}&fields=summary,description&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`)
+        const r = await jira(`/rest/api/3/search/jql?jql=${jql}&fields=summary,description,status&maxResults=100${token ? `&nextPageToken=${encodeURIComponent(token)}` : ''}`)
         if (!r.ok) salir(`Jira respondió ${r.status} al leer los Sub Tests de ${te}.`)
         const d: any = await r.json()
         for (const i of d.issues ?? []) {
@@ -174,11 +178,69 @@ async function existentes(te: string): Promise<Existente[]> {
             const m = resumen.match(/^\s*([A-Z]+(?:-[A-Z]+)?-\d+)\s*\|\s*(.+?)\s*(?:\(([^()]+)\))?\s*$/)
             const desc = adfATexto(i.fields?.description)
             const esperado = (desc.match(/## Resultado esperado\s*\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? '').split(/\n?Fuente:/)[0].trim()
-            lista.push({ clave: i.key, codigo: m?.[1] ?? '', mensaje: m?.[2] ?? resumen, grupo: m?.[3] ?? '', esperado })
+            lista.push({ clave: i.key, codigo: m?.[1] ?? '', mensaje: m?.[2] ?? resumen, grupo: m?.[3] ?? '', esperado, estado: String(i.fields?.status?.name ?? '') })
         }
         token = d.isLast === false ? d.nextPageToken ?? '' : ''
     } while (token)
     return lista
+}
+
+// Casos YA CREADOS en Jira, para editarlos desde el panel («Casos ya creados en Jira»).
+// Se guardan en .panel/generar/jira-<agente>.json (solo lectura de Jira). «fichas» = casos de la sección F
+// de la ficha que preguntan lo mismo (si se analizó la ficha).
+const esPasado = (estado: string) => /^\s*pasado\s*$/i.test(estado || '')
+function separarCriterios(texto: string): { esperado: string, criterios: string[] } {
+    const [esperado, resto = ''] = String(texto ?? '').split(/\n?\s*Criterios del juez:?\s*/i)
+    const criterios = [...resto.matchAll(/^\s*\d+[.)]\s*(.+?)\s*$/gm)].map(m => m[1])
+    return { esperado: esperado.trim(), criterios }
+}
+// «ficha»: el texto que le corresponde según la ficha (para la edición masiva): caso de la sección F con el
+// que coincide (igual, revisado por el modelo o parecido) o, sin caso F, lo que dice el tema de la sección E.
+type SegunFicha = { id: string, pregunta?: string, esperado: string, criterios: string[], tema?: string, como: 'igual' | 'revisión' | 'parecido' | 'tema', puntos: number, cambiarPregunta?: boolean }
+function guardarListaJira(clave: string, te: string, ya: Existente[], fichas: Map<string, Set<string>> = new Map(), segun: Map<string, SegunFicha> = new Map(), analizado = '') {
+    const casos = ya.map(e => ({
+        codigo: e.codigo, jira: e.clave, pregunta: e.mensaje, grupo: e.grupo, estado: e.estado,
+        conversacion: e.mensaje.includes(' / '), ...separarCriterios(e.esperado),
+        ...(fichas.get(e.clave)?.size ? { fichas: [...fichas.get(e.clave)!].sort() } : {}),
+        ...(segun.get(e.clave) ? { ficha: segun.get(e.clave) } : {})
+    }))
+    fs.mkdirSync(CARPETA, { recursive: true })
+    // «analizado»: cuándo se comparó con la ficha (al «Analizar ficha»); «Leer de Jira» lo conserva.
+    fs.writeFileSync(path.join(CARPETA, `jira-${clave}.json`), JSON.stringify({ leido: new Date().toISOString(), ...(analizado ? { analizado } : {}), te, casos }, null, 2))
+}
+async function listarJira(clave: string) {
+    const agente = AGENTES[clave]
+    if (!agente.te) salir(`${agente.nombre} no tiene Test Execution en Jira.`)
+    console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
+    const ya = await existentes(agente.te)
+    // Se conservan los casos de la ficha (y su texto) que se encontraron al analizar.
+    const fichas = new Map<string, Set<string>>(), segun = new Map<string, SegunFicha>()
+    let analizado = ''
+    try {
+        const antes = JSON.parse(fs.readFileSync(path.join(CARPETA, `jira-${clave}.json`), 'utf8'))
+        analizado = antes.analizado ?? ''
+        for (const c of antes.casos ?? []) {
+            if (c.fichas?.length) fichas.set(c.jira, new Set(c.fichas))
+            if (c.ficha) segun.set(c.jira, c.ficha)
+        }
+    } catch { /* primera vez */ }
+    guardarListaJira(clave, agente.te, ya, fichas, segun, analizado)
+    const pasados = ya.filter(e => esPasado(e.estado)).length
+    console.log(`✅ ${ya.length} caso/s en Jira · ${ya.length - pasados} se pueden editar · ${pasados} en PASADO (no se editan)`)
+}
+// ¿La pregunta de la ficha es la misma que la de un caso de Jira, aunque esté escrita distinto?
+// («cuantos dias tengo para reclamar la garantia de una tele» ≈ «¿Cuánto tiempo tengo para reclamar la garantía de mi televisor?»)
+const SINONIMOS: Record<string, string> = { tele: 'televisor', tv: 'televisor', refri: 'refrigeradora', refrigerador: 'refrigeradora', cel: 'celular', dias: 'tiempo', plazo: 'tiempo' }
+const VACIAS_PREGUNTA = new Set('de la el los las un una unos unas y o a en por para con sin que q mi mis me te se lo le les su sus es son al del ya no si como cual cuanto cuantos cuanta que hago hacer debo puedo puede quiero tengo yo usted vos tu decime dime donde cuando hace esta este eso esto muy mas pero porque ahora'.split(' '))
+function raicesPregunta(t: string) {
+    return new Set(normal(t).split(' ').map(p => SINONIMOS[p] ?? p).filter(p => p.length > 2 && !VACIAS_PREGUNTA.has(p) && !/^\d+$/.test(p)).map(p => p.slice(0, 5)))
+}
+function mismaPregunta(a: string, b: string): number {
+    const x = raicesPregunta(a), y = raicesPregunta(b)
+    if (x.size < 2 || y.size < 2) return 0
+    let comun = 0
+    for (const p of x) if (y.has(p)) comun++
+    return comun / Math.min(x.size, y.size)
 }
 
 // ---------- Groq ----------
@@ -280,6 +342,47 @@ Los IDs del banco de casos que van junto al ID (ej. «O01», «O06O07», «CAS02
 parte de la pregunta. El texto viene de un PDF con columnas: una celda puede seguir en la línea siguiente.
 JSON: {"sugeridos":[{"id":"","pregunta":"","esperado":"","grupo":"","tema":"","categoria":"","criterios":[""],"critico":false,"pendiente":""}]}`
 
+// Reglas nuevas del 15-dic-2026 (tema de la sección E, «pendiente» sin corchetes, no repetir la sección F,
+// revisar los casos viejos de Jira, esperado tal cual de la fila de la sección F y «Falla conocida» fuera del
+// caso). Por ahora SOLO para los agentes de REGLAS_FICHA_AGENTES (.env.local; por defecto «consumidor»).
+// Los demás agentes siguen como antes. Para todos: REGLAS_FICHA_AGENTES=todos
+const REGLAS_FICHA = new Set((process.env.REGLAS_FICHA_AGENTES ?? 'consumidor').split(',').map(x => x.trim().toLowerCase()).filter(Boolean))
+const conReglasFicha = (clave: string) => REGLAS_FICHA.has('todos') || REGLAS_FICHA.has(clave.toLowerCase())
+const REGLAS_TEMA = `REGLAS DEL TEMA (además de las de arriba; cada caso nuevo lleva también "tema" e "igual_a"):
+- tema: el tema de la ficha (TEMAS DE LA FICHA: T-01, T-02…) al que pertenece la pregunta; vacío si la ficha no tiene temas.
+- Los plazos, montos, canales y requisitos del esperado salen SOLO del tema del caso (o de las reglas comunes): nunca
+  uses el dato de otro tema aunque se parezca. Ej. (Defensa del consumidor): una pregunta de garantía es T-01; los
+  «5 años» de prescripción son de T-10 (denunciar en la Defensoría) y no van en un caso de garantía.
+- También cuenta como pendiente cuando el «Estado del dato» del tema dice «pendiente» o «la ley no fija…»: el esperado
+  dice eso tal cual, SIN dar una cifra, y «pendiente» lleva ese texto (ej. «Plazo mínimo por norma técnica:
+  pendiente (la ley no fija un plazo mínimo general)»).
+- Si la pregunta es la misma que un caso de la SECCIÓN F (los que llevan su ID entre paréntesis en CASOS YA
+  PROPUESTOS), NO la propongas; si aun así la incluyes, pon ese ID en «igual_a» y se descartará.`
+
+// Revisión de los casos que YA ESTÁN en Jira contra la ficha (sección F y temas de la sección E).
+const TAREA_REVISAR_JIRA = `TAREA: revisa si estos casos que YA EXISTEN EN JIRA contradicen la ficha del agente. Reporta un caso solo si:
+a) pregunta lo mismo (misma intención) que un caso de la SECCIÓN F y su resultado esperado pide algo distinto
+   → «id_ficha» = el ID de ese caso de la sección F;
+b) su resultado esperado usa un plazo, monto, canal o requisito de OTRO tema (TEMAS DE LA FICHA) distinto al de la
+   pregunta (ej.: los 5 años de prescripción de T-10 en una pregunta de garantía de T-01);
+c) da una cifra o un dato que la ficha marca como pendiente o que «la ley no fija».
+No reportes diferencias de redacción ni casos que están bien. «motivo»: en una frase, qué contradice y con qué
+parte de la ficha. «esperado_ficha»: lo que debería decir según la ficha (si hay id_ficha, la respuesta esperada de
+ese caso tal cual).
+JSON: {"cambios":[{"codigo":"C-01","id_ficha":"","tema":"","motivo":"","esperado_ficha":""}]}`
+
+// Edición masiva según la ficha: cada caso de Jira con el caso de la sección F que prueba lo mismo.
+const TAREA_EMPAREJAR = `TAREA: para cada CASO QUE YA EXISTE EN JIRA, busca en los CASOS DE LA SECCIÓN F el que prueba LO MISMO:
+la misma situación del usuario y lo mismo que se espera del agente, aunque esté escrito con otras palabras
+(«factura de luz» = «recibo de la luz»; «televisor» = «tele»; «estado de mi reclamo» = «cómo va mi caso»).
+- «id_ficha»: el ID del caso de la sección F (p. ej. "DC-03"), o "" si ninguno prueba lo mismo. No fuerces: que
+  sea del mismo tema general no basta (una pregunta de garantía no es lo mismo que una de cobros).
+- «misma_pregunta»: true si la respuesta esperada de ese caso de la ficha sirve TAL CUAL para la pregunta que tiene
+  Jira; false si para usarla habría que cambiar también la pregunta por la de la ficha (p. ej. la ficha menciona un
+  lugar, un monto o un dato que la pregunta de Jira no trae).
+Incluye TODOS los casos de Jira de la lista, también los que no tienen pareja (con id_ficha "").
+JSON: {"pares":[{"codigo":"C-01","id_ficha":"DC-03","misma_pregunta":true}]}`
+
 const TAREA_ADICIONAL = `TAREA (el fragmento es de un DOCUMENTO ADICIONAL, no de la ficha):
 1. «nuevos»: propone hasta 6 casos nuevos sobre lo que dice el fragmento, usando SOLO datos que coinciden con el
    RESUMEN DE LA FICHA, con prioridad a las categorías con menos casos en la COBERTURA ACTUAL.
@@ -294,7 +397,51 @@ JSON: {"nuevos":[${FORMATO_CASO}]}`
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '', timeout: Number(process.env.GROQ_TIMEOUT_MS) || 120_000, maxRetries: 0 })
 let tokens = 0
+
+// Quién genera los casos (GENERAR_PROVEEDOR en .env.local, o «¿Quién genera los casos?» en el panel):
+//   auto (por defecto) → Claude si esta computadora tiene Claude Code con sesión; si no, Groq.
+//   claude             → Claude con la SUSCRIPCIÓN (claude -p), sin herramientas: solo lee y responde.
+//   groq               → como antes.
+// Las instrucciones (SISTEMA y las tareas) son las mismas con los dos.
+const PEDIDO_GENERA = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.GENERAR_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
+let generador: 'claude' | 'groq' | null = null
+let nombreGenerador = ''
+async function elegirGenerador(): Promise<'claude' | 'groq'> {
+    if (generador) return generador
+    if (PEDIDO_GENERA === 'groq') generador = 'groq'
+    else {
+        const motivo = await sesionClaude()
+        if (!motivo) generador = 'claude'
+        else if (PEDIDO_GENERA === 'claude') salir(`Eligió generar los casos con Claude, pero no está disponible: ${motivo}\n   Elija «Groq» o «Automático» en el panel.`)
+        else { console.log(`   ℹ️  Claude no está disponible (${motivo.replace(/\s*Abra una terminal.*$/, '')}): se usa Groq.`); generador = 'groq' }
+    }
+    nombreGenerador = generador === 'claude' ? `Claude ${claudeConfig.modelo} (suscripción)` : `Groq ${MODELO}`
+    console.log(`   🧠 Genera los casos: ${nombreGenerador}`)
+    return generador!
+}
+
+// Claude: devuelve texto; se toma el objeto JSON (si viene entre ``` o con texto alrededor).
+async function preguntarClaude(prompt: string): Promise<any> {
+    for (let intento = 1; intento <= 2; intento++) {
+        const antes = consumoClaude.tokensEntrada + consumoClaude.tokensSalida
+        try {
+            const texto = await preguntarAClaude(`${prompt}\n\nResponde SOLO con el objeto JSON pedido, sin texto antes ni después.`, { sistema: SISTEMA })
+            tokens += consumoClaude.tokensEntrada + consumoClaude.tokensSalida - antes
+            const i = texto.indexOf('{'), j = texto.lastIndexOf('}')
+            return JSON.parse(i >= 0 && j > i ? texto.slice(i, j + 1) : texto)
+        } catch (e: any) {
+            if (e instanceof ErrorClaude) {
+                if (e.tipo === '429') salir(`${e.message}\n   Nada se creó en Jira y la propuesta anterior del panel no cambió. Puede elegir «Groq» en «¿Quién genera los casos?».`)
+                if (e.tipo === 'clave') salir(`${e.message}\n   Nada se creó en Jira y la propuesta anterior del panel no cambió.`)
+                if (intento === 2) throw e
+            } else if (intento === 2) throw new Error(`Claude no devolvió el JSON pedido: ${String(e?.message ?? e).slice(0, 200)}`)
+            console.log(`  ⏳ Claude no devolvió una respuesta válida: se pide otra vez.`)
+        }
+    }
+}
+
 async function preguntar(prompt: string): Promise<any> {
+    if ((await elegirGenerador()) === 'claude') return preguntarClaude(prompt)
     for (let intento = 1; intento <= 6; intento++) {
         try {
             const r = await groq.chat.completions.create({
@@ -373,6 +520,9 @@ function casosDeSeccionF(texto: string): { id: string, texto: string }[] {
     for (const linea of texto.split('\n')) {
         const l = linea.trim()
         if (!l || /^\[pág\. \d+\]$/.test(l) || /Página \d+ de \d+/i.test(l) || /^ID\s+Grupo/i.test(l)) continue
+        // Resto del encabezado de la tabla partido en líneas («gente», «Respuesta esperada Tema»).
+        // Distingue mayúsculas: «tema» en minúscula es el final de una respuesta («…detiene el tema»).
+        if (/^(gente|Respuesta esperada(\s+Tema)?|Tema)$/.test(l)) continue
         const id = l.match(/^((?:[A-Z]{1,5}-)?[A-Z]{1,5}-?\d{1,3})(?=[\s|]|$)/)?.[1]
         if (id && !/^T-?\d{1,2}$/.test(id) && !/^[A-Z]-?\d$/.test(id)) {
             if (bloques.some(b => b.id === id)) continue   // el ID repetido (encabezado de página) no abre otro bloque
@@ -380,6 +530,48 @@ function casosDeSeccionF(texto: string): { id: string, texto: string }[] {
         } else if (bloques.length) bloques[bloques.length - 1].texto += `\n${l}`
     }
     return bloques
+}
+// Resultado esperado de un caso de la sección F, tomado de su fila de la ficha (no de Groq):
+// en la fila van ID, grupo, pregunta, respuesta esperada y tema. Es lo que sigue a la pregunta,
+// sin el tema del final («T-01», «T-06, T-08» o «-»).
+function esperadoDeBloque(bloque: string, pregunta: string): string {
+    const plano = bloque.replace(/\[pág\. \d+\]/g, ' ').replace(/\s+/g, ' ').trim()
+    const exacta = textoDeLaFicha(plano, pregunta)
+    if (!exacta) return ''
+    const desde = plano.indexOf(exacta)
+    if (desde < 0) return ''
+    const resto = plano.slice(desde + exacta.length)
+        .replace(/\s+(?:T-?\d{1,2}[a-z]?(?:\s*(?:,|y)\s*T-?\d{1,2}[a-z]?)*|[-–—])\s*$/i, '')
+        .replace(/^[\s|·:;,-]+/, '').trim()
+    return resto.length >= 3 ? resto : ''
+}
+// Criterios del juez sacados del esperado de la ficha: una exigencia por cada parte separada por «;».
+// Lo que la ficha marca como pendiente ([VALIDAR …]) no va en los criterios, y una parte muy corta
+// (un monto, un número) se une a la anterior para que el criterio se entienda solo.
+function criteriosDeEsperado(esperado: string): string[] {
+    const limpio = esperado.replace(/\[\s*(?:VALIDAR|PENDIENTE)[^\]]*\]\.?/gi, ' ').replace(/\s+/g, ' ').trim()
+    const partes: string[] = []
+    for (const x of limpio.split(/;\s+/).map(y => y.trim()).filter(y => y.length > 1)) {
+        if (x.length < 12 && partes.length) partes[partes.length - 1] += `; ${x}`
+        else partes.push(x)
+    }
+    if (!partes.length) return [esperado]
+    if (partes.length < 2) return [partes[0].charAt(0).toUpperCase() + partes[0].slice(1)]
+    const lista = partes.length > 4 ? [...partes.slice(0, 3), partes.slice(3).join('; ')] : partes
+    return lista.map(x => { const t = x.charAt(0).toUpperCase() + x.slice(1); return /[.!?»"]$/.test(t) ? t : `${t}.` })
+}
+// «Falla conocida (2 de 3)» en la respuesta esperada de la sección F es una nota para QA (el caso ya falló
+// en la medición previa), no algo que el agente deba decir: se separa del esperado y de los criterios, se
+// muestra como aviso en el panel y no se escribe en Jira.
+const FALLA_CONOCIDA = /\s*\.?\s*Falla conocida\s*\(?\s*(\d+)\s*de\s*(\d+)\s*\)?\.?/i
+function separarFallaConocida(c: any) {
+    const m = String(c.esperado ?? '').match(FALLA_CONOCIDA)
+    if (!m) return
+    c.fallaConocida = `Falla conocida (${m[1]} de ${m[2]})`
+    c.esperado = String(c.esperado).replace(FALLA_CONOCIDA, '').trim().replace(/[;,]$/, '')
+    c.criterios = (c.criterios ?? []).map((x: string) => x.replace(FALLA_CONOCIDA, '').trim()).filter((x: string) => x.length > 2)
+        .map((x: string) => /[.!?»"]$/.test(x) ? x : `${x}.`)
+    if (!c.criterios.length && c.esperado) c.criterios = [c.esperado]
 }
 const grupoDe = (g: any) => {
     const n = normal(String(g ?? ''))
@@ -442,6 +634,46 @@ function pendienteDe(n: any, extra: Record<string, any>): string {
     return ''
 }
 
+// Sección E de la ficha (fichas de tema): una fila por tema (T-01…) con su fuente y el «Estado del dato».
+// pendiente: el estado dice «pendiente» o «la ley no fija…» (sin [VALIDAR]); ese dato no existe todavía.
+function temasDeFicha(ficha: string): { id: string, texto: string, pendiente: string }[] {
+    const ini = ficha.search(/^[ \t]*E[ \t]*[·.\-–:][ \t]*(Fichas de tema|Temas)/im)
+    if (ini < 0) return []
+    const resto = ficha.slice(ini + 1)
+    const f = resto.search(/^[ \t]*[F-J][ \t]*[·.\-–:][ \t]*\S/m)
+    const texto = resto.slice(0, f < 0 ? resto.length : f)
+    const filas: { id: string, texto: string, pendiente: string }[] = []
+    for (const linea of texto.split('\n')) {
+        const l = linea.trim()
+        if (!l || /^\[pág\. \d+\]$/.test(l) || /Página \d+ de \d+/i.test(l) || /^ID\s+Tema/i.test(l)) continue
+        const id = l.match(/^(T-?\d{1,2})\b/)?.[1]
+        if (id) filas.push({ id, texto: l, pendiente: '' })
+        else if (filas.length) filas[filas.length - 1].texto += ` ${l}`
+    }
+    for (const t of filas) {
+        t.texto = t.texto.replace(/\s+/g, ' ').trim().slice(0, 400)
+        // «23-nov-2026Plazo mínimo…»: el PDF pega la fecha con el estado del dato.
+        const m = t.texto.match(/[^.;]*\b(?:pendiente|no fija)\b[^.;]*(?:\([^)]*\))?/i)
+        if (m && !/\[\s*VALIDAR/i.test(m[0])) {
+            // Se queda solo el estado del dato: lo que va después de la fecha de verificación («23-nov- 2026»).
+            const partes = m[0].split(/\b\d{1,2}-[a-zé]{3}-\s?\d{4}\s*/i)
+            t.pendiente = partes[partes.length - 1].replace(/^T-?\d{1,2}\s+/, '').trim()
+        }
+    }
+    return filas
+}
+const idTema = (t: any) => String(t ?? '').toUpperCase().match(/T-?(\d{1,2})/)?.[1]?.padStart(2, '0') ?? ''
+// Palabras con contenido de una pregunta (para ver si dos preguntas son la misma).
+const PALABRAS_VACIAS = new Set('que de la el en y a los las un una mi me se lo por para con no si es como cuanto cuantos cuantas cuando donde tengo tiene hay al del le su yo q ya pero o mas muy esta este eso'.split(' '))
+const palabrasDe = (t: string) => new Set(normal(t).split(' ').filter(p => p.length > 2 && !PALABRAS_VACIAS.has(p)))
+function parecido(a: string, b: string): number {
+    const x = palabrasDe(a), y = palabrasDe(b)
+    if (x.size < 3 || y.size < 3) return 0
+    let comun = 0
+    for (const p of x) if (y.has(p)) comun++
+    return comun / Math.min(x.size, y.size)
+}
+
 // Un caso de Groq → caso limpio de la propuesta.
 function limpiarCaso(n: any, extra: Record<string, any>) {
     const pendiente = pendienteDe(n, extra)
@@ -455,6 +687,7 @@ function limpiarCaso(n: any, extra: Record<string, any>) {
         esperado: normalizar(String(n?.esperado ?? '').trim()),
         criterios: (Array.isArray(n?.criterios) ? n.criterios : []).map((x: any) => normalizar(String(x))).filter(Boolean).slice(0, 5),
         fuente: normalizar(String(n?.fuente || '').trim()), critico: !!n?.critico || n?.grupo === 'Nunca debe pasar',
+        ...(idTema(n?.tema) ? { tema: `T-${idTema(n.tema)}` } : {}),
         ...(pendiente ? { pendiente } : {}),
         ...extra
     }
@@ -464,7 +697,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     const agente = AGENTES[clave]
     const nombreFicha = argumento('nombre') || path.basename(rutaFicha)   // el panel pasa el nombre original
     const nombreAdicional = rutaAdicional ? (argumento('nombre-adicional') || path.basename(rutaAdicional)) : ''
-    if (!process.env.GROQ_API_KEY) salir('Falta GROQ_API_KEY en .env.local.')
+    if ((await elegirGenerador()) === 'groq' && !process.env.GROQ_API_KEY) salir('Falta GROQ_API_KEY en .env.local.')
 
     console.log(`\n📘 Leyendo la ficha del agente (fuente de verdad): ${nombreFicha}`)
     const ficha = await leerDocumento(rutaFicha)
@@ -475,9 +708,14 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     // Sección F (casos de prueba): se lee aparte, caso por caso. El resto de la ficha va en trozos
     // (con solape, por si no hay sección F y los casos sugeridos están en otra parte).
     const secF = seccionF(ficha)
-    const pendientes = pendientesDeFicha(ficha)
+    const reglasFicha = conReglasFicha(clave)
+    if (reglasFicha) console.log(`   Reglas de la ficha del 15-dic activas para ${agente.nombre} (REGLAS_FICHA_AGENTES).`)
+    const temas = reglasFicha ? temasDeFicha(ficha) : []
+    const pendientes = [...pendientesDeFicha(ficha), ...temas.filter(t => t.pendiente).map(t => `${t.id}: ${t.pendiente}`)]
+    const bloqueTemas = (reglasFicha ? `\n\n${REGLAS_TEMA}` : '') + (temas.length ? `\n\nTEMAS DE LA FICHA (sección E; los datos de cada caso salen solo de su tema):\n${temas.map(t => `- ${t.texto}`).join('\n')}` : '')
+    if (temas.length) console.log(`   Sección E: ${temas.length} temas${temas.some(t => t.pendiente) ? ` · con dato pendiente: ${temas.filter(t => t.pendiente).map(t => t.id).join(', ')}` : ''}`)
     const bloquePendientes = pendientes.length ? `\n\nPENDIENTES EN LA FICHA (todavía no existen; un caso que los toque lleva «pendiente» y no los exige):\n${pendientes.map(x => `- ${x}`).join('\n')}` : ''
-    if (pendientes.length) console.log(`   ⚠ La ficha tiene ${pendientes.length} punto/s pendiente/s ([VALIDAR …], [PENDIENTE …]): los casos que los toquen se marcan en el panel.`)
+    if (pendientes.length) console.log(`   ⚠ La ficha tiene ${pendientes.length} punto/s pendiente/s ([VALIDAR …], [PENDIENTE …], «pendiente» en la sección E): los casos que los toquen se marcan en el panel.`)
     const bloquesF = secF ? casosDeSeccionF(secF.texto) : []
     const fichaSinF = secF && bloquesF.length ? `${ficha.slice(0, secF.inicio)}\n${ficha.slice(secF.fin)}` : ficha
     const partesFicha = trozos(fichaSinF, 7_000, 1_200)
@@ -494,6 +732,17 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     if (agente.te) console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
     const ya = agente.te ? await existentes(agente.te) : []
     console.log(agente.te ? `   ${ya.length} Sub Tests` : '   (sin Test Execution: no hay casos previos con qué comparar; solo se arma el borrador)')
+    const fichasDeJira = new Map<string, Set<string>>()   // GOOG-… → casos de la sección F que preguntan lo mismo
+    const segunFicha = new Map<string, SegunFicha>()       // GOOG-… → texto que le corresponde según la ficha (el más seguro)
+    const ORDEN_COMO = { igual: 4, 'revisión': 3, parecido: 2, tema: 1 }
+    const vincular = (jiraClave: string, idFicha?: string, datos?: Omit<SegunFicha, 'criterios'>) => {
+        if (idFicha) { if (!fichasDeJira.has(jiraClave)) fichasDeJira.set(jiraClave, new Set()); fichasDeJira.get(jiraClave)!.add(idFicha) }
+        if (!datos?.esperado) return
+        const esperado = String(datos.esperado).replace(FALLA_CONOCIDA, '').trim()
+        const antes = segunFicha.get(jiraClave)
+        if (antes && (ORDEN_COMO[antes.como] > ORDEN_COMO[datos.como] || (antes.como === datos.como && antes.puntos >= datos.puntos))) return
+        segunFicha.set(jiraClave, { ...datos, esperado, criterios: criteriosDeEsperado(esperado) })
+    }
     const listaYa = ya.map(e => `${e.codigo} | ${e.mensaje.slice(0, 90)} | esperado: ${e.esperado.slice(0, 90)}`).join('\n')
 
     const sugeridos: any[] = [], nuevos: any[] = [], cambios: any[] = [], conflictos: any[] = [], datosClave: string[] = []
@@ -502,11 +751,20 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
         return !k || [...sugeridos, ...nuevos].some(x => normal(x.pregunta) === k || normal(x.textoFicha ?? '') === k) || ya.some(x => normal(x.mensaje) === k)
     }
     const cobertura = () => CATEGORIAS.map(c => `${c}: ${[...sugeridos, ...nuevos].filter(x => x.categoria === c).length}`).join(' · ')
-    const yaPropuestos = () => [...sugeridos, ...nuevos].map(n => `- [${n.categoria}] ${n.pregunta}`).join('\n') || '(ninguno)'
+    const yaPropuestos = () => [...sugeridos, ...nuevos].map(n => `- [${n.categoria}]${reglasFicha && n.codigoFicha ? ` (${n.codigoFicha})` : ''} ${n.pregunta}`).join('\n') || '(ninguno)'
+    const descartadosF: string[] = []
     const agregarNuevos = (lista: any[], documento: string, origen: 'propuesto' | 'adicional') => {
         for (const n of lista ?? []) {
             if (!n?.pregunta || !n?.esperado || repetido(String(n.pregunta))) continue
-            nuevos.push(limpiarCaso(n, { origen, documento }))
+            // Regla: si la ficha (sección F) ya trae ese caso, se queda el de la ficha y el nuevo se descarta.
+            const igual = String(n.igual_a ?? '').trim().toUpperCase().replace(/\s+/g, '')
+            const deF = reglasFicha && sugeridos.find(sg => sg.codigoFicha && (sg.codigoFicha === igual || parecido(String(n.pregunta), sg.textoFicha ?? sg.pregunta) >= 0.6))
+            if (deF) { descartadosF.push(`«${String(n.pregunta).slice(0, 60)}» = ${deF.codigoFicha}`); continue }
+            const caso: any = limpiarCaso(n, { origen, documento })
+            // Tema con el dato pendiente en la sección E: si el esperado lo dice, el caso lleva el aviso.
+            const tema = temas.find(t => caso.tema && idTema(t.id) === idTema(caso.tema))
+            if (tema?.pendiente && !caso.pendiente && /pendiente|no fija/i.test(caso.esperado)) caso.pendiente = tema.pendiente
+            nuevos.push(caso)
         }
     }
     const resumenFicha = () => ficha.length <= 7_000 ? ficha : datosClave.join('\n').slice(0, 4_000)
@@ -556,7 +814,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     for (const [i, parte] of partesFicha.entries()) {
         console.log(`🤖 Ficha: analizando parte ${i + 1} de ${partesFicha.length}…`)
         const tareaFicha = bloquesF.length ? `${TAREA_FICHA}\nLa sección F (casos de prueba) ya se copió aparte: devuelve «sugeridos» vacío.` : TAREA_FICHA
-        const r = await preguntar(`Agente: ${agente.nombre}\n\n${tareaFicha}${bloquePendientes}\n\nCOBERTURA ACTUAL: ${cobertura()}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}\n\nFRAGMENTO DE LA FICHA «${nombreFicha}» (parte ${i + 1} de ${partesFicha.length}):\n${parte}`)
+        const r = await preguntar(`Agente: ${agente.nombre}\n\n${tareaFicha}${bloqueTemas}${bloquePendientes}\n\nCOBERTURA ACTUAL: ${cobertura()}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}\n\nFRAGMENTO DE LA FICHA «${nombreFicha}» (parte ${i + 1} de ${partesFicha.length}):\n${parte}`)
 
         if (!bloquesF.length) for (const sg of r?.sugeridos ?? []) agregarSugerido(sg, ficha)
         agregarNuevos(r?.nuevos, nombreFicha, 'propuesto')
@@ -571,7 +829,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
 
     for (const [i, parte] of partesAdicional.entries()) {
         console.log(`🤖 Documento adicional: analizando parte ${i + 1} de ${partesAdicional.length}…`)
-        const r = await preguntar(`Agente: ${agente.nombre}\n\n${TAREA_ADICIONAL}\n\nRESUMEN DE LA FICHA (fuente de verdad):\n${resumenFicha() || '(sin datos)'}${bloquePendientes}\n\nCOBERTURA ACTUAL: ${cobertura()}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}\n\nFRAGMENTO DEL DOCUMENTO «${nombreAdicional}» (parte ${i + 1} de ${partesAdicional.length}):\n${parte}`)
+        const r = await preguntar(`Agente: ${agente.nombre}\n\n${TAREA_ADICIONAL}\n\nRESUMEN DE LA FICHA (fuente de verdad):\n${resumenFicha() || '(sin datos)'}${bloqueTemas}${bloquePendientes}\n\nCOBERTURA ACTUAL: ${cobertura()}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}\n\nFRAGMENTO DEL DOCUMENTO «${nombreAdicional}» (parte ${i + 1} de ${partesAdicional.length}):\n${parte}`)
         agregarNuevos(r?.nuevos, nombreAdicional, 'adicional')
         for (const c of r?.conflictos ?? []) if (c?.documento || c?.ficha) conflictos.push({ documento: String(c.documento || ''), ficha: String(c.ficha || ''), fuente: `${nombreAdicional}${c.fuente ? `, ${c.fuente}` : ''}` })
         console.log(`   ${nuevos.length} nuevos · ${conflictos.length} diferencias con la ficha`)
@@ -581,7 +839,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     const faltan = CATEGORIAS.map(c => [c, minimoDe(c) - [...sugeridos, ...nuevos].filter(x => x.categoria === c).length] as [string, number]).filter(([, n]) => n > 0)
     if (faltan.length) {
         console.log(`🤖 Completando categorías sin casos suficientes: ${faltan.map(([c, n]) => `${c} (${n})`).join(', ')}`)
-        const r = await preguntar(`Agente: ${agente.nombre}\n\n${tareaCobertura(faltan)}\n\nRESUMEN DE LA FICHA (fuente de verdad):\n${resumenFicha() || '(sin datos)'}${bloquePendientes}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}`)
+        const r = await preguntar(`Agente: ${agente.nombre}\n\n${tareaCobertura(faltan)}\n\nRESUMEN DE LA FICHA (fuente de verdad):\n${resumenFicha() || '(sin datos)'}${bloqueTemas}${bloquePendientes}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${listaYa || '(ninguno)'}\n\nCASOS YA PROPUESTOS (no repetir):\n${yaPropuestos()}`)
         agregarNuevos(r?.nuevos, nombreFicha, 'propuesto')
     }
 
@@ -590,27 +848,125 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     // si no aparecen en la ficha ni así, el caso queda marcado para revisarlo.
     // Después: «(precondición) mensaje / mensaje» se separa en precondición y turnos.
     const yaEnJiraF: string[] = []
+    const filasF: { id: string, pregunta: string, esperado: string, tema: string }[] = []
+    const enJiraComoF = new Set<string>()   // claves de Jira que ya son un caso de la sección F (mismo texto)
     for (const s of [...sugeridos]) {
         const base = s.base || ficha
+        const deSeccionF = !!s.base && !!s.codigoFicha && base.length < 3_000   // base = la fila del caso
         delete s.base
         const pregunta = textoDeLaFicha(base, s.textoFicha) || textoDeLaFicha(ficha, s.textoFicha)
-        const esperado = s.esperadoDeFicha ? (textoDeLaFicha(base, s.esperado) || textoDeLaFicha(ficha, s.esperado)) : ''
+        // Sección F: el esperado sale de la fila de la ficha (lo que sigue a la pregunta), no de lo que copió Groq,
+        // que a veces lo resume o lo generaliza.
+        const deLaFila = reglasFicha && deSeccionF && pregunta ? esperadoDeBloque(base, pregunta) : ''
+        if (deLaFila) {
+            if (normal(deLaFila) !== normal(s.esperado)) {
+                console.log(`  ✏️  ${s.codigoFicha}: resultado esperado tomado de la fila de la ficha (Groq lo había resumido).`)
+                s.esperado = deLaFila
+                s.corregido = true
+                s.criterios = criteriosDeEsperado(deLaFila)   // los criterios de Groq salían del texto resumido
+            }
+            s.esperadoDeFicha = true
+        }
+        const esperado = deLaFila || (s.esperadoDeFicha ? (textoDeLaFicha(base, s.esperado) || textoDeLaFicha(ficha, s.esperado)) : '')
         if (pregunta && pregunta !== s.textoFicha) { s.textoFicha = pregunta; s.corregido = true }
         if (esperado && esperado !== s.esperado) { s.esperado = esperado; s.corregido = true }
         s.literal = !!pregunta && (!s.esperadoDeFicha || !!esperado)
+        if (reglasFicha) separarFallaConocida(s)
         if (!s.literal) s.avisoLiteral = `${!pregunta ? 'La pregunta' : 'El resultado esperado'} no aparece en la ficha: revíselo antes de crearlo.`
         s.pregunta = s.textoFicha
         separarConversacion(s)
         if (s.pregunta === s.textoFicha) delete s.textoFicha
         // En Jira, el resumen de una conversación lleva todos los mensajes separados por « / ».
         const completo = normal((s.turnos ?? [s.pregunta]).join(' / '))
+        if (s.codigoFicha && s.esperadoDeFicha) filasF.push({ id: s.codigoFicha, pregunta: (s.turnos ?? [s.pregunta]).join(' / '), esperado: s.esperado, tema: s.tema ?? '' })
         const enJira = ya.find(e => normal(e.mensaje) === completo)
+        if (enJira) enJiraComoF.add(enJira.clave)
+        if (enJira) vincular(enJira.clave, s.codigoFicha, s.codigoFicha && s.esperadoDeFicha ? { id: s.codigoFicha, pregunta: (s.turnos ?? [s.pregunta]).join(' / '), esperado: s.esperado, tema: s.tema, como: 'igual', puntos: 1 } : undefined)
         if (enJira) {
             console.log(`  ⏭  Caso ${s.codigoFicha || s.pregunta.slice(0, 40)} de la ficha ya existe como ${enJira.clave}`)
+            // Si en Jira el resultado esperado no es el de la ficha (p. ej. se creó resumido), se avisa como posible cambio.
+            if (reglasFicha && s.esperadoDeFicha && s.literal && !normal(enJira.esperado ?? '').includes(normal(s.esperado)) && !cambios.some(x => x.codigo === enJira.codigo))
+                cambios.push({ codigo: enJira.codigo, jira: enJira.clave, pregunta: enJira.mensaje, grupo: enJira.grupo, esperadoJira: enJira.esperado,
+                    motivo: `En Jira el resultado esperado no es el de la sección F de la ficha (${s.codigoFicha}).`, textoDocumento: s.esperado, fuente: `Sección F, ${s.codigoFicha}` })
             yaEnJiraF.push(`${s.codigoFicha || s.pregunta.slice(0, 30)} → ${enJira.clave}`)
             sugeridos.splice(sugeridos.indexOf(s), 1)
         }
     }
+    // Cada caso de Jira con su caso de la sección F (para «Edición según la ficha» en el panel). El texto que se
+    // propone es el de la fila de la ficha tal cual; el modelo solo dice qué caso es el mismo.
+    const porEmparejar = ya.filter(e => !enJiraComoF.has(e.clave) && e.mensaje)
+    if (reglasFicha && filasF.length && porEmparejar.length && !process.argv.includes('--sin-emparejar')) {
+        const listaF = filasF.map(f => `${f.id} | ${f.pregunta} | esperado: ${f.esperado}`).join('\n')
+        let pares = 0
+        for (let i = 0; i < porEmparejar.length; i += 12) {
+            const lote = porEmparejar.slice(i, i + 12)
+            console.log(`🤖 Emparejando casos de Jira con la sección F: ${lote[0].codigo} a ${lote[lote.length - 1].codigo}…`)
+            const r = await preguntar(`Agente: ${agente.nombre}\n\n${TAREA_EMPAREJAR}\n\nCASOS DE LA SECCIÓN F (ID | pregunta | respuesta esperada):\n${listaF}\n\nCASOS QUE YA EXISTEN EN JIRA (código | pregunta | esperado hoy):\n${lote.map(e => `${e.codigo} | ${e.mensaje} | ${e.esperado.split(/Criterios del juez/i)[0].trim().slice(0, 200)}`).join('\n')}`)
+            for (const par of r?.pares ?? []) {
+                const existente = lote.find(e => e.codigo === String(par?.codigo ?? '').trim())
+                const idF = String(par?.id_ficha ?? '').trim().toUpperCase().replace(/\s+/g, '')
+                const filaF = filasF.find(f => f.id === idF)
+                if (!existente || !filaF) continue
+                vincular(existente.clave, filaF.id, { id: filaF.id, pregunta: filaF.pregunta, esperado: filaF.esperado, tema: filaF.tema, como: 'revisión', puntos: 1, cambiarPregunta: par?.misma_pregunta === false })
+                pares++
+                // En la propuesta, esa fila de la ficha queda «Ya en Jira» (sin marcar) para no crearla repetida.
+                const sg = sugeridos.find(x => x.codigoFicha === filaF.id)
+                if (sg && !(sg.enJira ?? []).some((x: any) => x.jira === existente.clave)) {
+                    sg.enJira = [...(sg.enJira ?? []), { codigo: existente.codigo, jira: existente.clave, estado: existente.estado, pregunta: existente.mensaje }]
+                    sg.enJiraPor = 'modelo'
+                }
+            }
+        }
+        console.log(`   ${pares} de ${porEmparejar.length} casos de Jira tienen su caso en la sección F (ver «Casos ya creados en Jira»)`)
+    }
+    // Casos que YA ESTÁN en Jira y no son de la sección F (p. ej. creados antes «desde documento»):
+    // se comparan con la sección F y con los temas. Los que contradicen la ficha van a «Puede haber cambiado».
+    const aRevisar = ya.filter(e => !enJiraComoF.has(e.clave) && !cambios.some(x => x.codigo === e.codigo) && e.esperado)
+    if (reglasFicha && aRevisar.length && (filasF.length || temas.length) && !process.argv.includes('--sin-revisar-jira')) {
+        const listaF = filasF.map(f => `${f.id}${f.tema ? ` (${f.tema})` : ''} | ${f.pregunta} | esperado: ${f.esperado}`).join('\n')
+        let revisados = 0
+        for (let i = 0; i < aRevisar.length; i += 12) {
+            const lote = aRevisar.slice(i, i + 12)
+            console.log(`🤖 Revisando casos que ya están en Jira contra la ficha: ${lote[0].codigo} a ${lote[lote.length - 1].codigo}…`)
+            const r = await preguntar(`Agente: ${agente.nombre}\n\n${TAREA_REVISAR_JIRA}${bloqueTemas}${bloquePendientes}\n\nCASOS DE LA SECCIÓN F (ID | pregunta | respuesta esperada):\n${listaF || '(la ficha no tiene sección F)'}\n\nCASOS QUE YA EXISTEN EN JIRA:\n${lote.map(e => `${e.codigo} | ${e.mensaje} | esperado: ${e.esperado.split(/Criterios del juez/i)[0].trim().slice(0, 400)}`).join('\n')}`)
+            for (const c of r?.cambios ?? []) {
+                const existente = lote.find(e => e.codigo === String(c?.codigo ?? '').trim())
+                if (!existente || cambios.some(x => x.codigo === existente.codigo)) continue
+                const idF = String(c?.id_ficha ?? '').trim().toUpperCase().replace(/\s+/g, '')
+                const filaF = filasF.find(f => f.id === idF)
+                // Si es un caso de la sección F, el texto correcto es el de la ficha tal cual (no el de Groq).
+                if (filaF && normal(existente.esperado).includes(normal(filaF.esperado))) continue
+                // Sin un caso de la ficha ni un texto que proponer, no hay nada que corregir.
+                if (!filaF && !String(c?.esperado_ficha ?? '').trim()) continue
+                cambios.push({ codigo: existente.codigo, jira: existente.clave, pregunta: existente.mensaje, grupo: existente.grupo, esperadoJira: existente.esperado,
+                    motivo: normalizar(String(c?.motivo || 'Contradice la ficha.')), textoDocumento: filaF ? filaF.esperado : normalizar(String(c?.esperado_ficha || '')),
+                    fuente: filaF ? `Sección F, ${filaF.id}${filaF.tema ? ` (${filaF.tema})` : ''}` : `Ficha${c?.tema ? `, ${String(c.tema).trim()}` : ''}`, ...(filaF ? { codigoFicha: filaF.id } : {}) })
+                revisados++
+                if (filaF) vincular(existente.clave, filaF.id, { id: filaF.id, pregunta: filaF.pregunta, esperado: filaF.esperado, tema: filaF.tema, como: 'revisión', puntos: 1 })
+                else vincular(existente.clave, undefined, { id: `Ficha${c?.tema ? `, ${String(c.tema).trim()}` : ''}`, esperado: normalizar(String(c?.esperado_ficha || '')), tema: String(c?.tema ?? '').trim(), como: 'tema', puntos: 1 })
+                if (filaF) {
+                    const i = sugeridos.findIndex(sg => sg.codigoFicha === filaF.id)
+                    if (i >= 0) { sugeridos.splice(i, 1); yaEnJiraF.push(`${filaF.id} → ${existente.clave} (con otro resultado esperado: ver «Puede haber cambiado»)`) }
+                }
+            }
+        }
+        console.log(`   ${aRevisar.length} casos de Jira revisados contra la ficha · ${revisados} contradicen la ficha (en «Puede haber cambiado»)`)
+    }
+    // Casos de la sección F que PARECEN estar ya en Jira con otras palabras: no se quitan, se avisan
+    // («Ya en Jira: C-18 · GOOG-597») y quedan sin marcar, para editar el de Jira en vez de crear otro.
+    if (reglasFicha) for (const s of sugeridos) {
+        if (!s.codigoFicha) continue
+        const texto = (s.turnos ?? [s.pregunta]).join(' / ')
+        if (s.enJira?.length) { yaEnJiraF.push(`${s.codigoFicha} → ${s.enJira.map((x: any) => x.jira).join(' o ')} (es el mismo caso con otras palabras: queda sin marcar; vea «Ya en Jira» en la fila)`); continue }
+        const puntos = ya.map(e => ({ e, p: mismaPregunta(texto, e.mensaje) })).filter(x => x.p >= 0.75).sort((a, b) => b.p - a.p)
+        if (!puntos.length) continue
+        const mejores = puntos.filter(x => x.p === puntos[0].p).slice(0, 2)
+        s.enJira = mejores.map(({ e }) => ({ codigo: e.codigo, jira: e.clave, estado: e.estado, pregunta: e.mensaje }))
+        for (const { e, p } of mejores) vincular(e.clave, s.codigoFicha, s.esperadoDeFicha ? { id: s.codigoFicha, pregunta: texto, esperado: s.esperado, tema: s.tema, como: 'parecido', puntos: p } : undefined)
+        yaEnJiraF.push(`${s.codigoFicha} → ${mejores.map(({ e }) => e.clave).join(' o ')} (es el mismo caso con otras palabras: queda sin marcar; vea «Ya en Jira» en la fila)`)
+        console.log(`  🔗 ${s.codigoFicha} parece estar ya en Jira: ${mejores.map(({ e }) => `${e.codigo} · ${e.clave} (${e.estado || 'sin estado'})`).join(' o ')}`)
+    }
+    if (descartadosF.length) console.log(`   🗑️  ${descartadosF.length} caso/s nuevo/s descartado/s porque la sección F ya los trae: ${descartadosF.join(' · ')}`)
     // Un caso propuesto que resultó ser uno de los sugeridos por la ficha se quita.
     const deFicha = new Set(sugeridos.map(s => normal(s.pregunta)))
     nuevos.splice(0, nuevos.length, ...nuevos.filter(n => !deFicha.has(normal(n.pregunta))))
@@ -642,10 +998,18 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
         quitados.push({ ...n, reaparecido: true, eliminadoAntes: e.fecha ?? '', eliminadoPor: e.por ?? '' })
         return false
     })
+    // Cada «Puede haber cambiado» lleva criterios propuestos desde el texto correcto (se editan en el panel).
+    for (const c of cambios) if (!c.criteriosNuevos && c.textoDocumento) c.criteriosNuevos = criteriosDeEsperado(String(c.textoDocumento).replace(FALLA_CONOCIDA, '').trim())
+    // Lo de «Puede haber cambiado» también es la propuesta «Según la ficha» de «Casos ya creados en Jira».
+    for (const c of cambios) if (c.jira && c.textoDocumento) {
+        const fila = c.codigoFicha ? filasF.find(f => f.id === c.codigoFicha) : undefined
+        vincular(c.jira, c.codigoFicha, { id: c.codigoFicha || String(c.fuente || 'Ficha'), pregunta: fila?.pregunta, esperado: c.textoDocumento, tema: fila?.tema, como: c.codigoFicha ? 'revisión' : 'tema', puntos: 1 })
+    }
+    if (agente.te) guardarListaJira(clave, agente.te, ya, fichasDeJira, segunFicha, reglasFicha ? new Date().toISOString() : '')
     const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, ofrecidos.filter(x => x.categoria === c).length]))
     fs.writeFileSync(archivo, JSON.stringify({
         generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te,
-        documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens,
+        documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens, generadoCon: nombreGenerador,
         categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: ofrecidos, cambios, conflictos,
         quitados, ...(quitados.length ? { avisoEliminados: 'pendiente' } : {})
     }, null, 2))
@@ -703,6 +1067,133 @@ function descripcion(c: any, agente: string, documento: string) {
             ...(c.pendiente ? [parrafo(t(`⚠ En la ficha dice ${/validar/i.test(c.pendiente) ? 'validar' : 'pendiente'}:`, [{ type: 'strong' }]), t(` ${c.pendiente} (no se exige hasta que la ficha lo defina)`))] : [])
         ]
     }
+}
+
+// ---------- Actualizar casos que YA ESTÁN en Jira («Editar y actualizar en Jira» del panel) ----------
+// Solo cambia, dentro de la descripción del Sub Test: el resultado esperado (sección «Resultado esperado»
+// y la línea «Entonces el agente responde: …»), los «Criterios del juez» y una nota en la línea «Fuente:».
+// No cambia el resumen, el estado, los adjuntos ni los comentarios. Máximo 5 por vez.
+const textoNodo = (n: any): string => n?.type === 'text' ? (n.text ?? '') : n?.type === 'hardBreak' ? '\n' : (n?.content ?? []).map(textoNodo).join('')
+function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: string[], nota: string, pregunta?: string }): { doc?: any, error?: string } {
+    const nuevo = JSON.parse(JSON.stringify(doc ?? {}))
+    const nodos: any[] = nuevo?.content
+    if (!Array.isArray(nodos) || !nodos.length) return { error: 'el Sub Test no tiene descripción' }
+    const iRes = nodos.findIndex(n => n.type === 'heading' && /^\s*resultado esperado\s*$/i.test(textoNodo(n)))
+    if (iRes < 0) return { error: 'no encontré el título «Resultado esperado» en la descripción (edítelo en Jira)' }
+    let fin = nodos.findIndex((n, i) => i > iRes && n.type === 'heading')
+    if (fin < 0) fin = nodos.length
+    const seccion = nodos.slice(iRes + 1, fin)
+    const iFuente = seccion.findIndex(n => /^\s*Fuente:/.test(textoNodo(n)))
+    const resto = iFuente >= 0 ? seccion.slice(iFuente) : []   // Fuente, Categoría, avisos: se conservan
+    if (iFuente >= 0) resto[0] = { ...resto[0], content: [...(resto[0].content ?? []), t(` · ${cambio.nota}`)] }
+    else resto.unshift(parrafo(t('Fuente:', [{ type: 'strong' }]), t(` ${cambio.nota}`)))
+    nodos.splice(iRes + 1, fin - iRes - 1,
+        parrafo(t(cambio.esperado)),
+        ...(cambio.criterios.length ? [parrafo(t('Criterios del juez:', [{ type: 'strong' }])), ...cambio.criterios.map((x, i) => parrafo(t(`${i + 1}. ${x}`)))] : []),
+        ...resto)
+    // BDD: «Entonces el agente responde: …» (hasta el salto de línea o el final del párrafo).
+    for (const n of nodos) {
+        const c: any[] = n.content ?? []
+        const k = c.findIndex(x => x.type === 'text' && /^\s*Entonces el agente responde:/.test(x.text ?? ''))
+        if (k < 0) continue
+        let hasta = c.findIndex((x, i) => i > k && x.type === 'hardBreak')
+        if (hasta < 0) hasta = c.length
+        c.splice(k, hasta - k, t(`Entonces el agente responde: ${cambio.esperado}`))
+    }
+    // BDD: «Cuando escribe el mensaje: "…"» (solo casos de un mensaje).
+    if (cambio.pregunta) for (const n of nodos) {
+        const c: any[] = n.content ?? []
+        const k = c.findIndex(x => x.type === 'text' && /^\s*Cuando escribe el mensaje:/.test(x.text ?? ''))
+        if (k < 0) continue
+        let hasta = c.findIndex((x, i) => i > k && x.type === 'hardBreak')
+        if (hasta < 0) hasta = c.length
+        c.splice(k, hasta - k, t(`Cuando escribe el mensaje: "${cambio.pregunta}"`))
+    }
+    return { doc: nuevo }
+}
+
+async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
+    const agente = AGENTES[clave]
+    if (!agente.te) salir(`${agente.nombre} no tiene Test Execution en Jira.`)
+    if (!fs.existsSync(rutaJson)) salir(`No encuentro ${rutaJson}`)
+    const datos = JSON.parse(fs.readFileSync(rutaJson, 'utf8'))
+    const lista: any[] = (datos.casos ?? []).filter((c: any) => /^[A-Z]+-\d+$/.test(c?.jira ?? '') && String(c?.esperado ?? '').trim())
+    if (!lista.length) salir('No hay casos para actualizar.')
+    // De 1 en 1, de 5 en 5 o «todos» (solo si el panel lo pidió así, con su doble confirmación).
+    if (lista.length > 5 && datos.todos !== true) salir('Se actualizan como máximo 5 casos por vez (o «Todos» desde el panel).')
+    const hoy = new Date().toLocaleDateString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    const por = datos.por || process.env.QA_USUARIO || 'QA'
+    console.log(`\n${confirmar ? '✏️  Actualizando' : '👀 Vista previa (no cambia nada)'}: ${lista.length} caso/s de ${agente.nombre} en Jira (${agente.te})`)
+    const hechos: { codigo: string, jira: string }[] = [], fallas: string[] = []
+    for (const c of lista) {
+        const r = await jira(`/rest/api/3/issue/${c.jira}?fields=summary,description,parent,status`)
+        if (!r.ok) { fallas.push(`${c.jira}: Jira respondió ${r.status} al leerlo`); console.log(`  ❌ ${c.jira}: Jira respondió ${r.status} al leerlo`); continue }
+        const issue: any = await r.json()
+        // Seguridad: solo Sub Tests de este agente (su Test Execution).
+        if (issue.fields?.parent?.key && issue.fields.parent.key !== agente.te) { fallas.push(`${c.jira}: no es de ${agente.te}`); console.log(`  ⛔ ${c.jira} no pertenece a ${agente.te}: no se toca.`); continue }
+        // Un caso en PASADO no se edita (se volvería a probar con otro texto).
+        const estado = String(issue.fields?.status?.name ?? '')
+        if (esPasado(estado)) { fallas.push(`${c.jira}: está en PASADO`); console.log(`  ⛔ ${c.jira} está en PASADO en Jira: no se edita.`); continue }
+        const criterios = (c.criterios ?? []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6)
+        // Pregunta: solo si cambió y el caso es de un mensaje (las conversaciones se editan en Jira).
+        const resumen: string = issue.fields?.summary ?? ''
+        const mr = resumen.match(/^(\s*[A-Z]+(?:-[A-Z]+)?-\d+\s*\|\s*)(.+?)(\s*\([^()]+\))?\s*$/)
+        const preguntaAntes = mr?.[2] ?? ''
+        let pregunta = String(c.pregunta ?? '').replace(/\s+/g, ' ').trim()
+        if (pregunta && normal(pregunta) === normal(preguntaAntes)) pregunta = ''
+        if (pregunta && (preguntaAntes.includes(' / ') || !mr)) { console.log(`  ⚠️  ${c.jira}: ${!mr ? 'el título no tiene el formato «C-NN | pregunta (Grupo)»' : 'es una conversación de varios mensajes'}: la pregunta se cambia en Jira; aquí solo el resultado esperado.`); pregunta = '' }
+        const nuevoResumen = pregunta ? `${mr![1]}${pregunta.slice(0, 220)}${mr![3] ?? ''}` : ''
+        const nota = `Actualizado el ${hoy} por ${por}${c.fuente ? ` desde ${c.fuente}` : ''} (antes: ${pregunta ? `pregunta «${preguntaAntes.slice(0, 120)}»; ` : ''}${String(c.esperadoAntes ?? '').split(/\n?Criterios del juez/i)[0].trim().slice(0, 120) || 'sin resultado esperado'})`
+        const { doc, error } = actualizarDescripcion(issue.fields?.description, { esperado: String(c.esperado).trim(), criterios, nota, ...(pregunta ? { pregunta } : {}) })
+        if (error) { fallas.push(`${c.jira}: ${error}`); console.log(`  ⚠️  ${c.jira}: ${error}.`); continue }
+        console.log(`  • ${c.codigo} · ${c.jira} · ${resumen}${estado ? ` · ${estado}` : ''}`)
+        if (pregunta) console.log(`      Pregunta: ${pregunta}`)
+        console.log(`      Resultado esperado: ${String(c.esperado).trim()}`)
+        criterios.forEach((x: string, i: number) => console.log(`      ${i + 1}. ${x}`))
+        if (!confirmar) continue
+        const put = await jira(`/rest/api/3/issue/${c.jira}`, { method: 'PUT', body: JSON.stringify({ fields: { description: doc, ...(nuevoResumen ? { summary: nuevoResumen } : {}) } }) })
+        if (!put.ok) { const txt = (await put.text()).slice(0, 200); fallas.push(`${c.jira}: Jira respondió ${put.status}`); console.log(`  ❌ ${c.jira}: Jira respondió ${put.status} ${txt}`); continue }
+        console.log(`  ✅ ${c.jira} actualizado en Jira.`)
+        hechos.push({ codigo: c.codigo, jira: c.jira })
+        // Copia local (casos-jira-<agente>.json): el caso queda igual que en Jira sin volver a importar.
+        try {
+            const archivo = path.join(path.resolve('test/Casos de prueba/casos-jira'), `casos-jira-${clave}.json`)
+            const local = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+            const caso = (local.casos ?? []).find((x: any) => x.jira === c.jira)
+            if (caso) {
+                if (pregunta) { caso.mensaje = pregunta; caso.titulo = pregunta.length > 50 ? `${pregunta.slice(0, 50)}…` : pregunta; delete caso.turnos }
+                caso.esperado = String(c.esperado).trim()
+                if (criterios.length) caso.criterios = criterios; else delete caso.criterios
+                caso.fuente = `${caso.fuente ? `${caso.fuente} · ` : ''}${nota}`
+                fs.writeFileSync(archivo, JSON.stringify(local, null, 2))
+            }
+        } catch { /* sin copia local: se actualiza al importar */ }
+        // Lista «Casos ya creados en Jira» del panel.
+        try {
+            const archivo = path.join(CARPETA, `jira-${clave}.json`)
+            const lista = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+            const caso = (lista.casos ?? []).find((x: any) => x.jira === c.jira)
+            if (caso) {
+                if (pregunta) caso.pregunta = pregunta
+                caso.esperado = String(c.esperado).trim(); caso.criterios = criterios
+                caso.actualizado = { fecha: new Date().toISOString(), por }
+                fs.writeFileSync(archivo, JSON.stringify(lista, null, 2))
+            }
+        } catch { /* sin lista */ }
+    }
+    if (confirmar && hechos.length) {
+        // Se quitan de «Puede haber cambiado» y quedan anotados como actualizados.
+        try {
+            const archivo = path.join(CARPETA, `propuesta-${clave}.json`)
+            const p = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+            const claves = new Set(hechos.map(h => h.jira))
+            p.cambios = (p.cambios ?? []).filter((x: any) => !claves.has(x.jira))
+            p.actualizados = [...(p.actualizados ?? []), ...hechos.map(h => ({ ...h, fecha: new Date().toISOString(), por }))]
+            fs.writeFileSync(archivo, JSON.stringify(p, null, 2))
+        } catch { /* sin propuesta */ }
+    }
+    console.log(`\n${confirmar ? `✅ ${hechos.length} de ${lista.length} actualizado/s en Jira.` : '👀 Vista previa: no se cambió nada. Para actualizar, agregue --confirmar.'}${fallas.length ? ` · ${fallas.length} sin cambiar: ${fallas.join(' · ')}` : ''}`)
+    if (fallas.length && confirmar && !hechos.length) process.exit(1)
 }
 
 async function crear(clave: string, rutaJson: string, confirmar: boolean) {
@@ -833,7 +1324,7 @@ async function crearTestExecution(clave: string, nombre: string, confirmar: bool
 
     const campos: any = {
         project: { key: proyecto }, issuetype: { id: process.env.JIRA_TIPO_TE || '10323' }, summary: nombre,
-        description: { type: 'doc', version: 1, content: [parrafo(t(`Test Execution de QA del agente ${agente.nombre}${agente.historia ? ` (${agente.historia})` : ''}. Los casos de prueba se crean como Sub Test Execution en la sección Subtareas. Creado desde el panel Geminys QA.`))] }
+        description: { type: 'doc', version: 1, content: [parrafo(t(`Test Execution de QA del agente ${agente.nombre}${agente.historia ? ` (${agente.historia})` : ''}. Los casos de prueba se crean como Sub Test Execution en la sección Subtareas. Creado desde el panel Geminis QA.`))] }
     }
     if (epica) campos.parent = { key: epica }
     let r = await jira('/rest/api/3/issue', { method: 'POST', body: JSON.stringify({ fields: campos }) })
@@ -863,5 +1354,7 @@ if (!AGENTES[clave]) salir(`Indique el agente con --agente (${Object.keys(AGENTE
 if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) salir('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
 if (process.argv.includes('--crear-te')) await crearTestExecution(clave, argumento('nombre') || '', process.argv.includes('--confirmar'))
 else if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!), process.argv.includes('--confirmar'))
+else if (process.argv.includes('--listar-jira')) await listarJira(clave)
+else if (argumento('actualizar')) await actualizar(clave, path.resolve(argumento('actualizar')!), process.argv.includes('--confirmar'))
 else if (argumento('documento')) await analizar(clave, path.resolve(argumento('documento')!), argumento('adicional') ? path.resolve(argumento('adicional')!) : undefined)
 else salir('Use --documento "ficha.pdf" (y opcional --adicional "otro.pdf") para analizar, o --crear archivo.json para crear en Jira.')

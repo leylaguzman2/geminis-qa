@@ -123,7 +123,7 @@ for (const p of soloComparar ? [] : paginas) {
         if (!/(^|\.)gob\.sv$/i.test(url.hostname)) throw new Error(`${url.hostname} no es un sitio .gob.sv: no se descarga`)
         const control = new AbortController()
         const reloj = setTimeout(() => control.abort(), 45_000)
-        const r = await fetch(url, { signal: control.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Geminys QA; lectura de fuentes oficiales)', Accept: 'text/html,application/pdf;q=0.9,*/*;q=0.8' } })
+        const r = await fetch(url, { signal: control.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Geminis QA; lectura de fuentes oficiales)', Accept: 'text/html,application/pdf;q=0.9,*/*;q=0.8' } })
         clearTimeout(reloj)
         const esPdf = /pdf/i.test(r.headers.get('content-type') ?? '') || /\.pdf$/i.test(url.pathname)
         let texto: string, imagenes: string[] = [], sha256: string, conNavegador = false

@@ -1,6 +1,6 @@
 # Casos del Excel + Jira, con juez (24 nov 2026)
 
-Copia estos archivos sobre tu carpeta geminys-qa (Reemplazar los archivos en el destino).
+Copia estos archivos sobre tu carpeta geminis-qa (Reemplazar los archivos en el destino).
 
 | Archivo | Nuevo / cambio |
 |---|---|

@@ -143,7 +143,7 @@ if (argumentos.length) {
     process.exit(ejecutar(argumentos))
 }
 
-console.log('\n══════════ Geminys QA · Casos de prueba ══════════')
+console.log('\n══════════ Geminis QA · Casos de prueba ══════════')
 while (true) {
     const agente = await elegirAgente(casos)
     if (!agente) break

@@ -1,6 +1,6 @@
 # Actualización al nuevo «Cree su SAS» (24 nov 2026)
 
-Copia estos archivos sobre tu carpeta `geminys-qa` (reemplazan a los actuales).
+Copia estos archivos sobre tu carpeta `geminis-qa` (reemplazan a los actuales).
 No incluye `.env.local`, `auth/` ni `node_modules`: esos se quedan como están en tu PC.
 
 | Archivo | Cambio |

@@ -1,4 +1,4 @@
-ACTUALIZACIÓN UNIFICADA · geminys-qa · 8 de diciembre de 2026 (13:20)
+ACTUALIZACIÓN UNIFICADA · geminis-qa · 8 de diciembre de 2026 (13:20)
 =============================================================
 Este zip trae la versión más reciente de TODOS los archivos que se cambiaron en
 las entregas anteriores (panel, juez, Jira, Excel, dashboard, agentes nuevos,
@@ -7,7 +7,7 @@ inicio de sesión...). Reemplaza a todos los zips anteriores.
 Cómo aplicarlo
 1. Cierre el panel (Ctrl+C en PowerShell o cierre «Node.js JavaScript Runtime»
    en el Administrador de tareas).
-2. Copie el contenido de la carpeta geminys-qa de este zip sobre su proyecto
+2. Copie el contenido de la carpeta geminis-qa de este zip sobre su proyecto
    (C:\Users\Usuario\Desktop\geminys-qa) y acepte reemplazar.
 3. En PowerShell, en la carpeta del proyecto:  npm install
 4. npm run panel  y recargue la página con Ctrl+F5.
@@ -18,4 +18,4 @@ Revise .env.example por si quiere agregar las variables nuevas:
 AGENTE_DUI_ID, AGENTE_CONSUMIDOR_ID, AGENTE_COMPRAS_ID, PORTAL_PERMITIR_FALLO,
 JIRA_TIPO_SUBTEST, JIRA_PROYECTO.
 
-Los comandos de consola están en comandos-geminys-qa.txt.
+Los comandos de consola están en comandos-geminis-qa.txt.

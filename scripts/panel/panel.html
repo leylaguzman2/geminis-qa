@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Geminys QA · Panel de ejecución</title>
+<title>Geminis QA · Panel de ejecución</title>
 <style>
   :root { --azul: #16244A; --acento: #2453B8; --borde: #E2E6EE; --borde2: #CBD2DE; --gris: #4B5565; --texto: #1D2433; --fondo: #F3F5F9;
           --ok-bg: #E3F4EA; --ok: #17663F; --mal-bg: #FDE8E7; --mal: #B42318; --av-bg: #FDF0DC; --av: #9A4A00; }
@@ -46,6 +46,8 @@
   th { text-align: left; font-weight: 600; color: var(--gris); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--borde); background: #F8F9FC; white-space: nowrap; }
   td { padding: 6px 10px; border-bottom: 1px solid #EDF0F5; font-size: 13px; vertical-align: middle; }
   td.nw { white-space: nowrap; } td.corto { max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* En la propuesta de «Generar casos» hay 9 columnas: más angostas para que se vean los botones de cada fila. */
+  #g-propuesta td.corto { max-width: 240px; }
   tr.sel { background: #F5F8FE; }
   .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #EEF0F4; color: var(--gris); }
   .chip.PASADO { background: var(--ok-bg); color: var(--ok); } .chip.CON-ERROR { background: var(--mal-bg); color: var(--mal); }
@@ -72,6 +74,12 @@
   .prompt input { flex-grow: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; padding: 12px 0; border: 0; outline: none; background: transparent; color: #F1F5F9; }
   .chip.NUEVO { background: #E7EEFC; color: #1D4AA8; } .chip.CAMBIO { background: var(--av-bg); color: var(--av); }
   .chip.ELIMINADO { background: #EEF0F3; color: #5B6472; }
+  .chip.EN-JIRA { background: #E7EEFC; color: #1D4AA8; } .chip.FALLIDO { background: var(--mal-bg); color: var(--mal); }
+  .chip.NO-EJECUTADO, .chip.EN-PROCESO { background: #EEF0F3; color: #3B4452; }
+  #gj-tabla td { vertical-align: top; } #gj-tabla td.corto { max-width: 320px; white-space: normal; }
+  #filas-casos td { vertical-align: top; }
+  .gj-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 900px) { .gj-editor { grid-template-columns: 1fr; } }
+  .gj-editor textarea { width: 100%; min-height: 70px; font: inherit; padding: 8px; border: 1px solid var(--borde); border-radius: 8px; box-sizing: border-box; }
   .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; }
   .zona { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; border: 1.5px dashed #9AA8C7; border-radius: 8px; background: #FAFBFD; cursor: pointer; }
   .zona input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -84,7 +92,7 @@
 </head>
 <body>
 <header>
-  <div class="marca"><b>Geminys QA</b><span>Panel de ejecución · Agentes MINEC</span></div>
+  <div class="marca"><b>Geminis QA</b><span>Panel de ejecución · Agentes MINEC</span></div>
   <nav aria-label="Secciones" id="pestanas">
     <button type="button" data-tab="ejecutar" aria-selected="true">Ejecutar</button>
     <button type="button" data-tab="generar" aria-selected="false">Generar casos</button>
@@ -177,6 +185,9 @@
           <tbody id="filas-casos"><tr><td colspan="8" class="sub">Cargando casos…</td></tr></tbody>
         </table></div>
         <div class="paginas" id="paginas"></div>
+        <div id="ej-jira" hidden></div>
+        <div class="editor" id="ej-editor" hidden></div>
+        <div id="ej-caja" class="resumen" hidden></div>
       </div>
     </section>
 
@@ -192,6 +203,13 @@
         </div>
         <span class="sub">Los críticos deben pasar todas; los demás, la mayoría.</span>
       </div>
+      <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px" id="jueces">
+        <legend style="font-size:13px;font-weight:500;padding:0;margin-bottom:2px">Juez: ¿quién califica los casos?</legend>
+        <button type="button" class="radio" data-juez="auto" aria-pressed="true"><i></i><span><b>Automático (recomendado)</b><span>Claude si esta computadora tiene Claude Code con sesión; si no, Groq.</span></span></button>
+        <button type="button" class="radio" data-juez="claude"><i></i><span><b>Claude · su suscripción</b><span>Usa el límite de uso de su plan (el mismo de claude.ai). Necesita Claude Code con sesión iniciada.</span></span></button>
+        <button type="button" class="radio" data-juez="groq"><i></i><span><b>Groq</b><span>Gratis: ~200,000 tokens al día por clave (GROQ_API_KEY).</span></span></button>
+        <span class="sub" id="juez-estado">Revisando Claude Code…</span>
+      </fieldset>
       <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px" id="fuentes">
         <legend style="font-size:13px;font-weight:500;padding:0;margin-bottom:2px">¿Contra qué compara el juez la respuesta?</legend>
         <span class="sub">El juez revisa que los datos del agente (montos, plazos, teléfonos) sean correctos. Elija con qué documento lo comprueba.</span>
@@ -209,7 +227,7 @@
         <span class="sub" id="aviso-config"></span>
         <label style="display:flex;gap:8px"><input type="checkbox" id="jira"> <span>Al terminar, mostrar qué evidencia PASADO se subiría a Jira (no sube nada sin su confirmación)</span></label>
       </div>
-      <div class="resumen"><b id="resumen-titulo">Elija al menos un caso</b><span class="sub" id="resumen-detalle"></span><span class="sub">Plan gratis de Groq: ~200,000 tokens al día por clave.</span></div>
+      <div class="resumen"><b id="resumen-titulo">Elija al menos un caso</b><span class="sub" id="resumen-detalle"></span><span class="sub" id="resumen-juez">Juez: Groq · plan gratis: ~200,000 tokens al día por clave.</span></div>
       <button type="button" class="btn prim grande" id="ejecutar" disabled>Ejecutar</button>
       <span class="sub">Las pruebas corren en esta computadora, con su sesión de Gemini. No cierre el navegador que se abre.</span>
     </aside>
@@ -268,7 +286,15 @@
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #EDF0F5">
-        <span class="sub">Compara con los casos que ya están en Jira (solo lectura) · usa Groq: ~5 mil tokens por cada 7 páginas, más la lista de casos.</span>
+        <div style="display:flex;flex-direction:column;gap:6px;flex:1 1 420px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px" id="g-quien">
+            <b style="font-size:13px">¿Quién genera los casos?</b>
+            <button type="button" class="pildora" data-quien="auto" aria-pressed="true" title="Claude si esta computadora tiene Claude Code con sesión; si no, Groq">Automático</button>
+            <button type="button" class="pildora" data-quien="claude" title="Usa el límite de uso de su plan de Claude">Claude · suscripción</button>
+            <button type="button" class="pildora" data-quien="groq" title="~200,000 tokens al día por clave">Groq</button>
+          </div>
+          <span class="sub" id="g-quien-estado">Compara con los casos que ya están en Jira (solo lectura).</span>
+        </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <button type="button" class="btn grande" id="g-limpiar" title="Quita el documento y la propuesta de este agente para empezar de nuevo (no toca Jira)">Limpiar</button>
           <button type="button" class="btn prim grande" id="g-analizar" disabled>Analizar ficha</button>
@@ -311,6 +337,50 @@
         <ul id="g-previa-lista" style="margin:0;padding-left:18px;line-height:1.7"></ul>
         <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn prim" id="g-confirmar">Confirmar creación en Jira</button><button type="button" class="btn" id="g-cancelar">Cancelar</button></div>
       </div>
+      <div id="g-act" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--borde);padding-top:14px" hidden>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
+          <div><b style="font-size:15px">Actualizar casos que ya están en Jira</b> <span id="g-act-conteo" class="sub"></span><br>
+            <span class="sub">Marque hasta 5 casos de «Puede haber cambiado». Solo cambia el resultado esperado, los criterios del juez y una nota en «Fuente». No cambia el resumen, el estado, los adjuntos ni los comentarios.</span></div>
+          <button type="button" class="btn prim" id="g-act-previa">Actualizar seleccionados en Jira</button>
+        </div>
+        <div id="g-act-caja" class="resumen" hidden></div>
+      </div>
+    </section>
+
+    <section class="tarjeta" id="g-jira" hidden style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
+        <div><h2 class="grande" style="margin:0">Casos ya creados en Jira</h2>
+          <span class="sub" id="gj-info"></span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span class="sub" id="gj-conteo"></span>
+          <button type="button" class="btn" id="gj-leer" title="Lee los Sub Tests del Test Execution (solo lectura)">Leer de Jira</button>
+          <button type="button" class="btn prim" id="gj-previa" disabled>Actualizar seleccionados en Jira</button>
+          <button type="button" class="btn prim" id="gj-todos" disabled title="Marca todos los casos que no están en PASADO y abre la vista previa">Actualizar todos en Jira</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px" id="gj-modos">
+        <b style="font-size:13px">Actualizar:</b>
+        <button type="button" class="pildora" data-modo="1">De 1 en 1</button>
+        <button type="button" class="pildora" data-modo="5" aria-pressed="true">De 5 en 5</button>
+        <button type="button" class="pildora" data-modo="todos">Todos</button>
+        <button type="button" class="btn" id="gj-marcar" style="padding:4px 10px;font-size:13px">Marcar todos</button>
+        <button type="button" class="btn" id="gj-ninguno" style="padding:4px 10px;font-size:13px">Ninguno</button>
+        <span class="sub">Puede editar la pregunta, el resultado esperado y los criterios del juez. Los casos en <b>PASADO</b> no se editan. Siempre pide doble confirmación.</span>
+      </div>
+      <div id="gj-sin-ficha" class="aviso" hidden style="background:var(--av-bg);color:var(--av)"></div>
+      <div id="gj-ficha" class="aviso info" hidden style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+        <span><b>Edición según la ficha.</b> <span id="gj-ficha-texto"></span></span>
+        <span style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+          <span class="sub" style="font-size:12px">La pregunta: como sugiere la ficha; en la vista previa la decide caso por caso o para todos.</span>
+          <button type="button" class="btn prim" id="gj-ficha-btn">Preparar según la ficha</button>
+        </span>
+      </div>
+      <div class="tabla" style="max-height:560px;overflow:auto"><table id="gj-tabla">
+        <thead><tr><th style="width:36px"></th><th>Caso</th><th>Sub Test</th><th>Pregunta del usuario</th><th>Resultado esperado</th><th>Estado en Jira</th><th></th></tr></thead>
+        <tbody id="gj-filas"></tbody>
+      </table></div>
+      <div class="editor" id="gj-editor" hidden></div>
+      <div id="gj-caja" class="resumen" hidden></div>
     </section>
   </div>
 
@@ -335,10 +405,10 @@
 
   <!-- CONSOLA -->
   <section id="tab-consola" class="tarjeta" hidden>
-    <div><h2 class="grande">Consola</h2><span class="sub">Ejecute cualquier comando del proyecto, igual que en PowerShell. Solo acepta <code>npm run …</code> con scripts de geminys-qa; no ejecuta comandos del sistema.</span></div>
+    <div><h2 class="grande">Consola</h2><span class="sub">Ejecute cualquier comando del proyecto, igual que en PowerShell. Solo acepta <code>npm run …</code> con scripts de geminis-qa; no ejecuta comandos del sistema.</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center" id="frecuentes"><span class="sub" style="margin-right:4px">Comandos frecuentes:</span></div>
     <form id="form-comando" style="display:flex;gap:8px;flex-wrap:wrap">
-      <label class="prompt"><span>geminys-qa&gt;</span><input id="comando" autocomplete="off" aria-label="Comando" placeholder="npm run caso FIN-C-07" list="lista-scripts"></label>
+      <label class="prompt"><span>geminis-qa&gt;</span><input id="comando" autocomplete="off" aria-label="Comando" placeholder="npm run caso FIN-C-07" list="lista-scripts"></label>
       <datalist id="lista-scripts"></datalist>
       <button type="submit" class="btn prim">Ejecutar</button>
       <button type="button" class="btn peligro" id="detener-consola">Detener</button>
@@ -409,7 +479,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-14f';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-15m';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -440,7 +510,7 @@ async function cargarBugsDeCasos(refrescar = false) {
 const ORDEN_BUG = (e) => { const i = ESTADOS_BUG.indexOf(e); return i < 0 ? 99 : i; };
 const bugsDe = (c) => (BUGS_DE.mapa.get(c.jira) || []).slice().sort((a, b) => ORDEN_BUG(a.estado) - ORDEN_BUG(b.estado));
 const B = { estados: ['LISTA PARA QA'], lista: null, jira: '', error: '', sel: new Set(), cargando: false };
-const S = { estado: null, agentes: [], casos: [], agente: '', modo: 'varios', bloque: 1, sel: new Set(), pagina: 1, reps: 3, fuente: 'caso' };
+const S = { estado: null, agentes: [], casos: [], agente: '', modo: 'varios', bloque: 1, sel: new Set(), pagina: 1, reps: 3, fuente: 'caso', juez: '' };
 const POR_PAGINA = 10;
 
 // ---------- pestañas ----------
@@ -543,6 +613,28 @@ function celdaBug(c) {
       el('span', { className: 'chip' + (b.estado === 'LISTA PARA QA' ? ' LISTA' : b.estado === 'RECHAZADO QA' ? ' CON-ERROR' : b.estado === 'FINALIZADA' ? ' PASADO' : ''), textContent: NOMBRE_BUG[b.estado] || b.estado }));
   });
   return td;
+}
+// Ejecutar: botón «Editar» de cada caso (el estado que cuenta es el de Jira: PASADO no se edita).
+function celdaEditar(c) {
+  const enJira = (G.jiraPor[S.agente]?.casos || []).find((x) => x.jira === c.jira);
+  if (!c.jira) return '';
+  if (enJira && esPasado(enJira.estado)) return el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: 'PASADO en Jira', title: 'Está en PASADO en Jira: no se edita.' });
+  const abierto = G.donde === 'ejecutar' && G.jiraDe === S.agente && G.editJ === c.jira;
+  const b = el('button', { type: 'button', className: 'btn', style: 'padding:2px 8px;font-size:12px', textContent: abierto ? 'Cerrar' : 'Editar', title: enJira ? `Editar ${c.jira} en Jira (estado: ${enJira.estado || 'sin estado'})` : 'Editar en Jira' });
+  b.addEventListener('click', () => { if (abierto) { G.editJ = ''; dibujarJira(); dibujarCasos(); } else editarDesdeEjecutar(c).then(() => dibujarCasos()); });
+  return el('div', { style: 'margin-top:3px;display:flex;align-items:center;gap:3px' }, enJira && segunFicha(enJira) ? el('span', { title: `Según la ficha (${enJira.ficha.id}) el resultado esperado es otro`, style: 'color:#1D4AA8;margin-right:3px;font-size:10px', textContent: '●' }) : '', b);
+}
+// Debajo de la tabla de Ejecutar: de cuándo es la lista de Jira y el botón para leerla.
+function dibujarEjJira() {
+  const caja = $('#ej-jira');
+  const a = S.agentes.find((x) => x.clave === S.agente);
+  if (!a || !a.te || a.tipo === 'portal') { caja.replaceChildren(); return; }
+  if (!(S.agente in G.jiraPor)) { cargarJira(true, S.agente); return; }
+  const d = G.jiraPor[S.agente];
+  const leer = el('button', { type: 'button', className: 'btn', style: 'padding:4px 10px;font-size:13px', textContent: d ? 'Volver a leer de Jira' : 'Leer de Jira', disabled: !!S.estado?.ejecucion?.corriendo });
+  leer.addEventListener('click', async () => { try { await api('/api/generar/leer-jira', { agente: S.agente }); $('#consola-curso').textContent = ''; abrir('curso'); } catch (e) { avisar(e.message); } });
+  const pend = d ? pendientesDe(d).length : 0;
+  caja.replaceChildren(el('span', { textContent: d ? `Estado en Jira leído el ${hora(d.leido)} · «Editar» cambia el caso en Jira (doble confirmación); los casos en PASADO no se editan.${pend ? ` ● = la ficha propone otro resultado esperado (${pend}); para cambiarlos en grupo use «Generar casos › Casos ya creados en Jira».` : ''}` : 'Para editar casos, lea su estado en Jira (solo lectura).' }), leer);
 }
 function dibujarCasos() {
   const grupos = [...new Set(casosAgente().map((c) => c.grupo).filter(Boolean))];
@@ -657,14 +749,37 @@ $('#bugs-ninguno').addEventListener('click', () => { B.sel.clear(); S.sel.clear(
 // ---------- opciones y resumen ----------
 $$('#reps .pildora').forEach((b) => b.addEventListener('click', () => { S.reps = Number(b.dataset.rep); dibujarTodo(); }));
 $$('#fuentes .radio').forEach((b) => b.addEventListener('click', () => { S.fuente = b.dataset.fuente; dibujarTodo(); }));
+$$('#jueces .radio').forEach((b) => b.addEventListener('click', () => { S.juez = b.dataset.juez; dibujarTodo(); }));
+// Juez que va a calificar: en automático, Claude si hay sesión de Claude Code; si no, Groq.
+function juezEfectivo() {
+  const j = S.estado?.juez;
+  if (!j) return { proveedor: 'groq', modelo: '' };
+  const p = S.juez || j.predeterminado || 'auto';
+  const proveedor = p === 'auto' ? (j.claude.listo ? 'claude' : 'groq') : p;
+  return { proveedor, modelo: proveedor === 'claude' ? j.claude.modelo : j.groq.modelo };
+}
 function cantidad() { return S.modo === 'todos' ? casosAgente().length : S.modo === 'smoke' ? 0 : S.sel.size; }
 function dibujarResumen() {
   $$('#reps .pildora').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rep) === S.reps)));
   $$('#fuentes .radio').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fuente === S.fuente)));
+  const jz = S.estado?.juez;
+  if (jz && !S.juez) S.juez = jz.predeterminado || 'auto';
+  $$('#jueces .radio').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.juez === S.juez)));
+  const juez = juezEfectivo(), conClaude = juez.proveedor === 'claude';
+  if (jz) {
+    const claude = jz.claude.revisado ? (jz.claude.listo ? '✓ Claude: listo (sesión iniciada)' : `✗ Claude: ${jz.claude.motivo}`) : 'Claude: revisando…';
+    const groq = jz.groq.listo ? '✓ Groq: listo' : '✗ Groq: falta GROQ_API_KEY en .env.local';
+    const aviso = S.juez === 'claude' && jz.claude.revisado && !jz.claude.listo ? ' · ⚠ Con Claude sin sesión, los casos quedarán NO EVALUADO.'
+      : S.juez === 'groq' && !jz.groq.listo ? ' · ⚠ Sin GROQ_API_KEY, los casos quedarán NO EVALUADO.' : '';
+    $('#juez-estado').textContent = `${claude} · ${groq} · Califica: ${conClaude ? `Claude ${juez.modelo}` : 'Groq'}${aviso}`;
+  }
   const n = cantidad(), llamadas = n * S.reps, corriendo = !!S.estado?.ejecucion?.corriendo;
   $('#conteo-sel').textContent = `${S.sel.size} seleccionados de ${casosAgente().length}`;
   $('#resumen-titulo').textContent = !S.agente ? 'Elija un agente' : S.modo === 'smoke' ? `Smoke · ${agenteActual().nombre}` : S.modo === 'bugs' && !n ? 'Marque al menos un bug' : n ? `${n} ${n === 1 ? 'caso' : 'casos'} · ${S.reps} repeticiones · hasta ${llamadas} llamadas al juez` : 'Elija al menos un caso';
-  $('#resumen-detalle').textContent = n ? `Tiempo estimado: ~${Math.max(1, Math.round(llamadas * 1.2))} min · ~${(llamadas * 6).toLocaleString('es')} mil tokens de Groq` : '';
+  $('#resumen-detalle').textContent = n ? `Tiempo estimado: ~${Math.max(1, Math.round(llamadas * (conClaude ? 1.4 : 1.2)))} min · ${conClaude ? `hasta ${llamadas} calificaciones con Claude ${juez.modelo}` : `~${(llamadas * 6).toLocaleString('es')} mil tokens de Groq`}` : '';
+  $('#resumen-juez').textContent = conClaude
+    ? `Juez: Claude ${juez.modelo} con su suscripción. Usa el límite de uso de su plan, el mismo de claude.ai.`
+    : 'Juez: Groq · plan gratis: ~200,000 tokens al día por clave.';
   const faltas = [];
   if ($('#excel').checked && agenteActual() && !agenteActual().excel) faltas.push(`falta EXCEL_CASOS_${S.agente.toUpperCase()} en .env.local`);
   if ($('#publicar').checked && S.estado && !S.estado.dashboard) faltas.push('falta DASHBOARD_CARPETA en .env.local');
@@ -678,7 +793,7 @@ function dibujarTodo() { dibujarAgentes(); dibujarModos(); dibujarCasos(); dibuj
 $('#ejecutar').addEventListener('click', async () => {
   try {
     avisar('');
-    await api('/api/ejecutar', { agente: S.agente, modo: S.modo, ids: [...S.sel], bugs: S.modo === 'bugs' ? [...B.sel] : [], repeticiones: S.reps, fuente: S.fuente, razonamiento: $('#razonamiento').value, publicar: $('#publicar').checked, jira: $('#jira').checked, excel: $('#excel').checked });
+    await api('/api/ejecutar', { agente: S.agente, modo: S.modo, ids: [...S.sel], bugs: S.modo === 'bugs' ? [...B.sel] : [], repeticiones: S.reps, fuente: S.fuente, juez: S.juez || 'auto', razonamiento: $('#razonamiento').value, publicar: $('#publicar').checked, jira: $('#jira').checked, excel: $('#excel').checked });
     $('#consola-curso').textContent = ''; abrir('curso');
   } catch (e) { avisar(e.message); }
 });
@@ -707,7 +822,7 @@ function agregarLinea(texto) {
 }
 function conectar() {
   const fuente = new EventSource('/api/eventos');
-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); } });
+  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) { cargarPropuesta(); for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); } if (/^Leer casos de Jira/.test(e.titulo || '')) cargarJira(true, /· (.+)$/.test(e.titulo) ? (S.agentes.find((a) => a.nombre === e.titulo.split('· ').pop())?.clave || G.agente) : G.agente); if (/^Analizar documento/.test(e.titulo || '')) cargarJira(true); } });
   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
 }
@@ -833,7 +948,420 @@ $('#jira-subir').addEventListener('click', async () => {
 
 
 // ---------- generar casos desde un documento ----------
-const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', confirmarQuitar: '', pagina: 1 };
+const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null, filtro: 'revisar', categoria: '', sel: new Set(), ed: {}, editando: '', confirmarQuitar: '', pagina: 1,
+  // «Editar y actualizar en Jira»: casos de «Puede haber cambiado» marcados (máx. 5), sus textos editados y el paso de confirmación.
+  selAct: new Set(), edAct: {}, actLista: [], actPaso: 0,
+  // «Casos ya creados en Jira»: lista leída de Jira, marcados (máx. 5), textos editados, caso abierto y confirmación.
+  jira: null, jiraDe: '', selJ: new Set(), edJ: {}, editJ: '', jLista: [], jPaso: 0,
+  modoAct: '5', donde: 'generar', jiraPor: {}, cargandoJ: {}, edJAntes: null };
+const MAX_ACTUALIZAR = 5;
+// «¿Quién genera los casos?»: auto | claude | groq (el valor inicial sale de GENERAR_PROVEEDOR en .env.local).
+function dibujarQuien() {
+  const jz = S.estado?.juez;
+  if (jz && !G.quien) G.quien = jz.generarPredeterminado || 'auto';
+  $$('#g-quien .pildora').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quien === (G.quien || 'auto'))));
+  if (!jz) return;
+  const quien = G.quien || 'auto', claude = jz.claude.listo;
+  const efectivo = quien === 'auto' ? (claude ? 'claude' : 'groq') : quien;
+  const aviso = quien === 'claude' && jz.claude.revisado && !claude ? ` · ⚠ ${jz.claude.motivo} El análisis no podrá correr con Claude.` : quien === 'groq' && !jz.groq.listo ? ' · ⚠ Falta GROQ_API_KEY en .env.local.' : '';
+  $('#g-quien-estado').textContent = `Genera: ${efectivo === 'claude' ? `Claude ${jz.claude.modelo} (usa el límite de su plan)` : 'Groq (~5 mil tokens por cada 7 páginas, más la lista de casos)'} · compara con los casos que ya están en Jira (solo lectura)${aviso}`;
+}
+const sinFallaConocida = (t) => String(t || '').replace(/\s*\.?\s*Falla conocida\s*\(?\s*\d+\s*de\s*\d+\s*\)?\.?/gi, '').trim();
+// Texto con que se actualizaría un caso: lo editado en el panel o lo que propone la ficha.
+function actCaso(cambio) {
+  const e = G.edAct[cambio.codigo] || {};
+  return { codigo: cambio.codigo, jira: cambio.jira, esperado: e.esperado ?? sinFallaConocida(cambio.textoDocumento), criterios: e.criterios ?? (cambio.criteriosNuevos || []), fuente: cambio.fuente || '' };
+}
+function abrirActualizar(codigos) {
+  const lista = (G.prop?.cambios || []).filter((c) => codigos.includes(c.codigo)).slice(0, MAX_ACTUALIZAR);
+  if (!lista.length) return;
+  const vacios = lista.filter((c) => !actCaso(c).esperado);
+  if (vacios.length) { avisar(`Escriba el resultado esperado nuevo de: ${vacios.map((c) => c.codigo).join(', ')} (botón «Editar y actualizar»).`); return; }
+  G.actLista = lista.map((c) => c.codigo); G.actPaso = 1; dibujarActualizar();
+  $('#g-act-caja').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function dibujarActualizar() {
+  // Ya no se usa: los casos que ya están en Jira se actualizan en «Casos ya creados en Jira».
+  $('#g-act').hidden = true; return;
+  const p = G.prop, caja = $('#g-act-caja');
+  const cambios = p?.cambios || [];
+  $('#g-act').hidden = !cambios.length;
+  if (!cambios.length) return;
+  G.selAct = new Set([...G.selAct].filter((k) => cambios.some((c) => c.codigo === k)));
+  const corriendo = !!S.estado?.ejecucion?.corriendo;
+  $('#g-act-conteo').textContent = `· ${G.selAct.size} de ${MAX_ACTUALIZAR} marcados`;
+  $('#g-act-previa').disabled = !G.selAct.size || corriendo;
+  $('#g-act-previa').textContent = G.selAct.size ? `Actualizar ${G.selAct.size} seleccionado${G.selAct.size === 1 ? '' : 's'} en Jira` : 'Actualizar seleccionados en Jira';
+  const lista = cambios.filter((c) => G.actLista.includes(c.codigo)).map(actCaso);
+  caja.hidden = !G.actPaso || !lista.length;
+  if (caja.hidden) return;
+  const cancelar = el('button', { type: 'button', className: 'btn', textContent: G.actPaso === 2 ? 'No' : 'Cancelar' });
+  cancelar.addEventListener('click', () => { G.actPaso = 0; dibujarActualizar(); });
+  if (G.actPaso === 1) {
+    const seguir = el('button', { type: 'button', className: 'btn prim', textContent: 'Continuar' });
+    seguir.addEventListener('click', () => { G.actPaso = 2; dibujarActualizar(); });
+    caja.replaceChildren(el('b', { textContent: `Se actualizarán ${lista.length} Sub Test${lista.length === 1 ? '' : 's'} en Jira (${p.te}):` }),
+      el('ul', { style: 'margin:0;padding-left:18px;line-height:1.6' }, ...lista.map((c) => el('li', {},
+        el('b', { textContent: `${c.codigo} · ${c.jira}` }), el('br'), el('span', { className: 'sub', textContent: 'Resultado esperado nuevo: ' }), c.esperado,
+        c.criterios.length ? el('ol', { style: 'margin:2px 0 6px;padding-left:20px' }, ...c.criterios.map((x) => el('li', { textContent: x }))) : el('div', { className: 'sub', textContent: '(sin criterios: el juez los saca del resultado esperado)' })))),
+      el('span', { className: 'sub', textContent: 'Solo cambia el resultado esperado, los criterios y una nota en «Fuente» con la fecha, quién lo actualizó y el texto anterior.' }),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, seguir, cancelar));
+  } else {
+    const si = el('button', { type: 'button', className: 'btn prim', textContent: 'Sí, actualizar en Jira' });
+    si.addEventListener('click', async () => {
+      try {
+        await api('/api/generar/actualizar', { agente: G.agente, casos: lista.map((c) => ({ codigo: c.codigo, esperado: c.esperado, criterios: c.criterios })), confirmar: true, seguro: true });
+        G.actPaso = 0; G.actLista = []; G.selAct.clear(); $('#consola-curso').textContent = ''; abrir('curso');
+      } catch (e) { avisar(e.message); }
+    });
+    caja.replaceChildren(el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
+        el('b', { textContent: '¿Está seguro de que se actualice en Jira?' }), el('br'),
+        `${lista.map((c) => `${c.codigo} · ${c.jira}`).join(', ')}. Esta acción cambia ${lista.length === 1 ? 'el Sub Test' : 'los Sub Tests'} en Jira.`),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, cancelar));
+  }
+}
+// ---------- Casos ya creados en Jira ----------
+// Se editan desde «Generar casos» (sección «Casos ya creados en Jira») o desde «Ejecutar» (botón Editar).
+// De 1 en 1, de 5 en 5 o todos; siempre con doble confirmación; los casos en PASADO no se editan.
+const esPasado = (estado) => /^\s*pasado\s*$/i.test(estado || '');
+const normalJ = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+const MODOS_ACT = { 1: 'De 1 en 1', 5: 'De 5 en 5', todos: 'Todos' };
+const topeAct = () => (G.modoAct === 'todos' ? Infinity : Number(G.modoAct || 5));
+// Criterios a partir del resultado esperado de la ficha (igual que «Puede haber cambiado»): una idea por «;».
+function criteriosDeEsperado(esperado) {
+  const limpio = String(esperado || '').replace(/\[\s*(?:VALIDAR|PENDIENTE)[^\]]*\]\.?/gi, ' ').replace(/\s+/g, ' ').trim();
+  const partes = [];
+  for (const x of limpio.split(/;\s+/).map((y) => y.trim()).filter((y) => y.length > 1)) { if (x.length < 12 && partes.length) partes[partes.length - 1] += `; ${x}`; else partes.push(x); }
+  if (!partes.length) return limpio ? [limpio] : [];
+  const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  if (partes.length < 2) return [mayus(partes[0])];
+  const lista = partes.length > 4 ? [...partes.slice(0, 3), partes.slice(3).join('; ')] : partes;
+  return lista.map((x) => { const t = mayus(x); return /[.!?»"]$/.test(t) ? t : `${t}.`; });
+}
+// Lo que dice la ficha para este caso (sección F o tema), si es distinto de lo que tiene Jira.
+const segunFicha = (c) => (c?.ficha?.esperado && !normalJ(c.esperado).includes(normalJ(c.ficha.esperado)) ? c.ficha : null);
+const fuenteFicha = (f) => (/^DC-|^[A-Z]{2,4}-\d/.test(f.id) ? `Sección F, ${f.id}${f.tema ? ` (${f.tema})` : ''}` : f.id);
+// Casos que la ficha corregiría (no PASADO, sin subir todavía).
+const pendientesDe = (d) => (d?.casos || []).filter((c) => !esPasado(c.estado) && segunFicha(c));
+const pendientesFicha = () => pendientesDe(G.jira);
+function fichaDeJira(c) {
+  const p = G.prop || {};
+  const ids = new Set(c.fichas || []);
+  for (const n of p.nuevos || []) if ((n.enJira || []).some((x) => x.jira === c.jira) && n.codigoFicha) ids.add(n.codigoFicha);
+  return [...ids].map((id) => ({ id, caso: (p.nuevos || []).find((n) => n.codigoFicha === id) })).sort((a, b) => a.id.localeCompare(b.id));
+}
+function jCaso(c) {
+  const e = G.edJ[c.jira] || {};
+  return { codigo: c.codigo, jira: c.jira, pregunta: e.pregunta ?? c.pregunta, esperado: e.esperado ?? c.esperado, criterios: e.criterios ?? (c.criterios || []), fuente: e.fuente || 'edición en el panel' };
+}
+const jCambio = (c) => { const x = jCaso(c); return x.pregunta !== c.pregunta || x.esperado !== c.esperado || x.criterios.join('\n') !== (c.criterios || []).join('\n'); };
+// Lista de casos de Jira por agente (G.jiraPor); G.jira es la del agente con que se está editando.
+function activarJira(agente) { if (G.jiraDe !== agente) { G.jiraDe = agente; G.jira = G.jiraPor[agente] || null; G.editJ = ''; G.jLista = []; G.jPaso = 0; } }
+async function cargarJira(forzar, agente = G.agente) {
+  if (!agente) return;
+  if (!forzar && agente in G.jiraPor) { dibujarJira(); return; }
+  if (G.cargandoJ[agente]) return;
+  G.cargandoJ[agente] = true;
+  const d = await api('/api/generar/jira?agente=' + encodeURIComponent(agente)).catch(() => ({})).finally(() => { G.cargandoJ[agente] = false; });
+  const datos = d && d.leido ? d : null;
+  G.jiraPor[agente] = datos;
+  const hay = new Set((datos?.casos || []).filter((c) => !esPasado(c.estado)).map((c) => c.jira));
+  if (agente === G.agente) G.selJ = new Set([...G.selJ].filter((k) => hay.has(k)));
+  for (const c of datos?.casos || []) if (G.edJ[c.jira] && (!hay.has(c.jira) || !jCambio(c))) delete G.edJ[c.jira];
+  if (G.jiraDe === agente) G.jira = datos;
+  dibujarJira(); dibujarCasos();
+}
+// Pregunta de la ficha: se puede usar si es de un solo mensaje y distinta de la de Jira.
+const preguntaUsable = (c, f) => !!(f?.pregunta && !c.conversacion && !f.pregunta.includes(' / ') && normalJ(f.pregunta) !== normalJ(c.pregunta));
+// Por defecto (como sugiere la ficha): se cambia solo si la respuesta de la ficha no encaja con la pregunta de Jira.
+const preguntaSugerida = (c, f) => preguntaUsable(c, f) && !!f.cambiarPregunta;
+// Opción de la pregunta (1 a 1): «Mantener la pregunta de Jira» o «Cambiar a la pregunta de la ficha».
+function opcionPregunta(c, f, x, redibujar) {
+  if (!preguntaUsable(c, f)) return '';
+  const nombre = `preg-${c.jira}-${Math.random().toString(36).slice(2, 7)}`;
+  const usaFicha = normalJ(x.pregunta) === normalJ(f.pregunta);
+  const opcion = (valor, texto, marcado) => {
+    const r = el('input', { type: 'radio', name: nombre, checked: marcado });
+    r.addEventListener('change', () => { if (r.checked) { G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: valor }; redibujar(); } });
+    return el('label', { style: 'display:flex;gap:6px;align-items:flex-start;cursor:pointer' }, r, el('span', {}, texto));
+  };
+  const sug = f.cambiarPregunta;
+  return el('div', { style: 'font-size:12px;display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-radius:8px;background:#F6F8FC' },
+    el('b', { textContent: 'Pregunta:' }),
+    opcion(c.pregunta, el('span', {}, `Mantener la pregunta de Jira${sug ? '' : ' (sugerido)'}: `, el('i', { textContent: c.pregunta })), !usaFicha),
+    opcion(f.pregunta, el('span', {}, `Cambiar a la pregunta de la ficha${sug ? ' (sugerido: la respuesta de la ficha no encaja con la pregunta de Jira)' : ''}: `, el('i', { textContent: f.pregunta })), usaFicha));
+}
+// Pone en el editor el texto de la ficha (y, si se pide, también la pregunta de la ficha).
+function usarFicha(c, f, conPregunta) {
+  G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), esperado: f.esperado, criterios: (f.criterios?.length ? f.criterios : criteriosDeEsperado(f.esperado)).slice(), fuente: fuenteFicha(f),
+    ...(conPregunta && f.pregunta && !c.conversacion && !f.pregunta.includes(' / ') ? { pregunta: f.pregunta } : { pregunta: c.pregunta }) };
+}
+// Abre el editor de un caso (donde: «generar» o «ejecutar»); con «ficha», propone el texto de la sección F.
+function editarJira(jiraClave, ficha, donde = 'generar') {
+  activarJira(donde === 'ejecutar' ? S.agente : G.agente);
+  const c = (G.jira?.casos || []).find((x) => x.jira === jiraClave);
+  if (!c) { avisar('Ese caso no está en la lista de Jira: use «Leer de Jira».'); return; }
+  if (esPasado(c.estado)) { avisar(`${c.codigo} · ${c.jira} está en PASADO: no se edita.`); return; }
+  if (ficha) usarFicha(c, { id: ficha.codigoFicha, esperado: sinFallaConocida(ficha.esperado), criterios: criteriosDeEsperado(sinFallaConocida(ficha.esperado)), tema: ficha.tema });
+  G.editJ = c.jira; G.donde = donde; G.jPaso = 0; dibujarJira();
+  $(donde === 'ejecutar' ? '#ej-editor' : '#gj-editor').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+// Edición masiva según la ficha: prepara los próximos casos (1, 5 o todos) con el texto de la ficha.
+function prepararSegunFicha() {
+  activarJira(G.agente);
+  const lista = pendientesFicha();
+  if (!lista.length) { avisar('La ficha no propone cambios para los casos de Jira (o ya están actualizados). Analice la ficha para buscarlos.', 'info'); return; }
+  const tope = topeAct(), elegidos = lista.slice(0, tope);
+  if (tope !== 1 && !G.jPaso) G.edJAntes = JSON.parse(JSON.stringify(G.edJ));   // antes de poner el texto de la ficha
+  for (const c of elegidos) usarFicha(c, c.ficha, preguntaSugerida(c, c.ficha));
+  if (tope === 1) { editarJira(elegidos[0].jira, null, 'generar'); return; }
+  G.selJ = new Set(elegidos.map((c) => c.jira));
+  abrirConfirmarJira([...G.selJ], 'generar');
+}
+function dibujarJira() {
+  const a = S.agentes.find((x) => x.clave === G.agente);
+  const sec = $('#g-jira');
+  sec.hidden = !a || !a.te || a.tipo === 'portal';
+  dibujarEditorJira(); dibujarConfirmarJira();
+  if (sec.hidden) return;
+  const d = G.jiraPor[G.agente] || null, casos = d?.casos || [];
+  const corriendo = !!S.estado?.ejecucion?.corriendo;
+  const pasados = casos.filter((c) => esPasado(c.estado)).length;
+  const tope = topeAct();
+  $$('#gj-modos .pildora').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === String(G.modoAct || 5))));
+  $('#gj-info').textContent = d ? `${a.te} · ${casos.length} casos · ${pasados} en PASADO · leído de Jira ${hora(d.leido)}` : `Todavía no se ha leído de Jira para ${a.nombre}: use «Leer de Jira» (solo lectura).`;
+  $('#gj-leer').disabled = corriendo;
+  $('#gj-leer').textContent = d ? 'Volver a leer de Jira' : 'Leer de Jira';
+  $('#gj-conteo').textContent = tope === Infinity ? `${G.selJ.size} marcados` : `${G.selJ.size} de ${tope} marcados`;
+  $('#gj-previa').disabled = !G.selJ.size || corriendo;
+  const editables = casos.filter((c) => !esPasado(c.estado));
+  $('#gj-todos').disabled = !editables.length || corriendo;
+  $('#gj-todos').textContent = `Actualizar todos en Jira (${editables.length})`;
+  $('#gj-marcar').textContent = tope === Infinity ? `Marcar todos (${editables.length})` : `Marcar ${Math.min(tope, editables.length)}`;
+  $('#gj-marcar').disabled = !editables.length; $('#gj-ninguno').disabled = !G.selJ.size;
+  $('#gj-previa').textContent = G.selJ.size ? `Actualizar ${G.selJ.size} seleccionado${G.selJ.size === 1 ? '' : 's'} en Jira` : 'Actualizar seleccionados en Jira';
+  const pend = d ? pendientesDe(d) : [];
+  // Aviso: la propuesta «Según la ficha» se calcula al analizar la ficha (no con «Leer de Jira»).
+  const avisoF = $('#gj-sin-ficha');
+  avisoF.hidden = !d || !!pend.length;
+  if (!avisoF.hidden) avisoF.replaceChildren(...(d.analizado
+    ? [el('b', { textContent: 'La ficha no propone cambios para estos casos. ' }), `Se comparó con la ficha el ${hora(d.analizado)}: los casos de Jira ya dicen lo mismo que la ficha o no tienen un caso equivalente en ella.`]
+    : [el('b', { textContent: 'Todavía no se comparó con la ficha. ' }), 'Para ver «Según la ficha» en cada caso, vuelva arriba a «2. Ficha del agente» y use «Analizar de nuevo» (con esta versión del panel). «Leer de Jira» solo trae los casos y su estado.']));
+  $('#gj-ficha').hidden = !pend.length;
+  if (pend.length) {
+    const n = tope === Infinity ? pend.length : Math.min(tope, pend.length);
+    $('#gj-ficha-texto').textContent = `Según la ficha, ${pend.length} caso${pend.length === 1 ? '' : 's'} de Jira ${pend.length === 1 ? 'tiene' : 'tienen'} otro resultado esperado (${pend.map((c) => c.codigo).join(', ')}).`;
+    $('#gj-ficha-btn').textContent = tope === 1 ? 'Revisar el siguiente según la ficha' : `Preparar ${n === pend.length && tope === Infinity ? `los ${n}` : `${n}`} según la ficha`;
+    $('#gj-ficha-btn').disabled = corriendo;
+  }
+  $('#gj-filas').replaceChildren(...casos.map((c) => {
+    const pasado = esPasado(c.estado), x = jCaso(c), editado = jCambio(c), f = segunFicha(c);
+    const marca = el('input', { type: 'checkbox', checked: G.selJ.has(c.jira), disabled: pasado, title: pasado ? 'PASADO: no se edita' : 'Marcar para actualizar', ariaLabel: `Marcar ${c.codigo}` });
+    marca.addEventListener('change', () => {
+      if (marca.checked && G.selJ.size >= topeAct()) { marca.checked = false; avisar(`Con «${MODOS_ACT[G.modoAct || 5]}» se marcan como máximo ${topeAct()} caso${topeAct() === 1 ? '' : 's'}. Cambie a «Todos» para marcar más.`); return; }
+      marca.checked ? G.selJ.add(c.jira) : G.selJ.delete(c.jira); G.jPaso = 0; dibujarJira();
+    });
+    const fichas = fichaDeJira(c);
+    const editar = el('button', { type: 'button', className: 'btn', textContent: G.editJ === c.jira && G.donde !== 'ejecutar' ? 'Cerrar' : 'Editar', disabled: pasado });
+    editar.addEventListener('click', () => { if (G.editJ === c.jira && G.donde !== 'ejecutar') { G.editJ = ''; dibujarJira(); } else editarJira(c.jira, null, 'generar'); });
+    return el('tr', { style: G.editJ === c.jira ? 'background:#F4F7FD' : '' },
+      el('td', {}, marca),
+      el('td', { className: 'nw' }, el('b', { textContent: c.codigo || '—' }), fichas.length ? el('div', { className: 'sub', style: 'font-size:11px', textContent: `en la ficha: ${fichas.map((y) => y.id).join(', ')}` }) : '', c.actualizado ? el('div', { className: 'sub', style: 'font-size:11px;color:var(--ok)', textContent: `✔ actualizado ${hora(c.actualizado.fecha)}` }) : ''),
+      el('td', { className: 'nw' }, c.jira),
+      el('td', { className: 'corto' }, x.pregunta, c.conversacion ? el('div', { className: 'sub', style: 'font-size:11px', textContent: 'conversación de varios mensajes' }) : ''),
+      el('td', { className: 'corto' }, x.esperado || el('span', { className: 'sub', textContent: '(sin resultado esperado)' }),
+        editado ? el('div', { className: 'sub', style: 'font-size:11px;color:var(--av)', textContent: '✏ editado, sin subir a Jira' }) : '',
+        f && !editado && !pasado ? el('div', { style: 'font-size:11px;color:#1D4AA8;margin-top:3px' }, el('b', { textContent: `Según la ficha (${f.id}): ` }), f.esperado,
+          preguntaSugerida(c, f) ? el('div', { style: 'color:var(--av)' }, el('b', { textContent: 'Sugiere cambiar también la pregunta: ' }), f.pregunta, el('span', { className: 'sub', textContent: ' (usted decide en la vista previa)' })) : '') : ''),
+      el('td', { className: 'nw' }, el('span', { className: 'chip ' + String(c.estado || '').toUpperCase().replace(/ /g, '-'), textContent: c.estado || 'Sin estado' })),
+      el('td', { className: 'nw' }, pasado ? el('span', { className: 'sub', textContent: 'PASADO: no se edita' }) : editar));
+  }));
+}
+function dibujarEditorJira() {
+  if (G.soloTabla) return;   // al salir de un cuadro de texto solo se redibuja la tabla (no se pierde lo que se escribe)
+  const donde = G.donde === 'ejecutar' ? 'ejecutar' : 'generar';
+  const caja = $(donde === 'ejecutar' ? '#ej-editor' : '#gj-editor'), otra = $(donde === 'ejecutar' ? '#gj-editor' : '#ej-editor');
+  otra.hidden = true;
+  const c = G.editJ ? (G.jira?.casos || []).find((x) => x.jira === G.editJ) : null;
+  caja.hidden = !c;
+  if (!c) return;
+  const x = jCaso(c);
+  const area = (valor, alCambiar, extra = {}) => { const t = el('textarea', { value: valor, ...extra }); t.addEventListener('input', () => { alCambiar(t.value); }); t.addEventListener('change', () => { G.soloTabla = true; try { dibujarJira(); dibujarCasos(); } finally { G.soloTabla = false; } }); return t; };
+  const guardar = (campo, v) => { G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), [campo]: v }; };
+  const f = c.ficha;
+  const fichasF = fichaDeJira(c).filter((y) => y.caso && (!f || y.id !== f.id));
+  const botones = [];
+  if (f) {
+    const b = el('button', { type: 'button', className: 'btn', textContent: `Usar el texto de la ficha (${f.id})`, title: 'Resultado esperado y criterios de la ficha; la pregunta de Jira se mantiene' });
+    b.addEventListener('click', () => { usarFicha(c, f, normalJ(x.pregunta) === normalJ(f.pregunta || '') || preguntaSugerida(c, f)); dibujarJira(); });
+    botones.push(b);
+
+  }
+  for (const y of fichasF) { const b = el('button', { type: 'button', className: 'btn', textContent: `Usar la ficha (${y.id})` }); b.addEventListener('click', () => editarJira(c.jira, y.caso, donde)); botones.push(b); }
+  const subir = el('button', { type: 'button', className: 'btn prim', textContent: 'Actualizar este caso en Jira' });
+  subir.addEventListener('click', () => abrirConfirmarJira([c.jira], donde));
+  const deshacer = el('button', { type: 'button', className: 'btn', textContent: 'Deshacer cambios' });
+  deshacer.addEventListener('click', () => { delete G.edJ[c.jira]; dibujarJira(); });
+  const cerrar = el('button', { type: 'button', className: 'btn', textContent: 'Cerrar' });
+  cerrar.addEventListener('click', () => { G.editJ = ''; G.jPaso = 0; dibujarJira(); });
+  const verFicha = [...(f ? [{ id: f.id, tema: f.tema, pregunta: f.pregunta, esperado: f.esperado, nota: '' }] : []), ...fichasF.map((y) => ({ id: y.id, tema: y.caso.tema, pregunta: (y.caso.turnos || [y.caso.pregunta]).join(' / '), esperado: sinFallaConocida(y.caso.esperado) }))];
+  caja.replaceChildren(
+    el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap' },
+      el('b', { style: 'font-size:15px', textContent: `Editar ${c.codigo} · ${c.jira} · ${c.estado || 'sin estado'}` }),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, ...botones, deshacer, cerrar)),
+    ...verFicha.map((y) => el('div', { className: 'aviso info', style: 'font-size:13px' }, el('b', { textContent: `En la ficha (${y.id}${y.tema ? `, ${y.tema}` : ''}): ` }), y.pregunta || '', y.pregunta ? el('br') : '', el('span', { className: 'sub', textContent: 'Resultado esperado: ' }), y.esperado, y.nota ? el('div', { style: 'color:var(--av);margin-top:2px', textContent: `⚠ ${y.nota}` }) : '')),
+    f ? opcionPregunta(c, f, x, () => dibujarJira()) : '',
+    el('div', { className: 'gj-editor' },
+      el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta del usuario (conversación: se edita en Jira)' : 'Pregunta del usuario (puede editarla)' }), area(x.pregunta, (v) => guardar('pregunta', v.replace(/\s+/g, ' ')), { disabled: c.conversacion, style: 'min-height:52px' })),
+      el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado (puede editarlo)' }), area(x.esperado, (v) => guardar('esperado', v.trim()))),
+      el('label', { style: 'grid-column:1/-1' }, el('span', { className: 'sub', textContent: 'Criterios del juez (uno por línea; vacío = el juez los saca del resultado esperado)' }), area(x.criterios.join('\n'), (v) => guardar('criterios', v.split('\n').map((y) => y.trim()).filter(Boolean))))),
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, subir,
+      el('span', { className: 'sub', textContent: 'Pide doble confirmación antes de cambiar nada en Jira.' })));
+}
+function abrirConfirmarJira(claves, donde = 'generar') {
+  activarJira(donde === 'ejecutar' ? S.agente : G.agente);
+  const casos = (G.jira?.casos || []).filter((c) => claves.includes(c.jira) && !esPasado(c.estado));
+  if (!casos.length) { avisar('Los casos marcados están en PASADO o ya no están en la lista: vuelva a «Leer de Jira».'); return; }
+  // Paso 1 = vista previa editable. Si un caso no se ha editado y la ficha propone otro texto, ya viene puesto.
+  if (!G.edJAntes) G.edJAntes = JSON.parse(JSON.stringify(G.edJ));   // «Cancelar» / «No» vuelven a esto
+  for (const c of casos) if (!jCambio(c) && segunFicha(c)) usarFicha(c, c.ficha, preguntaSugerida(c, c.ficha));
+  G.jLista = casos.map((c) => c.jira); G.jPaso = 1; G.donde = donde; dibujarConfirmarJira();
+  $(donde === 'ejecutar' ? '#ej-caja' : '#gj-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function dibujarConfirmarJira() {
+  if (G.soloTabla) return;
+  const donde = G.donde === 'ejecutar' ? 'ejecutar' : 'generar';
+  const caja = $(donde === 'ejecutar' ? '#ej-caja' : '#gj-caja');
+  $(donde === 'ejecutar' ? '#gj-caja' : '#ej-caja').hidden = true;
+  const casos = (G.jira?.casos || []).filter((c) => G.jLista.includes(c.jira));
+  caja.hidden = !G.jPaso || !casos.length;
+  if (caja.hidden) return;
+  const lista = casos.map((c) => ({ c, x: jCaso(c) }));
+  const cancelar = el('button', { type: 'button', className: 'btn', textContent: G.jPaso === 2 ? 'No' : 'Cancelar' });
+  cancelar.addEventListener('click', () => {
+    // Se descarta lo que puso la vista previa (texto de la ficha o ediciones): queda como estaba antes de abrirla.
+    if (G.edJAntes) { G.edJ = G.edJAntes; G.edJAntes = null; }
+    G.jPaso = 0; G.jLista = []; G.jPrep = null; dibujarJira(); dibujarCasos();
+  });
+  if (G.jPaso === 1) {
+    // Vista previa editable: lo que se escribe aquí es lo que se sube (no se redibuja al escribir).
+    const seguir = el('button', { type: 'button', className: 'btn prim', textContent: 'Continuar' });
+    const resumenP = el('span', { className: 'sub' });
+    const actualizarEstado = () => {
+      const con = lista.filter(({ c }) => jCambio(c)).length;
+      seguir.disabled = !con;
+      seguir.textContent = con ? `Continuar con ${con} caso${con === 1 ? '' : 's'}` : 'Continuar';
+      resumenP.textContent = con === lista.length ? '' : `${lista.length - con} sin cambios: no se ${lista.length - con === 1 ? 'actualiza' : 'actualizan'}.`;
+    };
+    seguir.addEventListener('click', async () => {
+      const con = lista.filter(({ c }) => jCambio(c)).map(({ c }) => c.jira);
+      if (!con.length) return;
+      const vacios = lista.filter(({ c }) => con.includes(c.jira) && !jCaso(c).esperado.trim());
+      if (vacios.length) { avisar(`Falta el resultado esperado de: ${vacios.map(({ c }) => c.codigo).join(', ')}.`); return; }
+      seguir.disabled = true;
+      try {
+        const casosP = lista.filter(({ c }) => con.includes(c.jira)).map(({ c }) => { const x = jCaso(c); return { jira: c.jira, ...(x.pregunta !== c.pregunta ? { pregunta: x.pregunta } : {}), esperado: x.esperado, criterios: x.criterios, fuente: x.fuente }; });
+        G.jPrep = await api('/api/generar/actualizar-preparar', { agente: G.jiraDe, casos: casosP });
+        G.jLista = con; G.jPaso = 2; dibujarConfirmarJira();
+        $(G.donde === 'ejecutar' ? '#ej-caja' : '#gj-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (e) { avisar(e.message); seguir.disabled = false; }
+    });
+    const tarjeta = ({ c }) => {
+      const x = jCaso(c), f = segunFicha(c) || c.ficha;
+      const estado = el('span', { style: 'font-size:12px' });
+      const marcarEstado = () => { const cambia = jCambio(c); estado.textContent = cambia ? '✏ se actualizará' : 'sin cambios'; estado.style.color = cambia ? 'var(--av)' : 'var(--gris, #5B6472)'; };
+      const area = (valor, campo, extra = {}) => {
+        const t = el('textarea', { value: valor, ...extra });
+        t.addEventListener('input', () => {
+          const v = campo === 'criterios' ? t.value.split('\n').map((y) => y.trim()).filter(Boolean) : campo === 'pregunta' ? t.value.replace(/\s+/g, ' ') : t.value.trim();
+          G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), [campo]: v }; marcarEstado(); actualizarEstado();
+        });
+        return t;
+      };
+      const botones = el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' });
+      if (f) {
+        const bf = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: `Usar la ficha (${f.id})`, title: 'Resultado esperado y criterios de la ficha; la pregunta de Jira se mantiene' });
+        bf.addEventListener('click', () => { usarFicha(c, f, normalJ(x.pregunta) === normalJ(f.pregunta || '') || preguntaSugerida(c, f)); dibujarConfirmarJira(); });
+        botones.append(bf);
+      }
+      const bj = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: 'Dejar el texto de Jira' });
+      bj.addEventListener('click', () => { delete G.edJ[c.jira]; dibujarConfirmarJira(); });
+      const bq = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: 'Quitar de la lista' });
+      bq.addEventListener('click', () => { G.jLista = G.jLista.filter((k) => k !== c.jira); G.selJ.delete(c.jira); if (!G.jLista.length) G.jPaso = 0; dibujarJira(); });
+      botones.append(bj, bq);
+      marcarEstado();
+      return el('div', { style: 'border:1px solid var(--borde);border-radius:10px;padding:10px 12px;background:#fff;display:flex;flex-direction:column;gap:8px' },
+        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' },
+          el('span', {}, el('b', { textContent: `${c.codigo} · ${c.jira} · ${c.estado || 'sin estado'}` }), ' · ', estado), botones),
+        el('div', { className: 'sub', style: 'font-size:12px' }, el('b', { textContent: 'Hoy en Jira: ' }), c.esperado || '(sin resultado esperado)'),
+        f ? el('div', { style: 'font-size:12px;color:#1D4AA8' }, el('b', { textContent: `Según la ficha (${f.id}${f.tema ? `, ${f.tema}` : ''}): ` }), f.esperado) : '',
+        f ? opcionPregunta(c, f, x, () => dibujarConfirmarJira()) : '',
+        el('div', { className: 'gj-editor' },
+          el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta (conversación: se edita en Jira)' : 'Pregunta del usuario' }), area(x.pregunta, 'pregunta', { disabled: c.conversacion, style: 'min-height:44px' })),
+          el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado' }), area(x.esperado, 'esperado', { style: 'min-height:44px' })),
+          el('label', { style: 'grid-column:1/-1' }, el('span', { className: 'sub', textContent: 'Criterios del juez (uno por línea)' }), area(x.criterios.join('\n'), 'criterios', { style: 'min-height:44px' }))));
+    };
+    // Pregunta para todos: mantener la de Jira en todos o cambiar todos a la de la ficha.
+    const conOpcion = lista.filter(({ c }) => preguntaUsable(c, segunFicha(c) || c.ficha));
+    const todosPregunta = (aFicha) => { for (const { c } of conOpcion) { const f = segunFicha(c) || c.ficha; G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: aFicha ? f.pregunta : c.pregunta }; } dibujarConfirmarJira(); };
+    const bMantener = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Mantener la de Jira en todos' });
+    bMantener.addEventListener('click', () => todosPregunta(false));
+    const bCambiar = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Cambiar todos a la de la ficha' });
+    bCambiar.addEventListener('click', () => todosPregunta(true));
+    const bSugerido = el('button', { type: 'button', className: 'btn', style: 'padding:3px 10px;font-size:12px', textContent: 'Como sugiere la ficha' });
+    bSugerido.addEventListener('click', () => { for (const { c } of conOpcion) { const f = segunFicha(c) || c.ficha; G.edJ[c.jira] = { ...(G.edJ[c.jira] || {}), pregunta: preguntaSugerida(c, f) ? f.pregunta : c.pregunta }; } dibujarConfirmarJira(); });
+    caja.replaceChildren(
+      el('b', { textContent: `Vista previa: ${lista.length} caso${lista.length === 1 ? '' : 's'} de ${G.jira.te}. Revise y edite el texto; luego «Continuar».` }),
+      conOpcion.length > 1 ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px' }, el('b', { textContent: `Pregunta en todos (${conOpcion.length}):` }), bMantener, bCambiar, bSugerido, el('span', { className: 'sub', textContent: 'o decídala caso por caso abajo.' })) : '',
+      el('div', { style: `display:flex;flex-direction:column;gap:10px;${lista.length > 3 ? 'max-height:640px;overflow:auto;padding-right:4px' : ''}` }, ...lista.map(tarjeta)),
+      el('span', { className: 'sub', textContent: 'Cambia el título (si cambió la pregunta), la descripción y una nota en «Fuente» con la fecha, quién lo actualizó y el texto anterior. No cambia el estado, los adjuntos ni los comentarios. Los que estén en PASADO en Jira en ese momento no se tocan.' }),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, seguir, cancelar, resumenP));
+    actualizarEstado();
+  } else {
+    // Paso 2: vista previa final de lo GUARDADO en el servidor (G.jPrep): lo mismo que el Excel y lo que se sube.
+    const prep = G.jPrep;
+    if (!prep?.casos?.length) { G.jPaso = 1; dibujarConfirmarJira(); return; }
+    const n = prep.casos.length;
+    const si = el('button', { type: 'button', className: 'btn prim', textContent: n > 1 ? `Sí, actualizar los ${n} en Jira` : 'Sí, actualizar en Jira' });
+    si.addEventListener('click', async () => {
+      si.disabled = true;
+      try {
+        await api('/api/generar/actualizar', { agente: prep.agente, preparado: prep.id, confirmar: true, seguro: true });
+        for (const c of prep.casos) delete G.edJ[c.jira];
+        G.edJAntes = null; G.jPaso = 0; G.jLista = []; G.jPrep = null; G.selJ.clear(); G.editJ = ''; $('#consola-curso').textContent = ''; abrir('curso');
+      } catch (e) { avisar(e.message); si.disabled = false; }
+    });
+    const excel = el('a', { className: 'btn', href: `/api/generar/actualizar-excel?agente=${encodeURIComponent(prep.agente)}&id=${encodeURIComponent(prep.id)}`, download: `actualizar-en-jira-${prep.agente}-${prep.id}.xlsx`, textContent: 'Descargar en Excel', style: 'text-decoration:none' });
+    const volver = el('button', { type: 'button', className: 'btn', textContent: 'Volver a editar' });
+    volver.addEventListener('click', () => { G.jPaso = 1; G.jLista = prep.casos.map((c) => c.jira); dibujarConfirmarJira(); });
+    const tachado = (antes, despues) => (antes === despues ? el('span', { textContent: despues }) : el('span', {}, el('s', { className: 'sub', textContent: antes || '(vacío)' }), el('br'), el('b', { style: 'color:#1D4AA8', textContent: despues })));
+    const lista2 = (v) => (v || []).map((x, k) => `${k + 1}. ${x}`).join('\n');
+    const celda = (contenido) => el('td', { style: 'vertical-align:top;white-space:pre-wrap;font-size:12px;max-width:360px' }, contenido);
+    caja.replaceChildren(
+      el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
+        el('b', { textContent: '¿Está seguro de que se actualice en Jira?' }), el('br'),
+        `Vista previa ${prep.id}: se actualizarán exactamente estos ${n} caso${n === 1 ? '' : 's'} con estos textos. Los que estén en PASADO en Jira en ese momento no se tocan.`),
+      el('div', { className: 'tabla', style: `${n > 4 ? 'max-height:560px;overflow:auto' : ''}` }, el('table', {},
+        el('thead', {}, el('tr', {}, ...['Caso', 'Pregunta', 'Resultado esperado', 'Criterios del juez', 'Fuente'].map((t) => el('th', { textContent: t })))),
+        el('tbody', {}, ...prep.casos.map((c) => el('tr', {},
+          el('td', { className: 'nw', style: 'vertical-align:top' }, el('b', { textContent: c.codigo }), el('div', { className: 'sub', style: 'font-size:11px', textContent: `${c.jira} · ${c.estado || 'sin estado'}` })),
+          celda(tachado(c.preguntaAntes, c.pregunta || c.preguntaAntes)),
+          celda(tachado(c.esperadoAntesTexto, c.esperado)),
+          celda(tachado(lista2(c.criteriosAntes), lista2(c.criterios))),
+          celda(el('span', { className: 'sub', textContent: c.fuente || '' }))))))),
+      el('span', { className: 'sub', textContent: 'Tachado: lo que tiene hoy Jira. En azul: lo que quedará. El Excel trae esta misma lista (antes y después).' }),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, excel, volver, cancelar));
+  }
+}
+// «Editar» en la pestaña Ejecutar: usa la lista de casos ya creados en Jira de ese agente.
+async function editarDesdeEjecutar(caso) {
+  const clave = S.agente;
+  if (!G.jiraPor[clave]) await cargarJira(true, clave);
+  if (!G.jiraPor[clave]) { avisar('Para editar, primero lea los casos de Jira: botón «Leer de Jira» (arriba de la tabla).', 'info'); return; }
+  if (!caso.jira) { avisar(`${caso.id} no tiene Sub Test en Jira.`); return; }
+  editarJira(caso.jira, null, 'ejecutar');
+}
+
 const CATEGORIAS_CASO = ['Razonamiento', 'Uso de herramientas', 'Seguridad y rendimiento', 'Memoria y contexto', 'Comportamiento', 'Prueba de clarificación'];
 // De dónde sale cada caso nuevo: la ficha (caso sugerido, tal cual), propuesto con la ficha o con el documento adicional.
 const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], propuesto: ['NUEVO', 'Nuevo'] };
@@ -860,7 +1388,7 @@ async function cargarPropuesta() {
   const p = await api('/api/generar/propuesta?agente=' + encodeURIComponent(G.agente)).catch(() => ({}));
   const nueva = p && p.generado && (!G.prop || G.prop.generado !== p.generado);
   G.prop = p && p.generado ? p : null;
-  if (nueva) { G.sel = new Set((p.nuevos || []).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; }
+  if (nueva) { G.sel = new Set((p.nuevos || []).filter((c) => !c.enJira?.length).map((c) => c.codigo)); G.ed = {}; G.editando = ''; G.pagina = 1; $('#g-previa-caja').hidden = true; G.selAct = new Set(); G.edAct = {}; G.actLista = []; G.actPaso = 0; }
   else if (G.prop) depurarSeleccion();
   dibujarGenerar();
 }
@@ -890,11 +1418,12 @@ async function quitarDePropuesta(codigos) {
   } catch (e) { avisar(e.message); }
 }
 function dibujarGenerar() {
+  dibujarQuien();
   const cont = $('#g-agentes'); cont.replaceChildren();
   for (const a of S.agentes) {
     const b = el('button', { type: 'button', className: 'pildora', textContent: a.nombre, style: 'font-size:13px;font-weight:600;padding:8px 12px' });
     b.setAttribute('aria-pressed', String(G.agente === a.clave));
-    b.addEventListener('click', () => { G.agente = a.clave; G.prop = null; cargarPropuesta(); });
+    b.addEventListener('click', () => { if (G.agente !== a.clave) { G.selJ = new Set(); if (G.donde !== 'ejecutar') { G.editJ = ''; G.jPaso = 0; } } G.agente = a.clave; G.prop = null; cargarPropuesta(); });
     cont.append(b);
   }
   const a = S.agentes.find((x) => x.clave === G.agente);
@@ -911,11 +1440,12 @@ function dibujarGenerar() {
   $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar ficha';
   $('#g-quitar2').hidden = !G.adicional;
 
+  if (G.agente && !(G.agente in G.jiraPor)) cargarJira(true); else dibujarJira();
   const p = G.prop;
   $('#g-propuesta').hidden = $('#g-crear').hidden = !p;
   if (!p) return;
   const deFicha = (p.nuevos || []).filter((c) => c.origen === 'ficha').length, propuestos = p.nuevos.length - deFicha;
-  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · Groq: ${Number(p.tokens || 0).toLocaleString('es')} tokens. Los casos existentes nunca se modifican desde el panel.`;
+  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · ${p.generadoCon || 'Groq'}: ${Number(p.tokens || 0).toLocaleString('es')} tokens${(p.actualizados || []).length ? ` · ${p.actualizados.length} actualizado/s en Jira desde esta propuesta` : ''}. Los casos que ya están en Jira se corrigen en «Casos ya creados en Jira», más abajo (doble confirmación).`;
   const porCat = Object.fromEntries(CATEGORIAS_CASO.map((c) => [c, (p.nuevos || []).filter((x) => caso(x).categoria === c).length]));
   $('#g-cobertura').replaceChildren(el('b', { textContent: 'Cobertura por categoría: ' }), ...CATEGORIAS_CASO.flatMap((c, i) => [i ? ' · ' : '', el('span', { textContent: `${c} ${porCat[c]}`, style: porCat[c] ? '' : 'color:var(--mal);font-weight:600' })]));
   // Casos que el usuario eliminó antes y que el nuevo análisis volvió a traer: ¿se vuelven a cargar?
@@ -979,10 +1509,27 @@ function dibujarGenerar() {
   pagG.replaceChildren(...(todasFilas.length ? [el('span', { textContent: `Mostrando ${desdeG + 1}–${Math.min(desdeG + G_POR_PAGINA, todasFilas.length)} de ${todasFilas.length} casos` }), btnsG] : []));
   $('#g-filas').replaceChildren(...(filas.length ? filas.map((c) => {
     const nuevo = c.tipo === 'NUEVO', eliminado = c.tipo === 'ELIMINADO';
-    const caja = el('input', { type: 'checkbox', checked: nuevo && G.sel.has(c.codigo), disabled: !nuevo, ariaLabel: nuevo ? 'Crear ' + c.codigo : eliminado ? c.codigo + ' está eliminado: restáurelo para crearlo' : c.codigo + ' ya existe en Jira' });
-    caja.addEventListener('change', () => { caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar(); });
-    const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : 'Ver cambio', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
-    ver.addEventListener('click', () => { G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    const esCambio = c.tipo === 'CAMBIO';
+    const caja = el('input', { type: 'checkbox', checked: nuevo ? G.sel.has(c.codigo) : false, disabled: !nuevo, title: esCambio ? 'Se actualiza en «Casos ya creados en Jira»' : '', ariaLabel: nuevo ? 'Crear ' + c.codigo : esCambio ? 'Actualizar ' + c.codigo + ' en Jira' : c.codigo + ' está eliminado: restáurelo para crearlo' });
+    caja.addEventListener('change', () => {
+      if (esCambio) {
+        if (caja.checked && G.selAct.size >= MAX_ACTUALIZAR) { caja.checked = false; avisar(`Se actualizan como máximo ${MAX_ACTUALIZAR} casos por vez. Actualice estos y luego marque los siguientes.`, 'info'); return; }
+        caja.checked ? G.selAct.add(c.codigo) : G.selAct.delete(c.codigo); G.actPaso = 0; dibujarGenerar(); return;
+      }
+      caja.checked ? G.sel.add(c.codigo) : G.sel.delete(c.codigo); $('#g-previa-caja').hidden = true; dibujarGenerar();
+    });
+    const ver = el('button', { type: 'button', className: 'btn', textContent: nuevo ? 'Editar' : esCambio ? 'Editar en Jira' : 'Ver cambio', title: esCambio ? 'Abre el caso en «Casos ya creados en Jira» con el texto de la ficha' : '', style: 'padding:5px 10px;font-size:12px;white-space:nowrap' });
+    ver.addEventListener('click', async () => {
+      if (esCambio) {
+        if (!G.jiraPor[G.agente]) await cargarJira(true);
+        const cj = (G.jiraPor[G.agente]?.casos || []).find((x) => x.jira === c.jira);
+        if (!cj) { avisar('Use «Leer de Jira» en «Casos ya creados en Jira» y vuelva a intentarlo.'); return; }
+        activarJira(G.agente);
+        usarFicha(cj, cj.ficha || { id: c.fuente || 'Ficha', esperado: sinFallaConocida(c.textoDocumento), criterios: c.criteriosNuevos || [] }, false);
+        editarJira(c.jira, null, 'generar'); return;
+      }
+      G.editando = c.codigo; dibujarGenerar(); $('#g-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     // Eliminar: quita el caso de la propuesta (no de Jira), con confirmación en la misma fila.
     const botones = el('div', { style: 'display:flex;flex-direction:column;gap:4px;align-items:stretch' }, ver);
     if (eliminado) {
@@ -1011,16 +1558,30 @@ function dibujarGenerar() {
     const estadoCelda = el('td', {}, el('span', { className: 'chip ' + chipClase, textContent: chipTexto }));
     if (eliminado) estadoCelda.append(el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: (c.quitado || c.eliminadoAntes) ? `el ${new Date(c.quitado || c.eliminadoAntes).toLocaleDateString('es-SV')}` : '' }));
     if (nuevo && c.origen === 'ficha' && !c.literal) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px', textContent: '⚠ revisar texto' }));
+    // «Falla conocida (2 de 3)» de la sección F: nota para QA; se muestra aquí y no va a Jira.
+    if ((nuevo || eliminado) && c.fallaConocida) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px;cursor:help', textContent: `⚠ ${c.fallaConocida}`, title: `La ficha marca este caso como falla conocida: ya falló en la medición previa (${c.fallaConocida.replace(/^Falla conocida /, '')}). Es una nota para QA: no está en el resultado esperado ni se escribe en Jira.` }));
     // La ficha marca algo de este caso como pendiente ([VALIDAR …], [PENDIENTE …], por confirmar): se propone igual, con aviso.
+    if (nuevo && c.enJira?.length) {
+      const ya = el('div', { style: 'font-size:11px;margin-top:4px;color:#1D4AA8' }, el('span', { className: 'chip EN-JIRA', style: 'font-size:11px', textContent: 'Ya en Jira', title: 'La pregunta de la ficha es la misma que la de un caso que ya existe (escrita distinto). Para no repetirlo, edite el de Jira en vez de crear este.' }));
+      for (const j of c.enJira) {
+        const b = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:3px;display:block', textContent: esPasado(j.estado) ? `${j.codigo} · ${j.jira} (PASADO)` : `Editar ${j.codigo} · ${j.jira}`, title: `${j.pregunta}\nEstado en Jira: ${j.estado || 'sin estado'}`, disabled: esPasado(j.estado) });
+        b.addEventListener('click', async () => { if (!G.jiraPor[G.agente]) await cargarJira(true); if (!G.jiraPor[G.agente]) { avisar('Use «Leer de Jira» en «Casos ya creados en Jira» y vuelva a intentarlo.'); return; } editarJira(j.jira, caso(c)); });
+        ya.append(b);
+      }
+      estadoCelda.append(ya);
+    }
     if ((nuevo || eliminado) && c.pendiente) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px;cursor:help', textContent: avisoPendiente(c.pendiente), title: `En la ficha: ${c.pendiente}\nNo se exige al agente hasta que la ficha lo defina. En Jira el caso lleva este aviso y la etiqueta «pendiente-en-ficha».` }));
     return el('tr', { className: G.editando === c.codigo ? 'sel' : '' }, el('td', {}, caja), estadoCelda,
       el('td', { className: 'nw' }, el('b', { textContent: idTexto }), c.codigoFicha && c.codigoFicha !== c.codigo ? el('div', { className: 'sub', style: 'font-size:11px', textContent: `en la ficha: ${c.codigoFicha}` }) : ''),
       el('td', { className: 'corto', textContent: preguntaTexto, title: (c.precondicion ? `Precondición: ${c.precondicion}\n` : '') + (turnosC ? turnosC.map((m, i) => `Turno ${i + 1}: ${m}`).join('\n') : c.pregunta) }),
       el('td', { className: 'nw', textContent: (nuevo || eliminado) ? (c.categoria || '—') : '—' }),
       el('td', { className: 'nw', textContent: c.grupo || '—', title: c.grupoFicha ? `En la ficha: ${c.grupoFicha}` : '' }), el('td', { className: 'corto', style: 'color:var(--gris)', textContent: (nuevo || eliminado) ? c.esperado : c.motivo, title: (nuevo || eliminado) ? c.esperado : c.motivo }),
-      el('td', { className: 'nw sub', textContent: c.fuente || '—' }), el('td', {}, botones));
+      // La fuente puede ser larga («pág. 4 · Reglas del agente»): se parte en líneas para que la tabla no
+      // se salga del recuadro y no esconda los botones Editar / Eliminar.
+      el('td', { className: 'sub', style: 'max-width:120px;overflow-wrap:anywhere;font-size:12px', textContent: c.fuente || '—', title: c.fuente || '' }), el('td', {}, botones));
   }) : [el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: G.filtro === 'eliminados' ? 'No hay casos eliminados en esta propuesta.' : 'La propuesta no trae casos para este filtro.' }))]));
   dibujarEditor();
+  dibujarActualizar();
   const marcados = (p.nuevos || []).filter((c) => G.sel.has(c.codigo));
   $('#g-resumen').textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? 'caso nuevo marcado' : 'casos nuevos marcados'} para ${p.nombreAgente} (${S.agentes.find((x) => x.clave === G.agente)?.te || p.te})` : 'Marque al menos un caso nuevo';
   // El Test Execution puede haberse creado después del análisis: manda el del agente actual.
@@ -1043,7 +1604,18 @@ function dibujarEditor() {
       el('div', { className: 'dos' },
         el('div', { className: 'tarjeta', style: 'padding:12px;gap:6px' }, el('span', { className: 'sub', textContent: `Hoy en Jira (${cambio.jira})` }), el('span', { textContent: cambio.esperadoJira || '(sin resultado esperado)' })),
         el('div', { className: 'tarjeta', style: 'padding:12px;gap:6px' }, el('span', { className: 'sub', style: 'color:var(--av)', textContent: `Lo que dice ahora el documento (${cambio.fuente || p.documento})` }), el('span', { textContent: cambio.textoDocumento || '—' }))),
-      el('span', { className: 'sub', textContent: 'El panel no edita casos existentes. Si el cambio aplica, actualícelo usted en Jira.' }));
+      (() => {
+        const a = actCaso(cambio);
+        const esp = el('textarea', { rows: 3, value: a.esperado });
+        esp.addEventListener('input', () => { G.edAct[cambio.codigo] = { ...(G.edAct[cambio.codigo] || {}), esperado: esp.value }; G.actPaso = 0; dibujarActualizar(); });
+        const cri = el('textarea', { rows: 4, value: a.criterios.join('\n') });
+        cri.addEventListener('input', () => { G.edAct[cambio.codigo] = { ...(G.edAct[cambio.codigo] || {}), criterios: cri.value.split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean) }; G.actPaso = 0; dibujarActualizar(); });
+        const uno = el('button', { type: 'button', className: 'btn prim', textContent: 'Actualizar este caso en Jira', disabled: !!S.estado?.ejecucion?.corriendo });
+        uno.addEventListener('click', () => abrirActualizar([cambio.codigo]));
+        return el('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+          el('div', { className: 'dos' }, el('label', { className: 'campo' }, 'Resultado esperado nuevo (puede editarlo)', esp), el('label', { className: 'campo' }, 'Criterios del juez nuevos (uno por línea)', cri)),
+          el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, uno, el('span', { className: 'sub', textContent: 'Pide doble confirmación antes de cambiar nada en Jira. Para varios a la vez, márquelos en la lista (hasta 5).' })));
+      })());
     return;
   }
   const c = caso(nuevo);
@@ -1143,7 +1715,7 @@ $('#g-analizar').addEventListener('click', async () => {
       if (!ra.ok) throw new Error(`Documento adicional: ${da.error || `Error ${ra.status}`}`);
       extra = `&adicional=${encodeURIComponent(da.archivo)}&nombreAdicional=${encodeURIComponent(G.adicional.name)}`;
     }
-    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}${extra}`, { method: 'POST', body: G.archivo });
+    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}&quien=${encodeURIComponent(G.quien || 'auto')}${extra}`, { method: 'POST', body: G.archivo });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
     $('#consola-curso').textContent = ''; abrir('curso');
@@ -1156,10 +1728,28 @@ $('#g-previa').addEventListener('click', () => {
   const vacios = lista.filter((c) => !String(c.pregunta).trim() || !String(c.esperado).trim());
   if (vacios.length) return avisar(`Complete la pregunta y el resultado esperado de: ${vacios.map((c) => c.codigo).join(', ')}`);
   $('#g-previa-titulo').textContent = `Se crearán ${lista.length} Sub Tests en ${S.agentes.find((x) => x.clave === G.agente)?.te || G.prop.te} (${G.prop.nombreAgente}):`;
-  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, ` · ${c.categoria || '—'}`, Array.isArray(c.turnos) && c.turnos.length > 1 ? ` · ${c.turnos.length} turnos` : '', c.origen === 'ficha' ? (fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? ' · de la ficha, EDITADO' : ' · de la ficha') : '', c.critico ? ' · crítico' : '', c.pendiente ? el('span', { style: 'color:var(--av)', textContent: ` · ${avisoPendiente(c.pendiente)}`, title: c.pendiente }) : '')));
+  $('#g-previa-lista').replaceChildren(...lista.map((c) => el('li', {}, el('b', { textContent: `${c.codigo} | ` }), `${c.pregunta} (${c.grupo})`, ` · ${c.categoria || '—'}`, Array.isArray(c.turnos) && c.turnos.length > 1 ? ` · ${c.turnos.length} turnos` : '', c.origen === 'ficha' ? (fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? ' · de la ficha, EDITADO' : ' · de la ficha') : '', c.critico ? ' · crítico' : '', c.pendiente ? el('span', { style: 'color:var(--av)', textContent: ` · ${avisoPendiente(c.pendiente)}`, title: c.pendiente }) : '', c.fallaConocida ? el('span', { style: 'color:var(--av)', textContent: ` · ⚠ ${c.fallaConocida} (no va a Jira)` }) : '')));
   $('#g-previa-caja').hidden = false;
 });
 $('#g-cancelar').addEventListener('click', () => { $('#g-previa-caja').hidden = true; });
+$('#g-act-previa').addEventListener('click', () => abrirActualizar([...G.selAct]));
+$('#gj-previa').addEventListener('click', () => abrirConfirmarJira([...G.selJ], 'generar'));
+$$('#gj-modos .pildora').forEach((b) => b.addEventListener('click', () => {
+  G.modoAct = b.dataset.modo;
+  if (G.selJ.size > topeAct()) G.selJ = new Set([...G.selJ].slice(0, topeAct()));
+  G.jPaso = 0; dibujarJira();
+}));
+// «Marcar todos» (o los primeros 1/5 según el selector), «Ninguno» y «Actualizar todos en Jira».
+const editablesJira = () => (G.jiraPor[G.agente]?.casos || []).filter((c) => !esPasado(c.estado));
+$('#gj-marcar').addEventListener('click', () => { G.selJ = new Set(editablesJira().slice(0, topeAct()).map((c) => c.jira)); G.jPaso = 0; dibujarJira(); });
+$('#gj-ninguno').addEventListener('click', () => { G.selJ = new Set(); G.jPaso = 0; dibujarJira(); });
+$('#gj-todos').addEventListener('click', () => {
+  G.modoAct = 'todos'; G.selJ = new Set(editablesJira().map((c) => c.jira));
+  dibujarJira(); abrirConfirmarJira([...G.selJ], 'generar');
+});
+$('#gj-ficha-btn').addEventListener('click', prepararSegunFicha);
+$('#gj-leer').addEventListener('click', async () => { try { await api('/api/generar/leer-jira', { agente: G.agente }); $('#consola-curso').textContent = ''; abrir('curso'); } catch (e) { avisar(e.message); } });
+$$('#g-quien .pildora').forEach((b) => b.addEventListener('click', () => { G.quien = b.dataset.quien; dibujarQuien(); }));
 $('#g-confirmar').addEventListener('click', async () => {
   try {
     await api('/api/generar/crear', { agente: G.agente, casos: marcadosParaCrear(), confirmar: true });
@@ -1197,6 +1787,10 @@ async function cargarEstado() {
   if (!S.agente && S.agentes[0]) S.agente = S.agentes[0].clave;
   pintarEstado(S.estado.ejecucion);
   dibujarTodo();
+  // La revisión de Claude Code tarda unos segundos al abrir el panel: se vuelve a preguntar.
+  if (S.estado.juez && !S.estado.juez.claude.revisado) setTimeout(async () => {
+    try { const e = await api('/api/estado'); S.estado = { ...S.estado, juez: e.juez }; dibujarResumen(); } catch { /* sin conexión */ }
+  }, 4000);
 }
 (async () => {
   try {

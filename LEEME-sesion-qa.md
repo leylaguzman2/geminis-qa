@@ -1,6 +1,6 @@
 # Sesión del portal de QA (26 nov 2026)
 
-Copie la carpeta geminys-qa de este zip sobre su proyecto y acepte reemplazar (5 archivos).
+Copie la carpeta geminis-qa de este zip sobre su proyecto y acepte reemplazar (5 archivos).
 
 Qué cambia:
 - La sesión guardada queda "marcada" con su portal (auth/sesion-info.json). Si BASE_URL o la

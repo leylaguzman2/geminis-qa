@@ -117,7 +117,7 @@ const metricasDe = (t: TurnoEjecutado, tokensJuez?: number) => ({
 })
 
 if (PREGUNTAS.length) {
-    test.describe('Geminys - Smoke de conversación continua @smoke-conversacion', () => {
+    test.describe('Geminis - Smoke de conversación continua @smoke-conversacion', () => {
         const agente = PREGUNTAS[0].agente
         test(`SMK-SASC · ${agente.nombre} · SMOKE · Conversación continua (${PREGUNTAS.length} preguntas en una misma ventana)`, async ({ page }, testInfo) => {
             const envios = PREGUNTAS.length + (RESILIENCIA ? 2 : 0) + SIMULADOS * SIM_TURNOS

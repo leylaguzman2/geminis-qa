@@ -1,0 +1,124 @@
+GEMINIS QA · Panel versión 2026-12-15f
+ZIP: geminis-qa-APLICAR-ESTE-15dic-version-f-editar-casos-en-Jira.zip
+Base: GitHub v.27 (9c29ab2). Es ACUMULADO: trae todo lo de hoy (15c, 15d y 15e).
+Solo necesita aplicar ESTE ZIP.
+
+QUÉ CAMBIA
+- Ejecutar: el botón «Editar» ahora está debajo del código del caso (DEF-C-01, …), en vez
+  de una columna al final que quedaba fuera de la pantalla cuando la tabla es ancha.
+  Los casos en PASADO dicen «PASADO en Jira» debajo del código.
+- Todo lo demás es igual a la versión 2026-12-15e (editar desde Ejecutar, «Casos ya creados
+  en Jira», 1 en 1 / 5 en 5 / Todos, edición según la ficha, doble confirmación).
+
+CÓMO APLICARLO (PowerShell)
+1. Detenga el panel: en la terminal donde corre, Ctrl + C.
+2. Descomprima DIRECTO en la carpeta del proyecto (no en una carpeta nueva):
+
+   Expand-Archive -Path "$HOME\Downloads\geminis-qa-APLICAR-ESTE-15dic-version-f-editar-casos-en-Jira.zip" -DestinationPath "C:\Users\Usuario\Desktop\geminys-qa" -Force
+
+   (Si el ZIP está en otra carpeta, cambie la ruta de -Path.)
+   Ojo: «Extraer todo» de Windows propone por defecto una carpeta nueva con el nombre del
+   ZIP; así los archivos NO reemplazan los del proyecto.
+3. Compruebe que quedó la versión nueva (debe mostrar 2026-12-15f en las dos líneas):
+
+   cd C:\Users\Usuario\Desktop\geminys-qa
+   Select-String -Path scripts\panel\panel.html, scripts\panel\servidor.mts -Pattern "2026-12-15f"
+
+4. Inicie el panel: npm run panel
+5. En el navegador: Ctrl + F5. Arriba a la derecha debe decir v2026-12-15f.
+6. Ejecutar › Defensa del consumidor: debajo de cada código aparece «Editar».
+   La primera vez lee el estado de los casos en Jira (solo lectura); debajo de la tabla
+   está «Leer de Jira» para volver a leerlo.
+
+Mensaje de commit (PowerShell, sin comillas dobles dentro):
+git add -A
+git commit -m 'v.28 - Editar casos de Jira desde Ejecutar y edicion masiva segun la ficha' -m '- Ejecutar: boton Editar debajo del codigo del caso; PASADO no se edita' -m '- Actualizar de 1 en 1, de 5 en 5 o todos, con doble confirmacion' -m '- Edicion masiva segun la ficha para casos ya creados en Jira' -m '- Casos ya creados en Jira, aviso Ya en Jira, selector Claude o Groq' -m '- Version del panel 2026-12-15f'
+git push
+
+GIT DIFF (respecto a la versión 2026-12-15e)
+diff --git /a/scripts/panel/panel.html b/b/scripts/panel/panel.html
+index 3e3bda2..8f68bc5 100644
+--- /a/scripts/panel/panel.html
++++ b/b/scripts/panel/panel.html
+@@ -77,7 +77,7 @@
+   .chip.EN-JIRA { background: #E7EEFC; color: #1D4AA8; } .chip.FALLIDO { background: var(--mal-bg); color: var(--mal); }
+   .chip.NO-EJECUTADO, .chip.EN-PROCESO { background: #EEF0F3; color: #3B4452; }
+   #gj-tabla td { vertical-align: top; } #gj-tabla td.corto { max-width: 320px; white-space: normal; }
+-  #filas-casos td.corto { max-width: 240px; }
++  #filas-casos td { vertical-align: top; }
+   .gj-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 900px) { .gj-editor { grid-template-columns: 1fr; } }
+   .gj-editor textarea { width: 100%; min-height: 70px; font: inherit; padding: 8px; border: 1px solid var(--borde); border-radius: 8px; box-sizing: border-box; }
+   .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; }
+@@ -181,8 +181,8 @@
+           <button type="button" class="btn" id="refrescar" title="Volver a leer la lista de casos">Actualizar lista</button>
+         </div>
+         <div class="tabla"><table>
+-          <thead><tr><th style="width:36px"></th><th>Caso</th><th>Sub Test</th><th>Mensaje</th><th>Grupo</th><th>Último resultado</th><th>Nota</th><th>Bug en Jira</th><th title="Editar el caso en Jira (no los que están en PASADO)"></th></tr></thead>
+-          <tbody id="filas-casos"><tr><td colspan="9" class="sub">Cargando casos…</td></tr></tbody>
++          <thead><tr><th style="width:36px"></th><th>Caso</th><th>Sub Test</th><th>Mensaje</th><th>Grupo</th><th>Último resultado</th><th>Nota</th><th>Bug en Jira</th></tr></thead>
++          <tbody id="filas-casos"><tr><td colspan="8" class="sub">Cargando casos…</td></tr></tbody>
+         </table></div>
+         <div class="paginas" id="paginas"></div>
+         <div id="ej-jira" class="sub" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"></div>
+@@ -475,7 +475,7 @@
+ const $ = (s) => document.querySelector(s);
+ const $$ = (s) => [...document.querySelectorAll(s)];
+ const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
+-const VERSION = '2026-12-15e';   // debe coincidir con VERSION_PANEL en servidor.mts
++const VERSION = '2026-12-15f';   // debe coincidir con VERSION_PANEL en servidor.mts
+ // Cualquier error de la página se muestra arriba en vez de quedar oculto.
+ window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
+ window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
+@@ -613,12 +613,12 @@ function celdaBug(c) {
+ // Ejecutar: botón «Editar» de cada caso (el estado que cuenta es el de Jira: PASADO no se edita).
+ function celdaEditar(c) {
+   const enJira = (G.jiraPor[S.agente]?.casos || []).find((x) => x.jira === c.jira);
+-  if (!c.jira) return el('td', {});
+-  if (enJira && esPasado(enJira.estado)) return el('td', { className: 'nw sub', style: 'font-size:11px', textContent: 'PASADO', title: 'Está en PASADO en Jira: no se edita.' });
++  if (!c.jira) return '';
++  if (enJira && esPasado(enJira.estado)) return el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: 'PASADO en Jira', title: 'Está en PASADO en Jira: no se edita.' });
+   const abierto = G.donde === 'ejecutar' && G.jiraDe === S.agente && G.editJ === c.jira;
+-  const b = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: abierto ? 'Cerrar' : 'Editar', title: enJira ? `Editar ${c.jira} en Jira (estado: ${enJira.estado || 'sin estado'})` : 'Editar en Jira' });
++  const b = el('button', { type: 'button', className: 'btn', style: 'padding:2px 8px;font-size:12px', textContent: abierto ? 'Cerrar' : 'Editar', title: enJira ? `Editar ${c.jira} en Jira (estado: ${enJira.estado || 'sin estado'})` : 'Editar en Jira' });
+   b.addEventListener('click', () => { if (abierto) { G.editJ = ''; dibujarJira(); dibujarCasos(); } else editarDesdeEjecutar(c).then(() => dibujarCasos()); });
+-  return el('td', { className: 'nw', style: 'padding-left:4px;padding-right:4px' }, enJira && segunFicha(enJira) ? el('span', { title: `Según la ficha (${enJira.ficha.id}) el resultado esperado es otro`, style: 'color:#1D4AA8;margin-right:3px;font-size:10px', textContent: '●' }) : '', b);
++  return el('div', { style: 'margin-top:3px;display:flex;align-items:center;gap:3px' }, enJira && segunFicha(enJira) ? el('span', { title: `Según la ficha (${enJira.ficha.id}) el resultado esperado es otro`, style: 'color:#1D4AA8;margin-right:3px;font-size:10px', textContent: '●' }) : '', b);
+ }
+ // Debajo de la tabla de Ejecutar: de cuándo es la lista de Jira y el botón para leerla.
+ function dibujarEjJira() {
+@@ -638,8 +638,8 @@ function dibujarCasos() {
+   sg.replaceChildren(el('option', { value: '', textContent: 'Todos los grupos' }), ...grupos.map((g) => el('option', { value: g, textContent: g })));
+   sg.value = grupos.includes(actual) ? actual : '';
+   const lista = filtrados(), tb = $('#filas-casos');
+-  if (!S.agente) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'Elija un agente.' }))); $('#paginas').replaceChildren(); return; }
+-  if (!lista.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: 'Ningún caso coincide.' }))); $('#paginas').replaceChildren(); return; }
++  if (!S.agente) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: 'Elija un agente.' }))); $('#paginas').replaceChildren(); return; }
++  if (!lista.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: 'Ningún caso coincide.' }))); $('#paginas').replaceChildren(); return; }
+   const n = Math.ceil(lista.length / POR_PAGINA); S.pagina = Math.min(Math.max(1, S.pagina), n);
+   const desde = (S.pagina - 1) * POR_PAGINA;
+   tb.replaceChildren(...lista.slice(desde, desde + POR_PAGINA).map((c) => {
+@@ -651,9 +651,9 @@ function dibujarCasos() {
+       dibujarTodo();
+     });
+     const titulo = el('td', { className: 'corto', textContent: c.titulo, title: c.titulo });
+-    return el('tr', { className: marcado ? 'sel' : '' }, el('td', {}, caja), el('td', { className: 'nw', innerHTML: '' }, el('b', { textContent: c.id })),
++    return el('tr', { className: marcado ? 'sel' : '' }, el('td', {}, caja), el('td', { className: 'nw', innerHTML: '' }, el('b', { textContent: c.id }), celdaEditar(c)),
+       el('td', { className: 'nw', textContent: c.jira || '—' }), titulo, el('td', { className: 'nw', textContent: c.grupo || '—' }),
+-      el('td', {}, chip(c.estado)), el('td', { className: 'nw', textContent: c.nota ?? '—' }), celdaBug(c), celdaEditar(c));
++      el('td', {}, chip(c.estado)), el('td', { className: 'nw', textContent: c.nota ?? '—' }), celdaBug(c));
+   }));
+   dibujarEjJira();
+   const pag = $('#paginas'), btns = el('div', { className: 'btns' });
+diff --git /a/scripts/panel/servidor.mts b/b/scripts/panel/servidor.mts
+index 2819fdd..bddee95 100644
+--- /a/scripts/panel/servidor.mts
++++ b/b/scripts/panel/servidor.mts
+@@ -442,7 +442,7 @@ function juezActual(refrescar = false) {
+ }
+ 
+ // ---------- servidor ----------
+-const VERSION_PANEL = '2026-12-15e'   // debe coincidir con VERSION en panel.html
++const VERSION_PANEL = '2026-12-15f'   // debe coincidir con VERSION en panel.html
+ const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+ 
+ const servidor = http.createServer(async (req, res) => {

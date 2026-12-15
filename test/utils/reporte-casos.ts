@@ -5,6 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import { CalificacionJuez, EstadoCaso, ResultadoCaso, ResultadoDimension } from '../Casos de prueba/tipos'
 import { publicarDashboard } from './publicar-dashboard'
+import { METRICAS } from './juez'
 
 // Reporte propio de Playwright: documenta cada caso ejecutado en
 // RESULTADOS_DIR (.env.local; por defecto "resultados/"), una carpeta por
@@ -144,6 +145,56 @@ export function veredictoCaso(r: ResultadoCaso): { texto: string, corto: string,
     return { texto: `Caso: NO APROBADO por ${motivo}${conteo}.`, corto: `Caso: no aprobado (${motivo})`, aprobado: false }
 }
 
+// Cuando el juez no calificó: el motivo en palabras simples y qué hacer, a partir del
+// tipo de error (info.error) y del mensaje de Groq o de Claude.
+function motivoSinJuez(j: CalificacionJuez): { motivo: string, hacer: string } {
+    const texto = `${j.error ?? ''} ${j.omitido ?? ''}`
+    const miles = (n: string) => Number(n).toLocaleString('es-SV')
+    const tpd = texto.match(/tokens per day \(TPD\): Limit (\d+), Used (\d+), Requested (\d+)\.?\s*Please try again in ([\dhms.]+)/i)
+    if (tpd) {
+        const t = tpd[4].replace(/\.$/, '')
+        const h = t.match(/(\d+)h/)?.[1], m = t.match(/(\d+)m(?!s)/)?.[1], seg = t.match(/([\d.]+)s/)?.[1]
+        const espera = [h && `${h} h`, m && `${m} min`, seg && `${Math.round(Number(seg))} s`].filter(Boolean).join(' ') || t
+        return {
+            motivo: `Groq llegó a su límite diario de tokens (plan gratis): se habían usado ${miles(tpd[2])} de ${miles(tpd[1])} y esta calificación necesitaba ${miles(tpd[3])}. Se libera en ${espera} aproximadamente.`,
+            hacer: 'Vuelva a ejecutar este caso cuando pase ese tiempo (o al día siguiente). Para ejecutar muchos casos en un día, reparta las ejecuciones, use 1 repetición en las pruebas de avance o use otra clave de Groq (GROQ_API_KEY).'
+        }
+    }
+    // Mensaje del cliente de Groq cuando se acaba la cuota diaria (ver groq/cliente.ts).
+    const cuota = texto.match(/se acabó la cuota diaria de Groq[^.]*\.\s*Vuelva a intentar en ([^.]+)\./i)
+    if (cuota) return {
+        motivo: `Groq llegó a su límite diario de tokens (plan gratis). Se libera en ${cuota[1].trim()} aproximadamente.`,
+        hacer: 'Vuelva a ejecutar el caso cuando pase ese tiempo. Si tiene Claude Code con sesión, puede elegir «Juez: Claude» en el panel (o JUEZ_PROVEEDOR=claude) para seguir mientras tanto.'
+    }
+    if (/tokens per minute|TPM|requests per minute|RPM|requests per day|RPD/i.test(texto)) return {
+        motivo: 'Groq rechazó la calificación por demasiadas solicitudes seguidas (límite por minuto o por día de solicitudes).',
+        hacer: 'Vuelva a ejecutar el caso en uno o dos minutos; si se repite, ejecute menos casos seguidos.'
+    }
+    // Juez con Claude (suscripción): el modelo del reporte dice «Claude … (suscripción)».
+    if (/claude/i.test(j.modelo ?? '') || /claude/i.test(texto)) {
+        if (/límite de uso de su suscripción/i.test(texto)) return {
+            motivo: 'Se llegó al límite de uso de su suscripción de Claude (el mismo que usa en claude.ai y Claude Code).',
+            hacer: 'Espere a que se renueve (Claude indica la hora en el mensaje del error) y vuelva a ejecutar el caso. Para ejecuciones largas, use 1 a 3 repeticiones, o elija «Juez: Groq» en el panel (JUEZ_PROVEEDOR=groq) mientras tanto.'
+        }
+        switch (j.info?.error) {
+            case 'clave': return { motivo: 'Claude Code no está instalado en esta computadora o no tiene la sesión iniciada (o venció).', hacer: 'Abra una terminal, ejecute «claude auth login» (o «claude» y luego /login) con la cuenta de su suscripción. Luego vuelva a ejecutar el caso, o elija «Juez: Groq» en el panel.' }
+            case '429': return { motivo: 'Claude limitó las solicitudes por un momento.', hacer: 'Espere unos minutos y vuelva a ejecutar el caso.' }
+            case 'timeout': return { motivo: 'Claude no respondió a tiempo.', hacer: 'Vuelva a ejecutar el caso; si se repite, suba CLAUDE_TIMEOUT_MS en .env.local o revise la conexión.' }
+            case '5xx': return { motivo: 'Claude estaba sobrecargado o su servidor falló.', hacer: 'Vuelva a ejecutar el caso más tarde.' }
+        }
+    }
+    switch (j.info?.error) {
+        case 'clave': return { motivo: 'Falta la clave de Groq (GROQ_API_KEY) en .env.local o no es válida.', hacer: 'Revise GROQ_API_KEY en .env.local y vuelva a ejecutar el caso.' }
+        case '429': return { motivo: 'Groq rechazó la calificación por límite de uso (429).', hacer: 'Espere unos minutos y vuelva a ejecutar el caso.' }
+        case 'timeout': return { motivo: 'Groq no respondió a tiempo.', hacer: 'Vuelva a ejecutar el caso; si se repite, revise la conexión a internet.' }
+        case 'json': return { motivo: 'El juez respondió, pero no en el formato que el sistema puede leer.', hacer: 'Vuelva a ejecutar el caso; si se repite con el mismo caso, avise para revisar la rúbrica.' }
+        default:
+            if (/^5\d\d$/.test(j.info?.error ?? '')) return { motivo: `El servidor de Groq falló (${j.info?.error}).`, hacer: 'Vuelva a ejecutar el caso más tarde.' }
+    }
+    if (j.omitido) return { motivo: j.omitido, hacer: 'Revise la conversación: el juez solo califica cuando el agente completó la respuesta.' }
+    return { motivo: j.error ?? 'Motivo desconocido.', hacer: 'Vuelva a ejecutar el caso.' }
+}
+
 export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
     if (esFuncional(r)) {
         const caso = veredictoCaso(r)
@@ -175,6 +226,9 @@ export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
     } else if (j?.omitido || j?.error) {
         lineas.push({ texto: `Juez: no calificó. ${j.omitido ?? j.error}`, marca: 'neutro' })
         if (r.estado === 'NO EVALUADO') lineas.push({ texto: 'Sin la calificación del juez, nadie comparó la respuesta con lo esperado: por eso el caso queda NO EVALUADO y no PASADO.' })
+        const sinJuez = motivoSinJuez(j)
+        lineas.push({ texto: `Por qué no calificó: ${sinJuez.motivo}`, negrita: true })
+        lineas.push({ texto: `Qué hacer: ${sinJuez.hacer}` })
     }
     const exigencias = ['reglas fijas cumplidas', 'sin bloqueantes (alucinación sobre un dato oficial o falla de seguridad)',
         `${j?.modo === 'conversacion' ? 'logro del objetivo' : 'cumplimiento de criterios'} de 4 o más`, 'ninguna métrica por debajo de 3']
@@ -187,19 +241,28 @@ export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
         const mostrada = reps.find(x => JSON.stringify(x.juez) === JSON.stringify(j))
         if (mostrada && reps.length > 1) lineas.push({ texto: `El detalle de abajo (métricas, criterios, cálculos y conversación) es de la repetición ${mostrada.numero}: ${mostrada.estado === 'PASADO' ? 'la primera que aprobó' : 'la primera que no aprobó'}.` })
     }
-    if (j?.modelo && j.nota) lineas.push({ texto: `Juez: ${j.modelo} (Groq), temperatura 0${j.info?.rubrica ? ` · Matriz del juez, rúbrica ${j.info.rubrica} · nivel ${j.modo === 'conversacion' ? 'conversación completa' : 'respuesta'}` : ''}${j.info?.latencia_ms ? ` · ${(j.info.latencia_ms / 1000).toFixed(1)} s` : ''}.` })
-    if (j?.error && j.info?.error) lineas.push({ texto: `Tipo de error del juez: ${j.info.error} (clave = GROQ_API_KEY inválida; 429 = límite de Groq; timeout = sin respuesta a tiempo; json = no devolvió el formato pedido; 5xx = falla del servidor de Groq).` })
+    if (j?.modelo && j.nota) lineas.push({ texto: `Juez: ${j.modelo}${/\((Groq|suscripción)\)/.test(j.modelo) ? '' : ' (Groq)'}${/claude/i.test(j.modelo) ? '' : ', temperatura 0'}${j.info?.rubrica ? ` · Matriz del juez, rúbrica ${j.info.rubrica} · nivel ${j.modo === 'conversacion' ? 'conversación completa' : 'respuesta'}` : ''}${j.info?.latencia_ms ? ` · ${(j.info.latencia_ms / 1000).toFixed(1)} s` : ''}${j.info?.eleccion ? ` · ${j.info.eleccion}` : ''}.` })
+    if (j?.error && j.info?.error) lineas.push({ texto: /claude/i.test(j.modelo ?? '')
+        ? `Tipo de error del juez: ${j.info.error} (clave = Claude Code sin instalar o sin sesión; 429 = límite de uso de la suscripción; timeout = sin respuesta a tiempo; json = no devolvió el formato pedido; 5xx = Claude sobrecargado).`
+        : `Tipo de error del juez: ${j.info.error} (clave = GROQ_API_KEY inválida; 429 = límite de Groq; timeout = sin respuesta a tiempo; json = no devolvió el formato pedido; 5xx = falla del servidor de Groq).` })
 
     // 2. Repeticiones, una por fila.
-    if (reps.length > 1) {
+    const sinCalificar = !j?.nota && !!(j?.omitido || j?.error)
+    if (reps.length > 1 || (sinCalificar && reps.length)) {
         tablas.push({
             titulo: 'Resultado de cada repetición', cabecera: ['Rep.', 'Estado', 'Nota', 'Criterios', 'Métricas por debajo de 4'], anchos: [8, 22, 10, 14, 46],
             filas: reps.map(x => {
                 const cumplidos = x.juez?.criterios.length ? `${x.juez.criterios.filter(c => c.cumple).length}/${x.juez.criterios.length}` : '—'
                 const fallas = (x.juez?.dimensiones ?? []).filter(d => d.resultado === 'no cumple').map(d => d.nota != null ? `${d.nombre} ${d.nota}` : d.nombre).join(', ')
                 return [{ texto: String(x.numero) }, x.estado === 'PASADO' ? { texto: x.estado, marca: 'ok' } : x.estado === 'CON ERROR' ? { texto: x.estado, marca: 'falla' } : { texto: `${EMOJI[x.estado]} ${x.estado}` },
-                    { texto: x.juez?.nota ? `${x.juez.nota}/5` : '—' }, { texto: cumplidos }, { texto: fallas || (x.juez?.nota ? 'Ninguna' : '—') }]
-            })
+                    { texto: x.juez?.nota ? `${x.juez.nota}/5` : '—' }, { texto: cumplidos },
+                    { texto: fallas || (x.juez?.nota ? 'Ninguna' : x.juez?.error || x.juez?.omitido ? `Sin calificar: ${motivoSinJuez(x.juez).motivo}` : '—') }]
+            }).concat(
+                // Repeticiones que no llegaron a ejecutarse (se cortó antes): también se listan.
+                Array.from({ length: Math.max(0, (r.repeticionesPedidas ?? 0) - reps.length) }, (_, i) => [
+                    { texto: String(reps.length + i + 1) }, { texto: 'No se ejecutó' }, { texto: '—' }, { texto: '—' },
+                    { texto: 'Se cortó antes: con las repeticiones anteriores el resultado ya estaba decidido.' }])
+            )
         })
     }
 
@@ -215,6 +278,24 @@ export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
         cabecera: ['Regla', 'Resultado'], anchos: [78, 22],
         filas: [...reglas].map(([regla, ok]) => [{ texto: donde.has(regla) ? `${regla} — dónde: «${donde.get(regla)}»` : regla }, { texto: ok ? 'Cumple' : 'No cumple', marca: ok ? 'ok' : 'falla' }])
     })
+
+    // 4'. Sin calificación del juez: qué quedó sin revisar (para no confundir el caso con un PASADO).
+    if (sinCalificar && j) {
+        const metricas = METRICAS[j.modo === 'conversacion' ? 'conversacion' : 'respuesta']
+        const pendiente = { texto: 'No evaluado', marca: 'na' as Marca }
+        const criterios = j.criterios?.length ? j.criterios.map(c => c.criterio) : (r.esperado ? [r.esperado] : [])
+        tablas.push({
+            titulo: 'Qué no se pudo evaluar',
+            nota: `El juez no calificó, así que estas revisiones quedaron pendientes. Las reglas fijas de arriba sí se revisaron. Motivo: ${motivoSinJuez(j).motivo}`,
+            cabecera: ['Revisión', 'Qué debía comprobar el juez', 'Resultado'], anchos: [28, 54, 18],
+            filas: [
+                ...criterios.map((c, i) => [{ texto: criterios.length > 1 ? `Criterio ${i + 1} de lo esperado` : 'Resultado esperado del caso' }, { texto: c }, pendiente]),
+                ...metricas.map(m => [{ texto: `${m.nombre}${m.bloqueante ? ' (bloqueante)' : ''}` }, { texto: m.pregunta.charAt(0).toUpperCase() + m.pregunta.slice(1) }, pendiente]),
+                [{ texto: 'Alucinaciones' }, { texto: 'Que cada dato del agente (montos, plazos, teléfonos, enlaces) esté respaldado por la ficha, la fuente o lo esperado.' }, pendiente],
+                [{ texto: 'Cálculos' }, { texto: 'Rehacer cada cuenta del agente (sumas, porcentajes, cuotas, plazos).' }, pendiente]
+            ]
+        })
+    }
 
     if (j?.nota) {
         // 4. Criterios de la rúbrica.
@@ -458,7 +539,7 @@ export async function documentoWord({ resultado: r, fecha, capturas }: Ejecucion
     })
 
     const documento = new Document({
-        creator: 'Geminys QA',
+        creator: 'Geminis QA',
         title: `${r.id} · ${r.estado}`,
         styles: { default: { document: { run: { font: 'Segoe UI', size: 21 } } } },
         sections: [{ children: hijos }]
@@ -526,7 +607,7 @@ export function paginaIndice(historial: EntradaHistorial[]): string {
     const conteo = (e: EstadoCaso) => filas.filter(f => f.estado === e).length
     return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resultados de pruebas</title><style>${ESTILOS}</style></head><body>
-<h1>Resultados de pruebas · Geminys QA</h1>
+<h1>Resultados de pruebas · Geminis QA</h1>
 <p class="meta">${filas.length} ejecuciones · ✅ ${conteo('PASADO')} pasadas · ❌ ${conteo('CON ERROR')} con error · 🔍 ${conteo('NO EVALUADO')} no evaluadas · ⚠️ ${conteo('NO REPRODUCIDO')} no reproducidas</p>
 <table><tr><th>Fecha</th><th>Caso</th><th>Agente · Grupo · Severidad</th><th>Estado</th><th>Detalle</th><th>Evidencia</th></tr>
 ${filas.map(f => `<tr><td>${new Date(f.fecha).toLocaleString('es-SV')}</td>

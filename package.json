@@ -1,5 +1,5 @@
 {
-  "name": "geminys-qa",
+  "name": "geminis-qa",
   "version": "1.0.0",
   "description": "Validación automatizada de los agentes de IA de piloto-qa.geminisv.com (Cree su SAS, Finanzas personales)",
   "private": true,

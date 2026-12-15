@@ -1,0 +1,102 @@
+GEMINIS QA · Panel versión 2026-12-15j
+ZIP: geminis-qa-APLICAR-ESTE-15dic-version-j-actualizar-todos.zip
+Base: GitHub v.27 (9c29ab2). Es ACUMULADO: trae todo lo de hoy. Solo aplique ESTE ZIP
+(puede borrar los ZIP anteriores del 15 de diciembre).
+
+QUÉ CAMBIA (respecto a la versión i)
+En «Casos ya creados en Jira»:
+- Botón «Actualizar todos en Jira (N)», junto a «Actualizar seleccionados en Jira»: marca
+  todos los casos que NO están en PASADO y abre la vista previa editable con todos.
+  · Los que tienen propuesta de la ficha ya vienen con el texto nuevo.
+  · Los que no tienen cambios dicen «sin cambios» y no se suben.
+  · Luego: «Continuar» → vista previa final con «Descargar en Excel» → «¿Está seguro…?» → «Sí».
+- Botones «Marcar todos» y «Ninguno» junto a «De 1 en 1 / De 5 en 5 / Todos».
+  Con «De 1 en 1» o «De 5 en 5», «Marcar» marca los primeros 1 o 5.
+
+RECUERDE: para que aparezca «Según la ficha» en cada caso, use «Analizar de nuevo» en
+«2. Ficha del agente» con esta versión (el aviso naranja lo indica mientras no se haga).
+
+CÓMO APLICARLO (PowerShell)
+1. Detenga el panel: Ctrl + C.
+2. Expand-Archive -Path "$HOME\Downloads\geminis-qa-APLICAR-ESTE-15dic-version-j-actualizar-todos.zip" -DestinationPath "C:\Users\Usuario\Desktop\geminys-qa" -Force
+3. Compruebe (deben salir 2 líneas):
+   cd C:\Users\Usuario\Desktop\geminys-qa
+   Select-String -Path scripts\panel\panel.html, scripts\panel\servidor.mts -Pattern "2026-12-15j"
+4. npm run panel  →  Ctrl + F5  →  arriba debe decir v2026-12-15j.
+
+Mensaje de commit (PowerShell, sin comillas dobles dentro):
+git add -A
+git commit -m 'v.28 - Corregir casos ya creados en Jira segun la ficha' -m '- Actualizar todos en Jira, marcar todos y ninguno' -m '- Confirmacion con vista previa antes y despues, descarga en Excel y los mismos casos al confirmar' -m '- Empareja cada caso de Jira con su caso de la seccion F; editar desde Ejecutar; PASADO no se edita' -m '- Version del panel 2026-12-15j'
+git push
+
+GIT DIFF (respecto a la versión 2026-12-15i)
+diff --git /a/scripts/panel/panel.html b/b/scripts/panel/panel.html
+index 46eeacd..78c71e1 100644
+--- /a/scripts/panel/panel.html
++++ b/b/scripts/panel/panel.html
+@@ -355,6 +355,7 @@
+           <span class="sub" id="gj-conteo"></span>
+           <button type="button" class="btn" id="gj-leer" title="Lee los Sub Tests del Test Execution (solo lectura)">Leer de Jira</button>
+           <button type="button" class="btn prim" id="gj-previa" disabled>Actualizar seleccionados en Jira</button>
++          <button type="button" class="btn prim" id="gj-todos" disabled title="Marca todos los casos que no están en PASADO y abre la vista previa">Actualizar todos en Jira</button>
+         </div>
+       </div>
+       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px" id="gj-modos">
+@@ -362,6 +363,8 @@
+         <button type="button" class="pildora" data-modo="1">De 1 en 1</button>
+         <button type="button" class="pildora" data-modo="5" aria-pressed="true">De 5 en 5</button>
+         <button type="button" class="pildora" data-modo="todos">Todos</button>
++        <button type="button" class="btn" id="gj-marcar" style="padding:4px 10px;font-size:13px">Marcar todos</button>
++        <button type="button" class="btn" id="gj-ninguno" style="padding:4px 10px;font-size:13px">Ninguno</button>
+         <span class="sub">Puede editar la pregunta, el resultado esperado y los criterios del juez. Los casos en <b>PASADO</b> no se editan. Siempre pide doble confirmación.</span>
+       </div>
+       <div id="gj-sin-ficha" class="aviso" hidden style="background:var(--av-bg);color:var(--av)"></div>
+@@ -476,7 +479,7 @@
+ const $ = (s) => document.querySelector(s);
+ const $$ = (s) => [...document.querySelectorAll(s)];
+ const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
+-const VERSION = '2026-12-15i';   // debe coincidir con VERSION_PANEL en servidor.mts
++const VERSION = '2026-12-15j';   // debe coincidir con VERSION_PANEL en servidor.mts
+ // Cualquier error de la página se muestra arriba en vez de quedar oculto.
+ window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
+ window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
+@@ -1111,6 +1114,11 @@ function dibujarJira() {
+   $('#gj-leer').textContent = d ? 'Volver a leer de Jira' : 'Leer de Jira';
+   $('#gj-conteo').textContent = tope === Infinity ? `${G.selJ.size} marcados` : `${G.selJ.size} de ${tope} marcados`;
+   $('#gj-previa').disabled = !G.selJ.size || corriendo;
++  const editables = casos.filter((c) => !esPasado(c.estado));
++  $('#gj-todos').disabled = !editables.length || corriendo;
++  $('#gj-todos').textContent = `Actualizar todos en Jira (${editables.length})`;
++  $('#gj-marcar').textContent = tope === Infinity ? `Marcar todos (${editables.length})` : `Marcar ${Math.min(tope, editables.length)}`;
++  $('#gj-marcar').disabled = !editables.length; $('#gj-ninguno').disabled = !G.selJ.size;
+   $('#gj-previa').textContent = G.selJ.size ? `Actualizar ${G.selJ.size} seleccionado${G.selJ.size === 1 ? '' : 's'} en Jira` : 'Actualizar seleccionados en Jira';
+   const pend = d ? pendientesDe(d) : [];
+   // Aviso: la propuesta «Según la ficha» se calcula al analizar la ficha (no con «Leer de Jira»).
+@@ -1699,6 +1707,14 @@ $$('#gj-modos .pildora').forEach((b) => b.addEventListener('click', () => {
+   if (G.selJ.size > topeAct()) G.selJ = new Set([...G.selJ].slice(0, topeAct()));
+   G.jPaso = 0; dibujarJira();
+ }));
++// «Marcar todos» (o los primeros 1/5 según el selector), «Ninguno» y «Actualizar todos en Jira».
++const editablesJira = () => (G.jiraPor[G.agente]?.casos || []).filter((c) => !esPasado(c.estado));
++$('#gj-marcar').addEventListener('click', () => { G.selJ = new Set(editablesJira().slice(0, topeAct()).map((c) => c.jira)); G.jPaso = 0; dibujarJira(); });
++$('#gj-ninguno').addEventListener('click', () => { G.selJ = new Set(); G.jPaso = 0; dibujarJira(); });
++$('#gj-todos').addEventListener('click', () => {
++  G.modoAct = 'todos'; G.selJ = new Set(editablesJira().map((c) => c.jira));
++  dibujarJira(); abrirConfirmarJira([...G.selJ], 'generar');
++});
+ $('#gj-ficha-pregunta').addEventListener('change', (e) => { G.conPreguntaFicha = e.target.checked; });
+ $('#gj-ficha-btn').addEventListener('click', prepararSegunFicha);
+ $('#gj-leer').addEventListener('click', async () => { try { await api('/api/generar/leer-jira', { agente: G.agente }); $('#consola-curso').textContent = ''; abrir('curso'); } catch (e) { avisar(e.message); } });
+diff --git /a/scripts/panel/servidor.mts b/b/scripts/panel/servidor.mts
+index c826ad9..c164250 100644
+--- /a/scripts/panel/servidor.mts
++++ b/b/scripts/panel/servidor.mts
+@@ -476,7 +476,7 @@ function juezActual(refrescar = false) {
+ }
+ 
+ // ---------- servidor ----------
+-const VERSION_PANEL = '2026-12-15i'   // debe coincidir con VERSION en panel.html
++const VERSION_PANEL = '2026-12-15j'   // debe coincidir con VERSION en panel.html
+ const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
+ 
+ const servidor = http.createServer(async (req, res) => {

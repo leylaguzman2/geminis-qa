@@ -10,7 +10,7 @@ institucional de Gemini Enterprise.
 
 
 1. Instale **Node.js 24** (https://nodejs.org) y **Google Chrome**.
-2. Copie la carpeta `geminys-qa` en su computadora (por ejemplo, en el Escritorio).
+2. Copie la carpeta `geminis-qa` en su computadora (por ejemplo, en el Escritorio).
 3. Abra **PowerShell** en esa carpeta y ejecute:
 
        npm install

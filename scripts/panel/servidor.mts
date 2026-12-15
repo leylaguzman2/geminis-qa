@@ -1,5 +1,6 @@
 import { spawn, spawnSync, ChildProcess } from 'child_process'
 import dotenv from 'dotenv'
+import ExcelJS from 'exceljs'
 import fs from 'fs'
 import http from 'http'
 import os from 'os'
@@ -391,6 +392,39 @@ const previaEstado = new Map<string, Set<string>>()
 // El documento llega desde el navegador (no hace falta la ruta: sirve cualquier
 // carpeta, también las de Google Drive para escritorio) y se guarda en .panel/generar.
 const GENERAR = path.join(RAIZ, '.panel', 'generar')
+
+// «Casos ya creados en Jira»: la vista previa del paso 2 se guarda («preparado») para que el Excel y la
+// confirmación usen EXACTAMENTE los mismos casos y textos.
+const archivoPreparado = (clave: string) => path.join(GENERAR, `preparado-${clave}.json`)
+async function excelPreparado(prep: any, agente: any): Promise<Buffer> {
+    const libro = new ExcelJS.Workbook()
+    libro.creator = 'Geminis QA'
+    const hoja = libro.addWorksheet('Actualizar en Jira', { views: [{ state: 'frozen', ySplit: 4 }] })
+    const columnas = [['Caso', 9], ['Sub Test', 12], ['Estado en Jira', 14], ['Pregunta (antes)', 38], ['Pregunta (después)', 38],
+        ['Resultado esperado (antes)', 48], ['Resultado esperado (después)', 48], ['Criterios del juez (antes)', 42], ['Criterios del juez (después)', 42], ['Fuente', 26], ['Qué cambia', 22]] as const
+    hoja.columns = columnas.map(([, ancho]) => ({ width: ancho }))
+    hoja.mergeCells(1, 1, 1, columnas.length)
+    hoja.getCell(1, 1).value = `Actualización de casos en Jira · ${agente.nombre} (${agente.te})`
+    hoja.getCell(1, 1).font = { bold: true, size: 14, color: { argb: 'FF1B2A4A' } }
+    hoja.mergeCells(2, 1, 2, columnas.length)
+    hoja.getCell(2, 1).value = `Vista previa ${prep.id} · ${new Date(prep.fecha).toLocaleString('es-SV')} · ${prep.por} · ${prep.casos.length} caso/s. Al confirmar se actualizan exactamente estos casos con estos textos (los que estén en PASADO en Jira en ese momento no se tocan).`
+    hoja.getCell(2, 1).font = { italic: true, size: 10, color: { argb: 'FF5B6472' } }
+    const cab = hoja.getRow(4)
+    columnas.forEach(([t], i) => { const c = cab.getCell(i + 1); c.value = t; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B2A4A' } }; c.alignment = { vertical: 'middle', wrapText: true } })
+    cab.height = 30
+    const lista = (v: string[]) => (v ?? []).map((x, i) => `${i + 1}. ${x}`).join('\n')
+    for (const c of prep.casos) {
+        const pAntes = c.preguntaAntes ?? '', pDespues = c.pregunta || pAntes
+        const crAntes = lista(c.criteriosAntes), crDespues = lista(c.criterios)
+        const cambia = [pDespues !== pAntes && 'pregunta', c.esperado !== c.esperadoAntesTexto && 'resultado esperado', crDespues !== crAntes && 'criterios'].filter(Boolean).join(', ')
+        const fila = hoja.addRow([c.codigo, c.jira, c.estado || '', pAntes, pDespues, c.esperadoAntesTexto ?? '', c.esperado, crAntes, crDespues, c.fuente || '', cambia])
+        fila.alignment = { vertical: 'top', wrapText: true }
+        const marcar = (col: number, si: boolean) => { if (si) fila.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4D6' } } }
+        marcar(5, pDespues !== pAntes); marcar(7, c.esperado !== c.esperadoAntesTexto); marcar(9, crDespues !== crAntes)
+    }
+    hoja.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: columnas.length } }
+    return Buffer.from(await libro.xlsx.writeBuffer())
+}
 const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buffer | null>((ok) => {
     const partes: Buffer[] = []
     let total = 0
@@ -399,8 +433,50 @@ const leerBinario = (req: http.IncomingMessage, max: number) => new Promise<Buff
 })
 const nombreSeguro = (n: string) => path.basename(n).replace(/[^\w.\- áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 120)
 
+// ---------- juez: Claude (suscripción) o Groq ----------
+// JUEZ_PROVEEDOR en .env.local da el valor inicial del selector «Juez» del panel (auto si no está).
+// Se revisa si esta computadora tiene Claude Code con sesión (`claude auth status`, código 0 = sí);
+// el resultado se guarda 2 minutos para no ejecutarlo en cada refresco del panel.
+let estadoClaude: { listo: boolean, motivo: string, hora: number } | null = null
+let revisandoClaude: Promise<void> | null = null
+function revisarClaude(): Promise<void> {
+    revisandoClaude ??= new Promise<void>(fin => {
+        const comando = process.env.CLAUDE_COMANDO || 'claude'
+        const entorno = { ...process.env }
+        delete entorno.ANTHROPIC_API_KEY
+        delete entorno.ANTHROPIC_AUTH_TOKEN
+        let salida = '', listo = false
+        const terminar = (ok: boolean, motivo: string) => { if (listo) return; listo = true; estadoClaude = { listo: ok, motivo, hora: Date.now() }; revisandoClaude = null; fin() }
+        try {
+            const hijo = spawn(`"${comando}" auth status`, { shell: true, env: entorno, windowsHide: true })
+            const reloj = setTimeout(() => { hijo.kill(); terminar(false, 'Claude Code no respondió al revisar la sesión.') }, 20_000)
+            hijo.stdout?.on('data', d => salida += d)
+            hijo.stderr?.on('data', d => salida += d)
+            hijo.on('error', () => { clearTimeout(reloj); terminar(false, 'Claude Code no está instalado en esta computadora.') })
+            hijo.on('close', codigo => {
+                clearTimeout(reloj)
+                if (codigo === 0) return terminar(true, 'Claude Code con sesión iniciada.')
+                if (/not recognized|not found|no se reconoce|no se encontr/i.test(salida)) return terminar(false, 'Claude Code no está instalado en esta computadora.')
+                if (/unknown command|did you mean/i.test(salida)) return terminar(false, 'Actualice Claude Code («claude update»): esta versión no puede revisar la sesión.')
+                terminar(false, 'Claude Code no tiene una sesión iniciada (en una terminal: claude auth login).')
+            })
+        } catch { terminar(false, 'Claude Code no está instalado en esta computadora.') }
+    })
+    return revisandoClaude
+}
+function juezActual(refrescar = false) {
+    if (refrescar || !estadoClaude || Date.now() - estadoClaude.hora > 120_000) void revisarClaude()
+    const pedido = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.JUEZ_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
+    const generar = (['claude', 'groq', 'auto'] as const).find(p => p === (process.env.GENERAR_PROVEEDOR ?? '').trim().toLowerCase()) ?? 'auto'
+    return {
+        predeterminado: pedido, generarPredeterminado: generar,
+        claude: { listo: !!estadoClaude?.listo, revisado: !!estadoClaude, motivo: estadoClaude?.motivo ?? 'Revisando Claude Code…', modelo: process.env.CLAUDE_MODELO || 'sonnet' },
+        groq: { listo: !!(process.env.GROQ_API_KEY || '').trim(), modelo: process.env.GROQ_MODEL || 'openai/gpt-oss-120b' }
+    }
+}
+
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-14f'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-15m'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -410,7 +486,7 @@ const servidor = http.createServer(async (req, res) => {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
             return res.end(fs.readFileSync(PAGINA))
         }
-        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, version: VERSION_PANEL, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim(), sincronizacion })
+        if (url.pathname === '/api/estado') return responder(res, 200, { usuario: USUARIO, agentes: agentes().map(a => ({ ...a, excel: !!excelDe(a.clave) })), ejecucion: resumen(), scripts: scripts(), registro: REGISTRO, version: VERSION_PANEL, dashboard: !!(process.env.DASHBOARD_CARPETA || '').trim(), sincronizacion, juez: juezActual(url.searchParams.has('juez')) })
         if (url.pathname === '/api/casos') {
             // «Actualizar lista» valida antes en Jira (Test Execution y Sub Tests nuevos).
             if (url.searchParams.has('refrescar')) await sincronizarJira()
@@ -468,6 +544,19 @@ const servidor = http.createServer(async (req, res) => {
             previaEstado.set(agente.clave, new Set((datos.filas ?? []).filter((f: any) => f.estadoPropuesto === 'PASADO').map((f: any) => f.id)))
             return responder(res, 200, { agente: agente.nombre, jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), ...datos })
         }
+        if (url.pathname === '/api/generar/actualizar-excel') {
+            const agente = agentes().find(a => a.clave === url.searchParams.get('agente'))
+            const prep = agente ? leerJson(archivoPreparado(agente.clave), null) : null
+            if (!agente || !prep || prep.id !== url.searchParams.get('id')) return responder(res, 404, { error: 'La vista previa ya no existe: vuelva a preparar los casos.' })
+            const datos = await excelPreparado(prep, agente)
+            res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="actualizar-en-jira-${agente.clave}-${prep.id}.xlsx"`, 'Content-Length': datos.length })
+            return res.end(datos)
+        }
+        if (url.pathname === '/api/generar/jira') {
+            // «Casos ya creados en Jira» (lo último que se leyó de Jira para ese agente).
+            const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
+            return responder(res, 200, leerJson(path.join(GENERAR, `jira-${clave}.json`), {}))
+        }
         if (url.pathname === '/api/generar/propuesta') {
             const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
             return responder(res, 200, leerJson(path.join(GENERAR, `propuesta-${clave}.json`), {}))
@@ -496,7 +585,10 @@ const servidor = http.createServer(async (req, res) => {
                 if (!archivoAdicional.startsWith(`${agente.clave}-`) || nombreSeguro(archivoAdicional) !== archivoAdicional || !fs.existsSync(rutaAdicional)) return responder(res, 400, { error: 'No encuentro el documento adicional: vuelva a elegirlo.' })
                 adicional = ` --adicional "${rutaAdicional}" --nombre-adicional "${nombreSeguro(url.searchParams.get('nombreAdicional') || archivoAdicional)}"`
             }
-            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, {}, 0, agente.nombre)
+            // Quién genera los casos (selector del panel): auto | claude | groq.
+            const quien = String(url.searchParams.get('quien') || '')
+            const envGenera: Record<string, string> = ['auto', 'claude', 'groq'].includes(quien) ? { GENERAR_PROVEEDOR: quien } : {}
+            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, envGenera, 0, agente.nombre)
             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
         }
 
@@ -572,6 +664,101 @@ const servidor = http.createServer(async (req, res) => {
             fs.writeFileSync(archivo, JSON.stringify(prop, null, 2))
             return responder(res, 200, prop)
         }
+        // «Editar y actualizar en Jira» (casos de «Puede haber cambiado»): máximo 5 por vez y con doble
+        // confirmación en el panel (vista previa + «¿Está seguro de que se actualice en Jira?»).
+        if (url.pathname === '/api/generar/actualizar-preparar') {
+            // Paso 1 → paso 2: congela los casos y textos que se van a subir (vista previa, Excel y confirmación).
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente || !agente.te) return responder(res, 400, { error: 'Elija un agente con Test Execution en Jira.' })
+            const lista = new Map<string, any>((leerJson(path.join(GENERAR, `jira-${agente.clave}.json`), {}).casos ?? []).map((c: any) => [c.jira, c]))
+            const pedidos = Array.isArray(d.casos) ? d.casos : []
+            if (!pedidos.length) return responder(res, 400, { error: 'No hay casos con cambios.' })
+            if (pedidos.length > 300) return responder(res, 400, { error: 'Demasiados casos a la vez (máximo 300).' })
+            const pasados = pedidos.filter((c: any) => /^\s*pasado\s*$/i.test(lista.get(c?.jira)?.estado ?? ''))
+            if (pasados.length) return responder(res, 400, { error: `${pasados.map((c: any) => c.jira).join(', ')}: en PASADO, no se edita${pasados.length === 1 ? '' : 'n'}.` })
+            const casos = pedidos.filter((c: any) => lista.has(c?.jira) && String(c?.esperado || '').trim()).map((c: any) => {
+                const j = lista.get(c.jira)
+                const pregunta = String(c.pregunta || '').replace(/\s+/g, ' ').trim().slice(0, 220)
+                return {
+                    codigo: j.codigo, jira: j.jira, estado: j.estado || '',
+                    ...(pregunta && pregunta !== j.pregunta ? { pregunta } : {}), preguntaAntes: j.pregunta,
+                    esperado: String(c.esperado).trim().slice(0, 2000), esperadoAntesTexto: j.esperado ?? '',
+                    criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6), criteriosAntes: j.criterios ?? [],
+                    fuente: String(c.fuente || 'edición en el panel').replace(/[\r\n]+/g, ' ').slice(0, 120),
+                    esperadoAntes: `${j.esperado ?? ''}${j.criterios?.length ? `\nCriterios del juez:\n${j.criterios.map((x: string, i: number) => `${i + 1}. ${x}`).join('\n')}` : ''}`
+                }
+            })
+            if (casos.length !== pedidos.length) return responder(res, 400, { error: 'Algún caso ya no está en la lista de Jira o no tiene resultado esperado: vuelva a «Leer de Jira».' })
+            const prep = { id: new Date().toISOString().replace(/\D/g, '').slice(2, 14), agente: agente.clave, por: USUARIO, fecha: new Date().toISOString(), casos }
+            fs.mkdirSync(GENERAR, { recursive: true })
+            fs.writeFileSync(archivoPreparado(agente.clave), JSON.stringify(prep, null, 2))
+            return responder(res, 200, prep)
+        }
+
+        if (url.pathname === '/api/generar/actualizar' && d.preparado) {
+            // Confirmación de la vista previa: se suben EXACTAMENTE los casos guardados en el paso 2.
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente || !agente.te) return responder(res, 400, { error: 'Elija un agente con Test Execution en Jira.' })
+            if (d.confirmar !== true || d.seguro !== true) return responder(res, 400, { error: 'Falta la doble confirmación.' })
+            const prep = leerJson(archivoPreparado(agente.clave), null)
+            if (!prep || prep.id !== d.preparado) return responder(res, 409, { error: 'La vista previa cambió o ya se usó: vuelva a preparar los casos.' })
+            const archivo = path.join(GENERAR, `actualizar-${agente.clave}.json`)
+            fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), preparado: prep.id, ...(prep.casos.length > 5 ? { todos: true } : {}), casos: prep.casos }, null, 2))
+            const e = iniciar(`Actualizar ${prep.casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --actualizar "${archivo}" --confirmar`, {}, 0, agente.nombre)
+            if (e) return responder(res, 409, { error: e })
+            // Una vista previa se usa una sola vez.
+            fs.renameSync(archivoPreparado(agente.clave), path.join(GENERAR, `preparado-${agente.clave}-usado-${prep.id}.json`))
+            return responder(res, 200, resumen())
+        }
+
+        if (url.pathname === '/api/generar/actualizar') {
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (!agente.te) return responder(res, 400, { error: `${agente.nombre} no tiene Test Execution en Jira.` })
+            if (d.confirmar !== true || d.seguro !== true) return responder(res, 400, { error: 'Falta la doble confirmación.' })
+            // De 1 en 1, de 5 en 5 o «Todos» (solo la lista de casos ya creados en Jira).
+            const todos = d.origen === 'jira' && d.todos === true
+            const maximo = todos ? 300 : 5
+            if (Array.isArray(d.casos) && d.casos.length > maximo) return responder(res, 400, { error: todos ? `Demasiados casos a la vez (máximo ${maximo}).` : 'Se actualizan como máximo 5 casos por vez (o «Todos»).' })
+            // Dos orígenes: «Puede haber cambiado» (propuesta) o «Casos ya creados en Jira» (lista leída de Jira).
+            const deJira = d.origen === 'jira'
+            const permitidos = new Map<string, any>()
+            if (deJira) {
+                for (const c of leerJson(path.join(GENERAR, `jira-${agente.clave}.json`), {}).casos ?? []) permitidos.set(c.jira, {
+                    codigo: c.codigo, jira: c.jira, estado: c.estado,
+                    esperadoJira: `${c.esperado ?? ''}${c.criterios?.length ? `\nCriterios del juez:\n${c.criterios.map((x: string, i: number) => `${i + 1}. ${x}`).join('\n')}` : ''}`
+                })
+            } else for (const c of leerJson(path.join(GENERAR, `propuesta-${agente.clave}.json`), {}).cambios ?? []) permitidos.set(c.codigo, c)
+            const pedidos = Array.isArray(d.casos) ? d.casos : []
+            const pasados = pedidos.filter((c: any) => deJira && /^\s*pasado\s*$/i.test(permitidos.get(c?.jira)?.estado ?? ''))
+            if (pasados.length) return responder(res, 400, { error: `${pasados.map((c: any) => c.jira).join(', ')} ${pasados.length === 1 ? 'está' : 'están'} en PASADO: no se edita${pasados.length === 1 ? '' : 'n'}.` })
+            const casos = pedidos.filter((c: any) => permitidos.has(deJira ? c?.jira : c?.codigo)).map((c: any) => {
+                const p = permitidos.get(deJira ? c.jira : c.codigo)
+                return {
+                    codigo: p.codigo, jira: p.jira,
+                    ...(deJira && String(c.pregunta || '').trim() ? { pregunta: String(c.pregunta).replace(/\s+/g, ' ').trim().slice(0, 220) } : {}),
+                    esperado: String(c.esperado || '').trim().slice(0, 2000),
+                    criterios: (Array.isArray(c.criterios) ? c.criterios : []).map((x: any) => String(x).trim()).filter(Boolean).slice(0, 6),
+                    fuente: deJira ? String(c.fuente || 'edición en el panel').replace(/[\r\n]+/g, ' ').slice(0, 120) : String(p.fuente || ''), esperadoAntes: String(p.esperadoJira || '')
+                }
+            }).filter((c: any) => c.jira && c.esperado)
+            if (!casos.length) return responder(res, 400, { error: deJira ? 'Elija al menos un caso de «Casos ya creados en Jira» con resultado esperado (vuelva a «Leer de Jira» si la lista es vieja).' : 'Elija al menos un caso de «Puede haber cambiado» con resultado esperado.' })
+            if (casos.length > maximo) return responder(res, 400, { error: 'Se actualizan como máximo 5 casos por vez (o «Todos»).' })
+            fs.mkdirSync(GENERAR, { recursive: true })
+            const archivo = path.join(GENERAR, `actualizar-${agente.clave}.json`)
+            fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), ...(casos.length > 5 ? { todos: true } : {}), casos }, null, 2))
+            const e = iniciar(`Actualizar ${casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --actualizar "${archivo}" --confirmar`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+
+        if (url.pathname === '/api/generar/leer-jira') {
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if (!agente.te) return responder(res, 400, { error: `${agente.nombre} no tiene Test Execution en Jira.` })
+            const e = iniciar(`Leer casos de Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --listar-jira`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+
         if (url.pathname === '/api/generar/crear') {
             // Solo llega aquí después de la vista previa y de «Confirmar creación en Jira».
             const agente = agentes().find(a => a.clave === d.agente)
@@ -623,6 +810,8 @@ const servidor = http.createServer(async (req, res) => {
             if ([1, 3, 5].includes(Number(d.repeticiones))) env.REPETICIONES = String(d.repeticiones)
             if (['no', 'caso', 'agente'].includes(d.fuente)) env.JUEZ_FUENTE = d.fuente
             if (['low', 'medium', 'high'].includes(d.razonamiento)) env.JUEZ_RAZONAMIENTO = d.razonamiento
+            // Juez elegido en el panel para esta ejecución: auto | claude | groq.
+            if (['auto', 'claude', 'groq'].includes(d.juez)) env.JUEZ_PROVEEDOR = d.juez
             const agente = agentes().find(a => a.clave === d.agente)
             if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
             const despues: string[] = []
@@ -719,5 +908,9 @@ servidor.listen(PUERTO, '127.0.0.1', () => {
     console.log('   Deje esta ventana abierta mientras use el panel. Para cerrarlo: Ctrl + C\n')
     // Validación en Jira al abrir el panel (en segundo plano; la página la pide también).
     sincronizarJira().then((r) => { for (const a of r?.avisos ?? []) console.log(`   🔎 ${a}`); if (r?.error) console.log(`   ⚠️  ${r.error}`) })
+    revisarClaude().then(() => {
+        const j = juezActual()
+        console.log(`   ⚖️  Juez: ${j.predeterminado === 'auto' ? `automático → ${j.claude.listo ? `Claude ${j.claude.modelo} (suscripción)` : 'Groq'}` : j.predeterminado === 'claude' ? `Claude ${j.claude.modelo} (suscripción)` : 'Groq'} · ${j.claude.motivo}`)
+    })
     if (!process.argv.includes('--sin-abrir')) spawn(WIN ? `start "" "${direccion}"` : `xdg-open ${direccion}`, { shell: true, detached: true, stdio: 'ignore' }).unref()
 })
