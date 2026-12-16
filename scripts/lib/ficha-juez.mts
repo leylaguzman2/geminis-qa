@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { seccionF, unirIdsPartidos } from './seccion-f.mts'
 
 // Ficha del agente → FUENTE del juez.
 //
@@ -26,7 +27,7 @@ export const CARPETA_FICHAS_JUEZ = path.resolve('test/Casos de prueba/fuentes/fi
 
 const limpiar = (t: string) => t.replace(/\[pág\. \d+\]/g, '\n').split('\n')
     .map(l => l.replace(/\s+/g, ' ').trim())
-    .filter(l => l && !/^Ficha del agente · .*Página \d+ de \d+$/i.test(l) && !/^Página \d+ de \d+$/i.test(l))
+    .filter(l => l && !/^Ficha del agente · .*Página \d+ de \d+$/i.test(l) && !/^Página \d+ de \d+$/i.test(l) && !/^Page \d+ of \d+$/i.test(l))
 
 // Encabezado de sección: «B · Definición del agente», «Reglas comunes del portal».
 const esSeccion = (l: string, letra: string) => new RegExp(`^${letra}\\s*[·.\\-–:]\\s*\\S`).test(l)
@@ -68,7 +69,10 @@ export function fichaParaJuez(texto: string, opciones: { clave: string, agente: 
     const iReglas = buscar(l => /^Reglas comunes del portal/i.test(l))
     const iE = buscar(l => esSeccion(l, 'E'), Math.max(iReglas, iD, 0))
     const iF = buscar(l => esSeccion(l, 'F'), Math.max(iE, 0))
-    const iG = buscar(l => /^[G-J]\s*[·.\-–:]\s*\S/.test(l), Math.max(iF, 0) + 1)
+    // Sección F con seccionF() (la misma lectura que el generador): junta IDs partidos («C-» / «01») y sigue
+    // la tabla si continúa después del título «G ·» en el PDF.
+    const secF = seccionF(texto)
+    const lineasF = secF ? limpiar(unirIdsPartidos(secF.texto)).slice(1) : []
     // Sin reglas comunes ni temas no es una ficha del piloto (p. ej. un prompt o un manual).
     if (iReglas < 0 && iE < 0) return null
     const tramo = (a: number, b: number) => a < 0 ? [] : lineas.slice(a, b < 0 ? lineas.length : b)
@@ -94,8 +98,8 @@ export function fichaParaJuez(texto: string, opciones: { clave: string, agente: 
     const casosTexto: Record<string, string> = {}
     const generalesF: string[] = []
     let caso = ''
-    for (const l of tramo(iF + 1, iG)) {
-        if (/^ID\s+Grupo/i.test(l)) continue
+    for (const l of lineasF) {
+        if (/^ID\s+Grupo/i.test(l) || /^(gente|Respuesta esperada(\s+Tema)?(\s+Severidad)?|Tema)$/.test(l)) continue
         if (/^Además, en todos los casos/i.test(l)) { generalesF.push(l); caso = '#'; continue }
         const id = l.match(/^((?:[A-Z]{1,5}-)?[A-Z]{1,5}-?\d{1,3})(?=[\s|(]|$)/)?.[1]
         if (id && !/^T-?\d{1,2}$/.test(id) && !casosTexto[id]) { caso = id; casosTexto[id] = l; continue }

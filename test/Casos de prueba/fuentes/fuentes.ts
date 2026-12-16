@@ -35,9 +35,8 @@ const FICHAS: FichaFuente[] = [FICHA_SAS, FICHA_FINANZAS, FICHA_NEXTGEN]
 type CasoParaTema = Pick<CasoDePrueba, 'refSuite'> & Partial<Pick<CasoDePrueba, 'refFuente' | 'titulo' | 'esperado' | 'turnos'>>
 
 // Ficha guardada desde «Generar casos»: además de reglas y temas trae la fila de cada caso de la sección F.
-// Agentes con las reglas de la ficha del 15-dic (REGLAS_FICHA_AGENTES en .env.local; por defecto Defensa del consumidor).
-const REGLAS_FICHA = new Set((process.env.REGLAS_FICHA_AGENTES ?? 'consumidor').split(',').map(x => x.trim().toLowerCase()).filter(Boolean))
-const sinFallaConocida = (clave?: string) => REGLAS_FICHA.has('todos') || (!!clave && REGLAS_FICHA.has(clave.toLowerCase()))
+// Desde el 16-dic las reglas de la ficha aplican a todos los agentes (REGLAS_FICHA_AGENTES ya no se usa).
+const sinFallaConocida = (_clave?: string) => true
 type FichaGuardada = FichaFuente & { clave?: string, documento?: string, guardada?: string, casosTexto?: Record<string, string> }
 const CARPETA_FICHAS = path.join(typeof __dirname !== 'undefined' ? __dirname : path.resolve('test/Casos de prueba/fuentes'), 'fichas')
 function fichasGuardadas(): FichaGuardada[] {
@@ -136,7 +135,7 @@ export function fuenteDelCaso(caso: CasoParaTema & Pick<CasoDePrueba, 'fuente' |
     const version = `${ficha.version}${ficha.documento ? ` (${ficha.documento}${ficha.guardada ? `, guardada el ${new Date(ficha.guardada).toLocaleDateString('es-SV')}` : ''})` : ''}`
     const bloques = [`${version}\nREGLAS DEL AGENTE\n${ficha.comun}`, ...temas.map(t => `FICHA DE TEMA ${ficha.temas[t]}`),
         // «Falla conocida (2 de 3)» es una nota para QA, no algo que el agente deba decir: el juez no la recibe
-        // (por ahora solo en los agentes de REGLAS_FICHA_AGENTES, por defecto Defensa del consumidor).
+        // (en todos los agentes).
         idFicha ? `CASO EN LA FICHA (sección F, ${idFicha}): ${sinFallaConocida(ficha.clave) ? ficha.casosTexto![idFicha].replace(/\s*\.?\s*Falla conocida\s*\(?\s*\d+\s*de\s*\d+\s*\)?\.?/gi, '') : ficha.casosTexto![idFicha]}` : '', referencia, paginas.texto].filter(Boolean)
     const detalle = (modo === 'agente'
         ? `${version} · ficha completa`

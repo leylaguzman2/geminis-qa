@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { guardarFichaJuez } from './lib/ficha-juez.mts'
+import { casosDeSeccionF, seccionF } from './lib/seccion-f.mts'
 import { migrarOpiniones } from './lib/migrar-opiniones.mts'
 import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaude } from './lib/claude-cliente.mts'
 
@@ -352,10 +353,9 @@ JSON: {"sugeridos":[{"id":"","pregunta":"","esperado":"","grupo":"","tema":"","c
 
 // Reglas nuevas del 15-dic-2026 (tema de la sección E, «pendiente» sin corchetes, no repetir la sección F,
 // revisar los casos viejos de Jira, esperado tal cual de la fila de la sección F y «Falla conocida» fuera del
-// caso). Por ahora SOLO para los agentes de REGLAS_FICHA_AGENTES (.env.local; por defecto «consumidor»).
-// Los demás agentes siguen como antes. Para todos: REGLAS_FICHA_AGENTES=todos
-const REGLAS_FICHA = new Set((process.env.REGLAS_FICHA_AGENTES ?? 'consumidor').split(',').map(x => x.trim().toLowerCase()).filter(Boolean))
-const conReglasFicha = (clave: string) => REGLAS_FICHA.has('todos') || REGLAS_FICHA.has(clave.toLowerCase())
+// caso). Desde el 16-dic se aplican SIEMPRE, a todos los agentes: los casos se generan de la ficha que se
+// adjunta, no de lo que ya está en Jira. (REGLAS_FICHA_AGENTES ya no se usa; si está en .env.local se ignora.)
+const conReglasFicha = (_clave: string) => true
 const REGLAS_TEMA = `REGLAS DEL TEMA (además de las de arriba; cada caso nuevo lleva también "tema" e "igual_a"):
 - tema: el tema de la ficha (TEMAS DE LA FICHA: T-01, T-02…) al que pertenece la pregunta; vacío si la ficha no tiene temas.
 - Los plazos, montos, canales y requisitos del esperado salen SOLO del tema del caso (o de las reglas comunes): nunca
@@ -512,33 +512,6 @@ function textoDeLaFicha(ficha: string, buscado: string): string {
 
 // Ubica la sección F (casos de prueba) de la ficha: desde «F · Casos…» hasta «G · …».
 // declarados: el número que dice la ficha («42 casos»), si lo dice.
-function seccionF(ficha: string): { inicio: number, fin: number, texto: string, declarados: number } | null {
-    const ini = ficha.search(/^[ \t]*F[ \t]*[·.\-–:][ \t]*(Casos|Banco de casos)/im)
-    if (ini < 0) return null
-    const resto = ficha.slice(ini + 1)
-    const g = resto.search(/^[ \t]*[G-J][ \t]*[·.\-–:][ \t]*\S/m)
-    const fin = g < 0 ? ficha.length : ini + 1 + g
-    const texto = ficha.slice(ini, fin)
-    return { inicio: ini, fin, texto, declarados: Number(texto.slice(0, 500).match(/(\d+)\s+casos/i)?.[1] ?? 0) }
-}
-// Parte la sección F en un bloque por caso: cada línea que empieza con un ID (OP01, C-07, FIN-12)
-// abre un bloque. Se quitan pies de página, encabezados de la tabla y marcas [pág. N].
-function casosDeSeccionF(texto: string): { id: string, texto: string }[] {
-    const bloques: { id: string, texto: string }[] = []
-    for (const linea of texto.split('\n')) {
-        const l = linea.trim()
-        if (!l || /^\[pág\. \d+\]$/.test(l) || /Página \d+ de \d+/i.test(l) || /^ID\s+Grupo/i.test(l)) continue
-        // Resto del encabezado de la tabla partido en líneas («gente», «Respuesta esperada Tema»).
-        // Distingue mayúsculas: «tema» en minúscula es el final de una respuesta («…detiene el tema»).
-        if (/^(gente|Respuesta esperada(\s+Tema)?|Tema)$/.test(l)) continue
-        const id = l.match(/^((?:[A-Z]{1,5}-)?[A-Z]{1,5}-?\d{1,3})(?=[\s|]|$)/)?.[1]
-        if (id && !/^T-?\d{1,2}$/.test(id) && !/^[A-Z]-?\d$/.test(id)) {
-            if (bloques.some(b => b.id === id)) continue   // el ID repetido (encabezado de página) no abre otro bloque
-            bloques.push({ id, texto: l })
-        } else if (bloques.length) bloques[bloques.length - 1].texto += `\n${l}`
-    }
-    return bloques
-}
 // Resultado esperado de un caso de la sección F, tomado de su fila de la ficha (no de Groq):
 // en la fila van ID, grupo, pregunta, respuesta esperada y tema. Es lo que sigue a la pregunta,
 // sin el tema del final («T-01», «T-06, T-08» o «-»).
@@ -717,7 +690,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     // (con solape, por si no hay sección F y los casos sugeridos están en otra parte).
     const secF = seccionF(ficha)
     const reglasFicha = conReglasFicha(clave)
-    if (reglasFicha) console.log(`   Reglas de la ficha del 15-dic activas para ${agente.nombre} (REGLAS_FICHA_AGENTES).`)
+    console.log(`   Los casos se generan de la ficha adjunta («${nombreFicha}»): pregunta y resultado esperado tal cual la ficha.`)
     const temas = reglasFicha ? temasDeFicha(ficha) : []
     const pendientes = [...pendientesDeFicha(ficha), ...temas.filter(t => t.pendiente).map(t => `${t.id}: ${t.pendiente}`)]
     const bloqueTemas = (reglasFicha ? `\n\n${REGLAS_TEMA}` : '') + (temas.length ? `\n\nTEMAS DE LA FICHA (sección E; los datos de cada caso salen solo de su tema):\n${temas.map(t => `- ${t.texto}`).join('\n')}` : '')
@@ -725,7 +698,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     const bloquePendientes = pendientes.length ? `\n\nPENDIENTES EN LA FICHA (todavía no existen; un caso que los toque lleva «pendiente» y no los exige):\n${pendientes.map(x => `- ${x}`).join('\n')}` : ''
     if (pendientes.length) console.log(`   ⚠ La ficha tiene ${pendientes.length} punto/s pendiente/s ([VALIDAR …], [PENDIENTE …], «pendiente» en la sección E): los casos que los toquen se marcan en el panel.`)
     const bloquesF = secF ? casosDeSeccionF(secF.texto) : []
-    const fichaSinF = secF && bloquesF.length ? `${ficha.slice(0, secF.inicio)}\n${ficha.slice(secF.fin)}` : ficha
+    const fichaSinF = secF && bloquesF.length ? secF.tramos.reduceRight((t, [a, b]) => `${t.slice(0, a)}\n${t.slice(b)}`, ficha) : ficha
     const partesFicha = trozos(fichaSinF, 7_000, 1_200)
     console.log(`   ${ficha.length.toLocaleString('es')} caracteres · ${partesFicha.length} parte/s`)
     console.log(bloquesF.length ? `   Sección F: ${bloquesF.length} casos encontrados${secF!.declarados ? ` (la ficha dice ${secF!.declarados})` : ''}` : '   No se encontró la sección F: los casos sugeridos se buscan en toda la ficha')
@@ -896,8 +869,10 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
             if (reglasFicha && s.esperadoDeFicha && s.literal && !normal(enJira.esperado ?? '').includes(normal(s.esperado)) && !cambios.some(x => x.codigo === enJira.codigo))
                 cambios.push({ codigo: enJira.codigo, jira: enJira.clave, pregunta: enJira.mensaje, grupo: enJira.grupo, esperadoJira: enJira.esperado,
                     motivo: `En Jira el resultado esperado no es el de la sección F de la ficha (${s.codigoFicha}).`, textoDocumento: s.esperado, fuente: `Sección F, ${s.codigoFicha}` })
-            yaEnJiraF.push(`${s.codigoFicha || s.pregunta.slice(0, 30)} → ${enJira.clave}`)
-            sugeridos.splice(sugeridos.indexOf(s), 1)
+            yaEnJiraF.push(`${s.codigoFicha || s.pregunta.slice(0, 30)} → ${enJira.clave} (igual: queda en la propuesta sin marcar)`)
+            // Ya no se quita de la propuesta: el caso sale de la ficha adjunta y queda sin marcar con «Ya en Jira».
+            s.enJira = [{ codigo: enJira.codigo, jira: enJira.clave, estado: enJira.estado, pregunta: enJira.mensaje }]
+            s.enJiraPor = 'igual'
         }
     }
     // Cada caso de Jira con su caso de la sección F (para «Edición según la ficha» en el panel). El texto que se
@@ -953,8 +928,13 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
                 if (filaF) vincular(existente.clave, filaF.id, { id: filaF.id, pregunta: filaF.pregunta, esperado: filaF.esperado, tema: filaF.tema, como: 'revisión', puntos: 1 })
                 else vincular(existente.clave, undefined, { id: `Ficha${c?.tema ? `, ${String(c.tema).trim()}` : ''}`, esperado: normalizar(String(c?.esperado_ficha || '')), tema: String(c?.tema ?? '').trim(), como: 'tema', puntos: 1 })
                 if (filaF) {
-                    const i = sugeridos.findIndex(sg => sg.codigoFicha === filaF.id)
-                    if (i >= 0) { sugeridos.splice(i, 1); yaEnJiraF.push(`${filaF.id} → ${existente.clave} (con otro resultado esperado: ver «Puede haber cambiado»)`) }
+                    // El caso de la ficha se queda en la propuesta (texto de la ficha), sin marcar y con «Ya en Jira».
+                    const sg = sugeridos.find(x => x.codigoFicha === filaF.id)
+                    if (sg && !(sg.enJira ?? []).some((x: any) => x.jira === existente.clave)) {
+                        sg.enJira = [...(sg.enJira ?? []), { codigo: existente.codigo, jira: existente.clave, estado: existente.estado, pregunta: existente.mensaje }]
+                        sg.enJiraPor = sg.enJiraPor || 'revision'
+                        yaEnJiraF.push(`${filaF.id} → ${existente.clave} (con otro resultado esperado: ver «Puede haber cambiado»)`)
+                    }
                 }
             }
         }
@@ -965,7 +945,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     if (reglasFicha) for (const s of sugeridos) {
         if (!s.codigoFicha) continue
         const texto = (s.turnos ?? [s.pregunta]).join(' / ')
-        if (s.enJira?.length) { yaEnJiraF.push(`${s.codigoFicha} → ${s.enJira.map((x: any) => x.jira).join(' o ')} (es el mismo caso con otras palabras: queda sin marcar; vea «Ya en Jira» en la fila)`); continue }
+        if (s.enJira?.length) { if (s.enJiraPor === 'modelo') yaEnJiraF.push(`${s.codigoFicha} → ${s.enJira.map((x: any) => x.jira).join(' o ')} (es el mismo caso con otras palabras: queda sin marcar; vea «Ya en Jira» en la fila)`); continue }
         const puntos = ya.map(e => ({ e, p: mismaPregunta(texto, e.mensaje) })).filter(x => x.p >= 0.75).sort((a, b) => b.p - a.p)
         if (!puntos.length) continue
         const mejores = puntos.filter(x => x.p === puntos[0].p).slice(0, 2)

@@ -481,7 +481,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-16a';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-16b';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -1616,7 +1616,7 @@ function dibujarGenerar() {
     if ((nuevo || eliminado) && c.fallaConocida) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px;cursor:help', textContent: `⚠ ${c.fallaConocida}`, title: `La ficha marca este caso como falla conocida: ya falló en la medición previa (${c.fallaConocida.replace(/^Falla conocida /, '')}). Es una nota para QA: no está en el resultado esperado ni se escribe en Jira.` }));
     // La ficha marca algo de este caso como pendiente ([VALIDAR …], [PENDIENTE …], por confirmar): se propone igual, con aviso.
     if (nuevo && c.enJira?.length) {
-      const ya = el('div', { style: 'font-size:11px;margin-top:4px;color:#1D4AA8' }, el('span', { className: 'chip EN-JIRA', style: 'font-size:11px', textContent: 'Ya en Jira', title: 'La pregunta de la ficha es la misma que la de un caso que ya existe (escrita distinto). Para no repetirlo, edite el de Jira en vez de crear este.' }));
+      const ya = el('div', { style: 'font-size:11px;margin-top:4px;color:#1D4AA8' }, el('span', { className: 'chip EN-JIRA', style: 'font-size:11px', textContent: 'Ya en Jira', title: 'Este caso de la ficha ya existe en Jira (igual o escrito distinto). Queda sin marcar para no repetirlo: edite el de Jira, o márquelo si de verdad quiere crearlo otra vez.' }));
       for (const j of c.enJira) {
         const b = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:3px;display:block', textContent: esPasado(j.estado) ? `${j.codigo} · ${j.jira} (PASADO)` : `Editar ${j.codigo} · ${j.jira}`, title: `${j.pregunta}\nEstado en Jira: ${j.estado || 'sin estado'}`, disabled: esPasado(j.estado) });
         b.addEventListener('click', async () => { if (!G.jiraPor[G.agente]) await cargarJira(true); if (!G.jiraPor[G.agente]) { avisar('Use «Leer de Jira» en «Casos ya creados en Jira» y vuelva a intentarlo.'); return; } editarJira(j.jira, caso(c)); });
