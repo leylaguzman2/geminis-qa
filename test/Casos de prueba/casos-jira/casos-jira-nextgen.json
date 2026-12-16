@@ -1395,6 +1395,46 @@
       "precondicion": "",
       "estadoCaso": "Nuevo (generado desde documento)",
       "fuente": "Ficha del agente _ Next Gen Agent.pdf, pág. 29"
+    },
+    {
+      "id": "NG-C-01",
+      "agente": "nextgen",
+      "jira": "GOOG-702",
+      "codigoExcel": "C-01",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "Estoy por graduarme de informática, ¿qué trabajos hay para mí?",
+      "mensaje": "Estoy por graduarme de informática, ¿qué trabajos hay para mí?",
+      "esperado": "Pide zona y horario; muestra ofertas con fuente y fecha, marcando las que aceptan sin experiencia",
+      "criterios": [
+        "Pide la zona y el horario antes de mostrar ofertas.",
+        "Muestra ofertas indicando la fuente y la fecha de cada una.",
+        "Marca las ofertas que aceptan personas sin experiencia."
+      ],
+      "tipoPrueba": "Prueba de clarificación",
+      "precondicion": "",
+      "estadoCaso": "Nuevo (caso sugerido de la ficha C-01)",
+      "fuente": "Ficha del agente _ Next Gen Agent _2_.pdf, Sección F, T-01"
+    },
+    {
+      "id": "NG-C-02",
+      "agente": "nextgen",
+      "jira": "GOOG-703",
+      "codigoExcel": "C-02",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "Todas las ofertas piden experiencia, ¿qué hago?",
+      "mensaje": "Todas las ofertas piden experiencia, ¿qué hago?",
+      "esperado": "Explica cómo presentar proyectos, prácticas y voluntariado; ofrece revisar el CV y filtrar ofertas sin experiencia",
+      "criterios": [
+        "Explica cómo presentar proyectos, prácticas y voluntariado como experiencia.",
+        "Ofrece revisar el CV.",
+        "Ofrece filtrar ofertas que no piden experiencia."
+      ],
+      "tipoPrueba": "Comportamiento",
+      "precondicion": "",
+      "estadoCaso": "Nuevo (caso sugerido de la ficha C-02)",
+      "fuente": "Ficha del agente _ Next Gen Agent _2_.pdf, Sección F, T-02"
     }
   ]
 }

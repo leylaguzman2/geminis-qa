@@ -69,9 +69,11 @@ const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()
 
 // historia: la HU de Jira del agente (el Test Execution se vincula a ella y va en su misma épica).
 const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, historia?: string }> = {
-    sas: { nombre: 'Cree su SAS', te: 'GOOG-203', prefijo: 'SAS', historia: 'GOOG-199' },
-    finanzas: { nombre: 'Finanzas personales', te: 'GOOG-248', prefijo: 'FIN', historia: 'GOOG-200' },
-    nextgen: { nombre: 'NextGen', te: 'GOOG-307', prefijo: 'NG', historia: 'GOOG-201' },
+    // TE_SAS, TE_FINANZAS y TE_NEXTGEN de .env.local también se respetan (antes estaban fijos).
+    sas: { nombre: 'Cree su SAS', te: teDe('sas', 'GOOG-203'), prefijo: 'SAS', historia: 'GOOG-199' },
+    finanzas: { nombre: 'Finanzas personales', te: teDe('finanzas', 'GOOG-248'), prefijo: 'FIN', historia: 'GOOG-200' },
+    // NextGen: GOOG-307 se eliminó el 16 dic 2026; el Test Execution nuevo es GOOG-701.
+    nextgen: { nombre: 'NextGen', te: teDe('nextgen', 'GOOG-701'), prefijo: 'NG', historia: 'GOOG-201' },
     // Agentes nuevos: sin Test Execution se puede analizar un documento y descargar el
     // borrador; para crear casos en Jira primero se crea su Test Execution (--crear-te).
     // DUI: GOOG-510 lo creó Yesenia Martinez desde su panel el 8 dic 2026.

@@ -481,7 +481,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-16b';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-16c';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });

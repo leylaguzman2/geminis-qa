@@ -19,7 +19,7 @@ import { chromium } from '@playwright/test'
 const JIRA_AGENTES: { clave: string, nombre: string, historia: string, te: string }[] = [
     { clave: 'sas', nombre: 'Cree su SAS', historia: 'GOOG-199', te: 'GOOG-203' },
     { clave: 'finanzas', nombre: 'Finanzas personales', historia: 'GOOG-200', te: 'GOOG-248' },
-    { clave: 'nextgen', nombre: 'NextGen', historia: 'GOOG-201', te: 'GOOG-307' },
+    { clave: 'nextgen', nombre: 'NextGen', historia: 'GOOG-201', te: 'GOOG-701' },   // GOOG-307 se eliminó el 16 dic 2026
     { clave: 'dui', nombre: 'Trámites con mi DUI', historia: 'GOOG-486', te: 'GOOG-510' },
     { clave: 'consumidor', nombre: 'Defensa del consumidor', historia: 'GOOG-488', te: 'GOOG-579' },
     { clave: 'opiniones', nombre: 'Opiniones sobre el portal', historia: 'GOOG-487', te: 'GOOG-608' }

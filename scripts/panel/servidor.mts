@@ -72,7 +72,7 @@ function agentes() {
     // Defensa del consumidor (GOOG-488) y Opiniones sobre el portal (GOOG-487) todavía no tenían
     // Test Execution: ponerlo aquí cuando exista. DUI: GOOG-510 (creado el 8 dic 2026).
     const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', opiniones: 'GOOG-487' }
-    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: 'GOOG-510' }
+    const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-701', dui: 'GOOG-510' }   // NextGen: GOOG-307 se eliminó el 16 dic 2026
     // Módulos funcionales del portal (no son agentes de chat): uno por archivo de
     // test/Casos de prueba/casos-portal (p. ej. «Inicio de sesión», GOOG-434).
     const carpetaPortal = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-portal')
@@ -482,7 +482,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-16b'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-16c'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {

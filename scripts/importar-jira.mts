@@ -38,7 +38,7 @@ const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN || ''
 const AGENTES: Record<string, { prefijo: string, excelPorDefecto?: string }> = {
     sas: { prefijo: 'SAS', excelPorDefecto: process.env.EXCEL_CASOS_SAS },
     finanzas: { prefijo: 'FIN', excelPorDefecto: process.env.EXCEL_CASOS_FINANZAS },
-    // NextGen (GOOG-307): C-01 → NG-C-01 · SEG-NG-01 → NG-SEG-01
+    // NextGen (GOOG-701; antes GOOG-307): C-01 → NG-C-01 · SEG-NG-01 → NG-SEG-01
     nextgen: { prefijo: 'NG', excelPorDefecto: process.env.EXCEL_CASOS_NEXTGEN },
     // Trámites con mi DUI (HU GOOG-486): C-01 → DUI-C-01
     dui: { prefijo: 'DUI', excelPorDefecto: process.env.EXCEL_CASOS_DUI },
