@@ -198,12 +198,24 @@ const soloNuevos = process.argv.includes('--solo-nuevos')
 const archivoSalida = path.join(path.resolve('test/Casos de prueba/casos-jira'), `casos-jira-${claveAgente}.json`)
 const anterior: any = soloNuevos ? (() => { try { return JSON.parse(fs.readFileSync(archivoSalida, 'utf8')) } catch { return null } })() : null
 const existentes: any[] = anterior?.casos ?? []
+let quitadosViejos = 0
 let rutaExcel = '', hoja = ''
 if (testExecution) {
     // Sin Excel: los Sub Tests salen directo del Test Execution.
     console.log(`\n📥 Importando los Sub Tests de ${testExecution} y su resultado esperado desde Jira`)
     filas.push(...await subTestsDe(testExecution))
     rutaExcel = `Jira ${testExecution}`
+    // Con --solo-nuevos: los casos locales cuyo Sub Test ya no está en este Test Execution (p. ej. se
+    // eliminó GOOG-307 de NextGen y se creó GOOG-701) se quitan, para que sus ids no choquen con los nuevos.
+    if (soloNuevos && filas.length) {
+        const enTe = new Set(filas.map(f => f.clave))
+        const viejos = existentes.filter((c: any) => c.jira && !enTe.has(c.jira))
+        if (viejos.length) {
+            existentes.splice(0, existentes.length, ...existentes.filter((c: any) => !c.jira || enTe.has(c.jira)))
+            console.log(`🧹 ${viejos.length} caso/s locales quitados: su Sub Test ya no está en ${testExecution} (${viejos.slice(0, 5).map((c: any) => c.jira).join(', ')}${viejos.length > 5 ? '…' : ''}).`)
+            quitadosViejos = viejos.length
+        }
+    }
 } else {
     rutaExcel = resolverExcel(argumento('excel') || agente.excelPorDefecto)
     hoja = argumento('hoja') || process.env.EXCEL_HOJA || 'Casos de prueba'

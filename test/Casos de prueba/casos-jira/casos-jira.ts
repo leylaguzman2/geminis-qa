@@ -24,9 +24,19 @@ interface CasoImportado {
 
 function leerImportados(): CasoImportado[] {
     if (!fs.existsSync(__dirname)) return []
-    return fs.readdirSync(__dirname)
+    const todos = fs.readdirSync(__dirname)
         .filter(f => /^casos-jira-.+\.json$/.test(f))
-        .flatMap(f => JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8')).casos as CasoImportado[])
+        .flatMap(f => {
+            // Un archivo dañado no deja sin casos a los demás agentes.
+            try { return (JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8')).casos ?? []) as CasoImportado[] }
+            catch { console.warn(`⚠️  ${f} no se pudo leer: sus casos no aparecen.`); return [] }
+        })
+    // Un id repetido (p. ej. NG-C-01 del Test Execution viejo y NG-C-01 del nuevo) hacía que Playwright
+    // rechazara la lista completa y el panel mostrara 0 casos en TODOS los agentes. Se queda el último
+    // (el más reciente: los casos nuevos se agregan al final del archivo).
+    const porId = new Map<string, CasoImportado>()
+    for (const c of todos) if (c?.id) { porId.delete(c.id); porId.set(c.id, c) }
+    return [...porId.values()]
 }
 
 export const CASOS_JIRA: CasoDePrueba[] = leerImportados()

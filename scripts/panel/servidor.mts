@@ -107,7 +107,10 @@ function casos(refrescar = false) {
     for (const linea of (r.stdout ?? '').split('\n')) {
         const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+) · (.+?) · (.+?) · (.+?)\s*$/)
         if (!m || lista.some(c => c.id === m[1])) continue
-        const h = ultimo.get(m[1])
+        // Si el último resultado es de otro Sub Test (p. ej. NG-C-03 de GOOG-310, que se eliminó), no se muestra.
+        const claveImp = importados.get(m[1])?.jira ?? ''
+        const hJira = (ultimo.get(m[1])?.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? ''
+        const h = claveImp && hJira && hJira !== claveImp ? undefined : ultimo.get(m[1])
         lista.push({
             id: m[1], agente: m[2], categoria: m[3], titulo: m[4],
             grupo: h?.grupo ?? importados.get(m[1])?.grupo ?? '', jira: (h?.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? importados.get(m[1])?.jira ?? '',
@@ -482,7 +485,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-16c'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-16d'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {

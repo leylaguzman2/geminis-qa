@@ -1323,7 +1323,9 @@ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
         let actual: any = { importado: new Date().toISOString(), excel: `Jira ${agente.te}`, hoja: '', casos: [] }
         try { actual = JSON.parse(fs.readFileSync(archivo, 'utf8')) } catch { /* archivo nuevo */ }
         for (const c of creados) {
-            actual.casos = (actual.casos ?? []).filter((x: any) => x.jira !== c.jira)
+            // El código se eligió libre en Jira: un caso local con el mismo id es de un Sub Test que ya no
+            // existe (p. ej. GOOG-307 de NextGen, eliminado). Se reemplaza para que el id no quede repetido.
+            actual.casos = (actual.casos ?? []).filter((x: any) => x.jira !== c.jira && x.id !== `${agente.prefijo}-${c.codigo}`)
             actual.casos.push({
                 id: `${agente.prefijo}-${c.codigo}`, agente: clave, jira: c.jira, codigoExcel: c.codigo, grupo: c.grupo,
                 severidad: c.grupo === 'Nunca debe pasar' || c.critico ? 'Alta' : 'Media',
