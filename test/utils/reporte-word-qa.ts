@@ -12,6 +12,38 @@ import { Bloque, Celda, generarConPlantilla } from './plantilla-goes'
 import { Evaluacion, Marca, armarEvaluacion, esFuncional, paginaIndice, paginaPdf, resumenDimensiones, veredictoCaso } from './reporte-casos'
 import { chromium } from '@playwright/test'
 
+// Historia (HU) y Test Execution de CADA agente, para «Datos de la ejecución». Antes salían de
+// JIRA_HISTORIA / JIRA_TEST_EXECUTION de .env.local, que son de Cree su SAS (GOOG-199 / GOOG-203), y
+// aparecían en los reportes de todos los agentes. Orden: agentes-te.json y agentes-extra.json (creados
+// desde el panel) → HISTORIA_<CLAVE> / TE_<CLAVE> de .env.local → esta tabla.
+const JIRA_AGENTES: { clave: string, nombre: string, historia: string, te: string }[] = [
+    { clave: 'sas', nombre: 'Cree su SAS', historia: 'GOOG-199', te: 'GOOG-203' },
+    { clave: 'finanzas', nombre: 'Finanzas personales', historia: 'GOOG-200', te: 'GOOG-248' },
+    { clave: 'nextgen', nombre: 'NextGen', historia: 'GOOG-201', te: 'GOOG-307' },
+    { clave: 'dui', nombre: 'Trámites con mi DUI', historia: 'GOOG-486', te: 'GOOG-510' },
+    { clave: 'consumidor', nombre: 'Defensa del consumidor', historia: 'GOOG-488', te: 'GOOG-579' },
+    { clave: 'opiniones', nombre: 'Opiniones sobre el portal', historia: 'GOOG-487', te: 'GOOG-608' }
+]
+const normalNombre = (t: string) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim()
+export function jiraDelAgente(nombre: string): { historia: string, te: string } {
+    const leer = (f: string) => { try { return JSON.parse(fs.readFileSync(path.resolve(f), 'utf8')) } catch { return null } }
+    const base = JIRA_AGENTES.find(a => normalNombre(a.nombre) === normalNombre(nombre))
+    let historia = base?.historia ?? '', te = base?.te ?? '', clave = base?.clave ?? ''
+    const creados = leer('agentes-te.json') as Record<string, any> | null
+    for (const [k, v] of Object.entries(creados ?? {})) if (k === clave || normalNombre(v?.agente) === normalNombre(nombre)) { clave = clave || k; te = v?.te || te; historia = v?.historia || historia }
+    for (const a of (leer('agentes-extra.json') as any[] | null) ?? []) if (a?.clave === clave || normalNombre(a?.nombre) === normalNombre(nombre)) { clave = clave || a.clave; te = a.testExecution || te; historia = a.historia || historia }
+    // Módulos funcionales del portal (p. ej. «Inicio de sesión»): test/Casos de prueba/casos-portal/casos-*.json
+    try {
+        const carpeta = path.resolve('test', 'Casos de prueba', 'casos-portal')
+        for (const f of fs.existsSync(carpeta) ? fs.readdirSync(carpeta).filter(x => /^casos-.+\.json$/.test(x)) : []) {
+            const m = leer(path.join(carpeta, f))
+            if (m && normalNombre(m.modulo) === normalNombre(nombre)) { clave = clave || m.clave; te = m.testExecution || te; historia = m.historia || historia }
+        }
+    } catch { /* sin módulos */ }
+    if (clave) { te = process.env[`TE_${clave.toUpperCase()}`] || te; historia = process.env[`HISTORIA_${clave.toUpperCase()}`] || historia }
+    return { historia, te }
+}
+
 // Reporte de ejecución en el formato del documento de QA (24-25 nov 2026).
 // UN solo Word por corrida, con todos los casos ejecutados:
 //   1. Datos de la ejecución (historia, Test Execution, agente, fecha, método)
@@ -51,7 +83,7 @@ const celda = (hijos: Paragraph | Paragraph[], ancho: number, relleno?: string) 
     shading: relleno ? { fill: relleno, type: ShadingType.CLEAR, color: 'auto' } : undefined,
     children: Array.isArray(hijos) ? hijos : [hijos]
 })
-const enlaceJira = (clave: string) => new Paragraph({ children: [new ExternalHyperlink({ link: `${JIRA_URL}/browse/${clave}`, children: [new TextRun({ text: clave, style: 'Hyperlink', font: F, size: 22 })] })] })
+const enlaceJira = (clave: string) => new Paragraph({ children: [new ExternalHyperlink({ link: `${JIRA_URL}/browse/${clave.split(',')[0].trim()}`, children: [new TextRun({ text: clave, style: 'Hyperlink', font: F, size: 22 })] })] })
 // Tabla de dos columnas (dato · valor), como la ficha de cada caso.
 function ficha(filas: [string, string | Paragraph, string?][]): Table {
     return new Table({
@@ -182,8 +214,15 @@ class ReporteWordQA implements Reporter {
 
         const datos: [string, string | Paragraph][] = []
         const datosTexto: [string, Celda][] = []
-        if (process.env.JIRA_HISTORIA) datos.push(['Historia', enlaceJira(process.env.JIRA_HISTORIA)])
-        if (process.env.JIRA_TEST_EXECUTION) datos.push(['Test Execution', enlaceJira(process.env.JIRA_TEST_EXECUTION)])
+        // Historia y Test Execution del agente (o de cada agente, si el reporte tiene varios).
+        const delAgente = [...new Set(filas.map(f => f.r.agente))].map(a => ({ agente: a, ...jiraDelAgente(a) }))
+        const varios = delAgente.length > 1
+        const historias = [...new Set(delAgente.map(a => a.historia).filter(Boolean))]
+        const tes = [...new Set(delAgente.map(a => a.te).filter(Boolean))]
+        const claveDe: Record<string, string> = {}
+        if (historias.length) { datos.push(['Historia', enlaceJira(historias.join(', '))]); claveDe['Historia'] = historias.join(', ') }
+        if (tes.length) { datos.push(['Test Execution', enlaceJira(tes.join(', '))]); claveDe['Test Execution'] = tes.join(', ') }
+        if (varios) for (const a of delAgente) if (!a.historia && !a.te) console.log(`   ⚠️  Reporte: no sé la Historia ni el Test Execution de «${a.agente}».`)
         datos.push(
             [filas.every(f => esFuncional(f.r)) ? 'Módulo' : 'Agente', [...new Set(filas.map(f => f.r.agente))].join(', ')],
             ['Ficha', [...new Set(filas.map(f => f.r.versionFicha).filter(Boolean))].join(', ') || '—'],
@@ -193,8 +232,8 @@ class ReporteWordQA implements Reporter {
             ['Capturas', filas.every(f => esFuncional(f.r)) ? 'Una captura de la pantalla al terminar cada paso.' : 'Pantalla completa de la ventana del portal (menú lateral y conversación), tomadas por la prueba al recibir cada respuesta.']
         )
         for (const [k, v] of datos) {
-            const clave = k === 'Historia' ? process.env.JIRA_HISTORIA : k === 'Test Execution' ? process.env.JIRA_TEST_EXECUTION : undefined
-            datosTexto.push([k, clave ? { texto: clave, enlace: `${JIRA_URL}/browse/${clave}` } : (v as string)])
+            const clave = claveDe[k]
+            datosTexto.push([k, clave ? { texto: clave, enlace: `${JIRA_URL}/browse/${clave.split(',')[0].trim()}` } : (v as string)])
         }
         hijos.push(ficha(datos))
 

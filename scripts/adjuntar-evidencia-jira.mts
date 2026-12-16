@@ -46,7 +46,7 @@ const JIRA_EMAIL = process.env.JIRA_EMAIL || ''
 const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN || ''
 const CARPETA = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
 
-const PREFIJOS: Record<string, string> = { sas: 'SAS-', finanzas: 'FIN-', nextgen: 'NG-', dui: 'DUI-', consumidor: 'DEF-', compras: 'COMP-', login: 'PORTAL-LOGIN-' }
+const PREFIJOS: Record<string, string> = { sas: 'SAS-', finanzas: 'FIN-', nextgen: 'NG-', dui: 'DUI-', consumidor: 'DEF-', opiniones: 'OPI-', login: 'PORTAL-LOGIN-' }
 
 function argumento(nombre: string): string | undefined {
     const i = process.argv.indexOf(`--${nombre}`)
@@ -80,7 +80,7 @@ if (!fs.existsSync(historialRuta)) {
     process.exit(1)
 }
 if (AGENTE && !PREFIJOS[AGENTE]) {
-    console.log(`❌ Agente desconocido: ${AGENTE}. Usa sas, finanzas, nextgen, dui, consumidor, compras o login.`)
+    console.log(`❌ Agente desconocido: ${AGENTE}. Usa sas, finanzas, nextgen, dui, consumidor, opiniones o login.`)
     process.exit(1)
 }
 

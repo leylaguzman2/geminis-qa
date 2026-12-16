@@ -84,7 +84,7 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
     vuelve a cargar por aquí.
   - **Excel de cada agente**: el mismo archivo de la plantilla sirve para «Actualizar Excel»
     (columnas Estado, Observación y Fecha). Póngalo en `.env.local` como `EXCEL_CASOS_<AGENTE>`
-    (`EXCEL_CASOS_DUI`, `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_COMPRAS`…). Para crearlo desde
+    (`EXCEL_CASOS_DUI`, `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_OPINIONES`…). Para crearlo desde
     PowerShell: `npm run plantilla -- --agente dui --carpeta "C:\...\Insumos para pruebas"`.
 - **En curso**: avance, contadores y consola en vivo. Puede detener la ejecución.
 - **Consola**: cualquier comando del proyecto (`npm run …`), con la salida en vivo.
@@ -94,7 +94,7 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
 - **Al terminar** (casillas en Ejecutar; recuerdan su última elección):
   - *Actualizar el Excel de casos*: corre `npm run excel` con el Excel del agente
     (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN`, `EXCEL_CASOS_DUI`,
-    `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_COMPRAS` en `.env.local`).
+    `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_OPINIONES` en `.env.local`).
     El Excel debe estar cerrado; se guarda una copia de respaldo.
   - *Publicar en el dashboard*: corre `npm run dashboard`. Necesita `DASHBOARD_CARPETA`
     (carpeta de Google Drive para escritorio). Espere a que Drive sincronice y pulse

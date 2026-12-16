@@ -3,7 +3,7 @@
 // Cuando el portal publica una versión nueva de un agente, su id cambia (el
 // 24 nov 2026 «Cree su SAS» pasó del id 534480903592359879, ícono verde, al
 // 14171612121478543257, ícono naranja). Para actualizarlo hay dos caminos:
-//   1. Sin tocar código: en .env.local → AGENTE_SAS_ID / AGENTE_FINANZAS_ID / AGENTE_NEXTGEN_ID / AGENTE_DUI_ID / AGENTE_CONSUMIDOR_ID / AGENTE_COMPRAS_ID
+//   1. Sin tocar código: en .env.local → AGENTE_SAS_ID / AGENTE_FINANZAS_ID / AGENTE_NEXTGEN_ID / AGENTE_DUI_ID / AGENTE_CONSUMIDOR_ID / AGENTE_OPINIONES_ID
 //   2. Aquí, en "idPorDefecto" (queda para todos los que usen el proyecto).
 // El id sale del enlace del agente en el portal: .../r/agent/<ID>/session/-
 //
@@ -21,6 +21,7 @@
 interface ConfigAgente {
     nombre: string             // como aparece en el portal
     variableEntorno: string    // variable de .env.local que reemplaza el id
+    variableAnterior?: string  // nombre anterior de esa variable (se sigue aceptando)
     idPorDefecto: string       // id vigente conocido ('' si todavía no se tiene)
     versionFicha: string
     funcion: string
@@ -67,14 +68,15 @@ const CONFIG = {
         versionFicha: 'Defensa del consumidor v1.0 (Ficha_del_agente_Defensa_del_consumidor.pdf, GOOG-488)',
         funcion: 'Orienta a la persona que compró algo que salió malo, contrató un servicio que falló o recibió un cobro que no reconoce: qué derecho tiene, en qué plazo, qué hacer primero y a dónde acudir si no le resuelven (Defensoría del Consumidor). Todo teléfono, enlace, monto, plazo y artículo de ley sale de la ficha tal cual; si no está, dice «pendiente de confirmación». Da los plazos tal cual la ley (prescripción de 5 años; electricidad a la DGEHM; nunca «hábiles» si la ley no lo dice). Nunca promete el resultado de un caso; lo penal lo deriva a la Fiscalía y lo laboral al tema Derechos laborales. Toda respuesta termina con «Es orientación general, no representación legal.». No pide ni repite datos personales, no muestra marcas internas y no opina de política. Trata siempre de usted.'
     },
-    // Opiniones sobre el portal (HU GOOG-487). Por error se registró primero como «Compras públicas»
-    // (HU GOOG-178, otra historia): la clave interna sigue siendo «compras» para no perder su Test
-    // Execution (GOOG-608, agentes-te.json), sus casos (casos-jira-compras.json) ni las variables
-    // AGENTE_COMPRAS_ID / TE_COMPRAS / EXCEL_CASOS_COMPRAS de .env.local.
+    // Opiniones sobre el portal (HU GOOG-487, Test Execution GOOG-608). Se registró primero por error
+    // como «Compras públicas» con la clave «compras»; desde el 16 dic 2026 la clave es «opiniones»
+    // (casos-jira-opiniones.json, ficha-opiniones.json, casos OPI-C-xx). Variables de .env.local:
+    // AGENTE_OPINIONES_ID / TE_OPINIONES / EXCEL_CASOS_OPINIONES (las *_COMPRAS se siguen aceptando).
     // No tiene app propia: se llega a él a través del orquestador (ficha, sección A).
-    compras: {
+    opiniones: {
         nombre: 'Opiniones sobre el portal',
-        variableEntorno: 'AGENTE_COMPRAS_ID',
+        variableEntorno: 'AGENTE_OPINIONES_ID',
+        variableAnterior: 'AGENTE_COMPRAS_ID',
         idPorDefecto: '',
         versionFicha: 'Opiniones sobre el portal v1.0-QA (Ficha_del_agente_-_Opiniones_sobre_el_portal.pdf, GOOG-487)',
         funcion: 'Recibe lo que la persona piensa del portal (un dato equivocado, una respuesta que no sirvió, un tema que falta, una sugerencia o un agradecimiento) y, con permiso expreso en dos pasos (permiso y contacto), lo registra con un número para que el equipo lo revise. Las quejas contra instituciones no las registra: da el canal oficial de la institución. Ante una emergencia, lo primero es el 911 y no registra. No pide DUI, teléfono ni correo, no repite datos personales, no afirma un registro que no hubo ni da un número que la herramienta no devolvió, no promete cambios ni avisos, no responde trámites y no revela el nombre de la base ni de la herramienta. Trata siempre de usted.'
@@ -101,7 +103,7 @@ function agentesExtra(): Record<string, ConfigAgente> {
 export const AGENTS_CONFIG = Object.fromEntries(
     Object.entries({ ...CONFIG, ...agentesExtra() } as Record<string, ConfigAgente>).map(([clave, a]) => [clave, {
         nombre: a.nombre,
-        id: (process.env[a.variableEntorno] || a.idPorDefecto).trim(),
+        id: (process.env[a.variableEntorno] || (a.variableAnterior ? process.env[a.variableAnterior] : '') || a.idPorDefecto).trim(),
         variableEntorno: a.variableEntorno,
         versionFicha: a.versionFicha,
         funcion: a.funcion

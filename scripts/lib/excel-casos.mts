@@ -51,7 +51,7 @@ export function idDelCaso(prefijo: string, codigo: string): string {
 }
 
 // Prefijo de los casos de cada agente (el de los agregados desde el panel está en agentes-extra.json).
-const PREFIJOS: Record<string, string> = { sas: 'SAS', finanzas: 'FIN', nextgen: 'NG', dui: 'DUI', consumidor: 'DEF', compras: 'COMP' }
+const PREFIJOS: Record<string, string> = { sas: 'SAS', finanzas: 'FIN', nextgen: 'NG', dui: 'DUI', consumidor: 'DEF', opiniones: 'OPI' }
 export function prefijoDe(clave: string, raiz = process.cwd()): string {
     if (PREFIJOS[clave]) return PREFIJOS[clave]
     try {

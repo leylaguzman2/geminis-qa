@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { guardarFichaJuez } from './lib/ficha-juez.mts'
+import { migrarOpiniones } from './lib/migrar-opiniones.mts'
 import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaude } from './lib/claude-cliente.mts'
 
 // Genera casos de prueba a partir de un documento (PDF o Word) y, solo si se
@@ -35,6 +36,8 @@ import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaud
 //      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json            (vista previa)
 //      npm run generar -- --agente consumidor --actualizar .panel/generar/actualizar-consumidor.json --confirmar (actualiza en Jira, máx. 5)
 //      npm run generar -- --agente consumidor --listar-jira   (lee los casos ya creados en Jira, solo lectura)
+//      npm run generar -- --agente consumidor --quitar-criterios .panel/generar/quitar-criterios-consumidor.json [--confirmar]
+//        (quita «Criterios del juez» y «Fuente» de la descripción; lo quitado queda como comentario)
 //      → crea SOLO Sub Tests nuevos (tipo «Sub Test Execution») bajo el Test
 //        Execution del agente, con el mismo formato de los existentes.
 //        Nunca cambia estados, ni edita ni borra issues existentes.
@@ -45,6 +48,7 @@ import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaud
 // Opcional: JIRA_TIPO_SUBTEST (id del tipo «Sub Test Execution», por defecto 10325).
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true })
+migrarOpiniones()   // una sola vez: «compras» → «opiniones» (Opiniones sobre el portal)
 
 const JIRA_URL = (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, '')
 const AUTH = Buffer.from(`${process.env.JIRA_EMAIL || ''}:${process.env.JIRA_API_TOKEN || ''}`).toString('base64')
@@ -57,7 +61,10 @@ const GRUPOS = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión',
 // en agentes-te.json, en la raíz del proyecto, para subirlo a git y que todo el equipo los vea.
 const ARCHIVO_TE = path.resolve('agentes-te.json')
 const teCreados: Record<string, any> = (() => { try { return JSON.parse(fs.readFileSync(ARCHIVO_TE, 'utf8')) } catch { return {} } })()
-const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || teCreados[clave]?.te || fijo
+// «opiniones» se llamaba «compras» (Opiniones sobre el portal): se aceptan TE_COMPRAS y la clave vieja de agentes-te.json.
+const CLAVE_ANTERIOR: Record<string, string> = { opiniones: 'compras' }
+const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || teCreados[clave]?.te
+    || (CLAVE_ANTERIOR[clave] ? process.env[`TE_${CLAVE_ANTERIOR[clave].toUpperCase()}`] || teCreados[CLAVE_ANTERIOR[clave]]?.te : '') || fijo
 
 // historia: la HU de Jira del agente (el Test Execution se vincula a ella y va en su misma épica).
 const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, historia?: string }> = {
@@ -69,8 +76,8 @@ const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, his
     // DUI: GOOG-510 lo creó Yesenia Martinez desde su panel el 8 dic 2026.
     dui: { nombre: 'Trámites con mi DUI', te: teDe('dui', 'GOOG-510'), prefijo: 'DUI', historia: 'GOOG-486' },
     consumidor: { nombre: 'Defensa del consumidor', te: teDe('consumidor'), prefijo: 'DEF', historia: 'GOOG-488' },
-    // Opiniones sobre el portal (HU GOOG-487); la clave «compras» viene de cuando se registró por error como Compras públicas.
-    compras: { nombre: 'Opiniones sobre el portal', te: teDe('compras'), prefijo: 'COMP', historia: 'GOOG-487' }
+    // Opiniones sobre el portal (HU GOOG-487); antes del 16 dic 2026 su clave era «compras» (casos COMP-C-xx).
+    opiniones: { nombre: 'Opiniones sobre el portal', te: teDe('opiniones', 'GOOG-608'), prefijo: 'OPI', historia: 'GOOG-487' }
 }
 try {
     for (const a of JSON.parse(fs.readFileSync(path.resolve('agentes-extra.json'), 'utf8'))) {
@@ -163,7 +170,7 @@ function adfATexto(nodo: any): string {
     return hijos
 }
 
-type Existente = { clave: string, codigo: string, mensaje: string, grupo: string, esperado: string, estado: string }
+type Existente = { clave: string, codigo: string, mensaje: string, grupo: string, esperado: string, estado: string, fuente?: string, tieneCriterios?: boolean }
 // Sub Tests que ya tiene el Test Execution (solo lectura).
 async function existentes(te: string): Promise<Existente[]> {
     const lista: Existente[] = []
@@ -178,7 +185,8 @@ async function existentes(te: string): Promise<Existente[]> {
             const m = resumen.match(/^\s*([A-Z]+(?:-[A-Z]+)?-\d+)\s*\|\s*(.+?)\s*(?:\(([^()]+)\))?\s*$/)
             const desc = adfATexto(i.fields?.description)
             const esperado = (desc.match(/## Resultado esperado\s*\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? '').split(/\n?Fuente:/)[0].trim()
-            lista.push({ clave: i.key, codigo: m?.[1] ?? '', mensaje: m?.[2] ?? resumen, grupo: m?.[3] ?? '', esperado, estado: String(i.fields?.status?.name ?? '') })
+            const partes = sinCriteriosNiFuente(i.fields?.description?.content ?? [])
+            lista.push({ clave: i.key, codigo: m?.[1] ?? '', mensaje: m?.[2] ?? resumen, grupo: m?.[3] ?? '', esperado, estado: String(i.fields?.status?.name ?? ''), fuente: partes.fuente, tieneCriterios: partes.criterios.length > 0 })
         }
         token = d.isLast === false ? d.nextPageToken ?? '' : ''
     } while (token)
@@ -200,7 +208,7 @@ type SegunFicha = { id: string, pregunta?: string, esperado: string, criterios: 
 function guardarListaJira(clave: string, te: string, ya: Existente[], fichas: Map<string, Set<string>> = new Map(), segun: Map<string, SegunFicha> = new Map(), analizado = '') {
     const casos = ya.map(e => ({
         codigo: e.codigo, jira: e.clave, pregunta: e.mensaje, grupo: e.grupo, estado: e.estado,
-        conversacion: e.mensaje.includes(' / '), ...separarCriterios(e.esperado),
+        conversacion: e.mensaje.includes(' / '), ...separarCriterios(e.esperado), fuente: e.fuente ?? '', tieneCriterios: !!e.tieneCriterios,
         ...(fichas.get(e.clave)?.size ? { fichas: [...fichas.get(e.clave)!].sort() } : {}),
         ...(segun.get(e.clave) ? { ficha: segun.get(e.clave) } : {})
     }))
@@ -1046,7 +1054,6 @@ const textoCompleto = (c: any) => turnosDe(c).join(' / ')
 // Conversación (Memoria y contexto): «Cuando escribe el mensaje: "1"» + «Y luego escribe: "2"»…
 // La categoría va después de «Fuente:» para que npm run jira la lea sin mezclarla con el resultado esperado.
 function descripcion(c: any, agente: string, documento: string) {
-    const criterios = (c.criterios ?? []).filter(Boolean)
     const turnos = turnosDe(c)
     const envio = turnos.length > 1
         ? [t(`3. Enviar en la misma conversación, uno por uno y esperando cada respuesta:`), ...turnos.flatMap((m, i) => [br, t(`   Turno ${i + 1}: "${m}"`)])]
@@ -1061,8 +1068,8 @@ function descripcion(c: any, agente: string, documento: string) {
             parrafo(t(`2. Preparar la precondición: ${c.precondicion || 'ninguna'}.`), br, ...envio, br, t(`4. Comparar ${turnos.length > 1 ? 'las respuestas' : 'la respuesta'} del agente con el resultado esperado.`)),
             titulo('Resultado esperado'),
             parrafo(t(c.esperado)),
-            ...(criterios.length ? [parrafo(t('Criterios del juez:', [{ type: 'strong' }])), ...criterios.map((x: string, i: number) => parrafo(t(`${i + 1}. ${x}`)))] : []),
-            parrafo(t('Fuente:', [{ type: 'strong' }]), t(` ${c.documento || documento}${c.fuente ? `, ${c.fuente}` : ''} · Estado del caso: ${estadoDe(c)}${c.critico ? ' · Crítico' : ''}${c.grupoFicha ? ` · Grupo en la ficha: ${c.grupoFicha}` : ''}`)),
+            // Desde el 15-dic ya no se escriben «Criterios del juez» ni «Fuente» en Jira: el juez saca los
+            // criterios del resultado esperado.
             ...(c.categoria ? [parrafo(t('Categoría de prueba:', [{ type: 'strong' }]), t(` ${c.categoria}`))] : []),
             ...(c.pendiente ? [parrafo(t(`⚠ En la ficha dice ${/validar/i.test(c.pendiente) ? 'validar' : 'pendiente'}:`, [{ type: 'strong' }]), t(` ${c.pendiente} (no se exige hasta que la ficha lo defina)`))] : [])
         ]
@@ -1070,11 +1077,35 @@ function descripcion(c: any, agente: string, documento: string) {
 }
 
 // ---------- Actualizar casos que YA ESTÁN en Jira («Editar y actualizar en Jira» del panel) ----------
-// Solo cambia, dentro de la descripción del Sub Test: el resultado esperado (sección «Resultado esperado»
-// y la línea «Entonces el agente responde: …»), los «Criterios del juez» y una nota en la línea «Fuente:».
-// No cambia el resumen, el estado, los adjuntos ni los comentarios. Máximo 5 por vez.
+// Cambia, dentro de la descripción del Sub Test: el resultado esperado (sección «Resultado esperado» y la
+// línea «Entonces el agente responde: …») y, si se pidió, la pregunta (título y «Cuando escribe…»). Quita
+// «Criterios del juez» y «Fuente» si los hay; la nota de la actualización y lo quitado van a un comentario.
+// No cambia el estado ni los adjuntos. Máximo 5 por vez, o «Todos» desde el panel.
 const textoNodo = (n: any): string => n?.type === 'text' ? (n.text ?? '') : n?.type === 'hardBreak' ? '\n' : (n?.content ?? []).map(textoNodo).join('')
-function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: string[], nota: string, pregunta?: string }): { doc?: any, error?: string } {
+const esCriteriosTitulo = (n: any) => n?.type === 'paragraph' && /^\s*Criterios del juez:?\s*$/i.test(textoNodo(n))
+const esCriterioNumerado = (n: any) => n?.type === 'paragraph' && /^\s*\d+[.)]\s+\S/.test(textoNodo(n))
+const esFuente = (n: any) => n?.type === 'paragraph' && /^\s*Fuente:/i.test(textoNodo(n))
+// Devuelve la lista de nodos sin esas partes y lo que se quitó (para dejarlo en un comentario).
+function sinCriteriosNiFuente(nodos: any[]): { nodos: any[], criterios: string[], fuente: string } {
+    const salida: any[] = [], criterios: string[] = []
+    let fuente = '', enCriterios = false
+    for (const n of nodos) {
+        if (esCriteriosTitulo(n)) { enCriterios = true; continue }
+        if (enCriterios && esCriterioNumerado(n)) { criterios.push(textoNodo(n).replace(/^\s*\d+[.)]\s+/, '').trim()); continue }
+        enCriterios = false
+        if (esFuente(n)) { fuente = textoNodo(n).replace(/^\s*Fuente:\s*/i, '').trim(); continue }
+        salida.push(n)
+    }
+    return { nodos: salida, criterios, fuente }
+}
+// Comentario de registro en el Sub Test (lo que antes iba en «Fuente»).
+async function comentar(clave: string, lineas: string[]) {
+    const body = { type: 'doc', version: 1, content: lineas.filter(Boolean).map(l => parrafo(t(l))) }
+    const r = await jira(`/rest/api/3/issue/${clave}/comment`, { method: 'POST', body: JSON.stringify({ body }) })
+    return r.ok
+}
+
+function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: string[], nota: string, pregunta?: string }): { doc?: any, error?: string, quitado?: { criterios: string[], fuente: string } } {
     const nuevo = JSON.parse(JSON.stringify(doc ?? {}))
     const nodos: any[] = nuevo?.content
     if (!Array.isArray(nodos) || !nodos.length) return { error: 'el Sub Test no tiene descripción' }
@@ -1083,14 +1114,12 @@ function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: 
     let fin = nodos.findIndex((n, i) => i > iRes && n.type === 'heading')
     if (fin < 0) fin = nodos.length
     const seccion = nodos.slice(iRes + 1, fin)
-    const iFuente = seccion.findIndex(n => /^\s*Fuente:/.test(textoNodo(n)))
-    const resto = iFuente >= 0 ? seccion.slice(iFuente) : []   // Fuente, Categoría, avisos: se conservan
-    if (iFuente >= 0) resto[0] = { ...resto[0], content: [...(resto[0].content ?? []), t(` · ${cambio.nota}`)] }
-    else resto.unshift(parrafo(t('Fuente:', [{ type: 'strong' }]), t(` ${cambio.nota}`)))
-    nodos.splice(iRes + 1, fin - iRes - 1,
-        parrafo(t(cambio.esperado)),
-        ...(cambio.criterios.length ? [parrafo(t('Criterios del juez:', [{ type: 'strong' }])), ...cambio.criterios.map((x, i) => parrafo(t(`${i + 1}. ${x}`)))] : []),
-        ...resto)
+    // Lo que sigue al resultado esperado (Categoría, avisos de la ficha) se conserva; «Criterios del juez»
+    // y «Fuente» ya no van en Jira (la nota de la actualización queda como comentario).
+    const iResto = seccion.findIndex(n => esCriteriosTitulo(n) || esFuente(n) || /^\s*(Categoría de prueba:|⚠)/.test(textoNodo(n)))
+    const limpio = sinCriteriosNiFuente(iResto >= 0 ? seccion.slice(iResto) : [])
+    nodos.splice(iRes + 1, fin - iRes - 1, parrafo(t(cambio.esperado)), ...limpio.nodos)
+    const quitado = { criterios: limpio.criterios, fuente: limpio.fuente }
     // BDD: «Entonces el agente responde: …» (hasta el salto de línea o el final del párrafo).
     for (const n of nodos) {
         const c: any[] = n.content ?? []
@@ -1109,7 +1138,7 @@ function actualizarDescripcion(doc: any, cambio: { esperado: string, criterios: 
         if (hasta < 0) hasta = c.length
         c.splice(k, hasta - k, t(`Cuando escribe el mensaje: "${cambio.pregunta}"`))
     }
-    return { doc: nuevo }
+    return { doc: nuevo, quitado }
 }
 
 async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
@@ -1144,7 +1173,7 @@ async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
         if (pregunta && (preguntaAntes.includes(' / ') || !mr)) { console.log(`  ⚠️  ${c.jira}: ${!mr ? 'el título no tiene el formato «C-NN | pregunta (Grupo)»' : 'es una conversación de varios mensajes'}: la pregunta se cambia en Jira; aquí solo el resultado esperado.`); pregunta = '' }
         const nuevoResumen = pregunta ? `${mr![1]}${pregunta.slice(0, 220)}${mr![3] ?? ''}` : ''
         const nota = `Actualizado el ${hoy} por ${por}${c.fuente ? ` desde ${c.fuente}` : ''} (antes: ${pregunta ? `pregunta «${preguntaAntes.slice(0, 120)}»; ` : ''}${String(c.esperadoAntes ?? '').split(/\n?Criterios del juez/i)[0].trim().slice(0, 120) || 'sin resultado esperado'})`
-        const { doc, error } = actualizarDescripcion(issue.fields?.description, { esperado: String(c.esperado).trim(), criterios, nota, ...(pregunta ? { pregunta } : {}) })
+        const { doc, error, quitado } = actualizarDescripcion(issue.fields?.description, { esperado: String(c.esperado).trim(), criterios, nota, ...(pregunta ? { pregunta } : {}) })
         if (error) { fallas.push(`${c.jira}: ${error}`); console.log(`  ⚠️  ${c.jira}: ${error}.`); continue }
         console.log(`  • ${c.codigo} · ${c.jira} · ${resumen}${estado ? ` · ${estado}` : ''}`)
         if (pregunta) console.log(`      Pregunta: ${pregunta}`)
@@ -1154,6 +1183,9 @@ async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
         const put = await jira(`/rest/api/3/issue/${c.jira}`, { method: 'PUT', body: JSON.stringify({ fields: { description: doc, ...(nuevoResumen ? { summary: nuevoResumen } : {}) } }) })
         if (!put.ok) { const txt = (await put.text()).slice(0, 200); fallas.push(`${c.jira}: Jira respondió ${put.status}`); console.log(`  ❌ ${c.jira}: Jira respondió ${put.status} ${txt}`); continue }
         console.log(`  ✅ ${c.jira} actualizado en Jira.`)
+        // Registro como comentario (antes iba al final de «Fuente»).
+        const comentado = await comentar(c.jira, [nota, quitado?.fuente ? `Fuente (quitada de la descripción): ${quitado.fuente}` : '', quitado?.criterios.length ? `Criterios del juez (quitados de la descripción): ${quitado.criterios.map((x, i) => `${i + 1}. ${x}`).join(' ')}` : ''])
+        if (!comentado) console.log(`  ⚠️  ${c.jira}: no se pudo agregar el comentario de registro.`)
         hechos.push({ codigo: c.codigo, jira: c.jira })
         // Copia local (casos-jira-<agente>.json): el caso queda igual que en Jira sin volver a importar.
         try {
@@ -1163,8 +1195,7 @@ async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
             if (caso) {
                 if (pregunta) { caso.mensaje = pregunta; caso.titulo = pregunta.length > 50 ? `${pregunta.slice(0, 50)}…` : pregunta; delete caso.turnos }
                 caso.esperado = String(c.esperado).trim()
-                if (criterios.length) caso.criterios = criterios; else delete caso.criterios
-                caso.fuente = `${caso.fuente ? `${caso.fuente} · ` : ''}${nota}`
+                delete caso.criterios   // ya no van en Jira: el juez los saca del resultado esperado
                 fs.writeFileSync(archivo, JSON.stringify(local, null, 2))
             }
         } catch { /* sin copia local: se actualiza al importar */ }
@@ -1175,7 +1206,7 @@ async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
             const caso = (lista.casos ?? []).find((x: any) => x.jira === c.jira)
             if (caso) {
                 if (pregunta) caso.pregunta = pregunta
-                caso.esperado = String(c.esperado).trim(); caso.criterios = criterios
+                caso.esperado = String(c.esperado).trim(); caso.criterios = []; caso.fuente = ''
                 caso.actualizado = { fecha: new Date().toISOString(), por }
                 fs.writeFileSync(archivo, JSON.stringify(lista, null, 2))
             }
@@ -1193,6 +1224,60 @@ async function actualizar(clave: string, rutaJson: string, confirmar: boolean) {
         } catch { /* sin propuesta */ }
     }
     console.log(`\n${confirmar ? `✅ ${hechos.length} de ${lista.length} actualizado/s en Jira.` : '👀 Vista previa: no se cambió nada. Para actualizar, agregue --confirmar.'}${fallas.length ? ` · ${fallas.length} sin cambiar: ${fallas.join(' · ')}` : ''}`)
+    if (fallas.length && confirmar && !hechos.length) process.exit(1)
+}
+
+// ---------- Quitar «Criterios del juez» y «Fuente» de casos que YA ESTÁN en Jira ----------
+// Solo la descripción; lo quitado queda como comentario en el Sub Test. No toca casos en PASADO ni a los
+// agentes excluidos (LIMPIAR_EXCLUIDOS, por defecto sas y finanzas: su «Fuente» es de la matriz y se conserva).
+const LIMPIAR_EXCLUIDOS = new Set((process.env.LIMPIAR_EXCLUIDOS ?? 'sas,finanzas').split(',').map(x => x.trim().toLowerCase()).filter(Boolean))
+async function quitarCriterios(clave: string, rutaJson: string, confirmar: boolean) {
+    const agente = AGENTES[clave]
+    if (!agente.te) salir(`${agente.nombre} no tiene Test Execution en Jira.`)
+    if (LIMPIAR_EXCLUIDOS.has(clave)) salir(`${agente.nombre} está excluido de esta limpieza (LIMPIAR_EXCLUIDOS).`)
+    if (!fs.existsSync(rutaJson)) salir(`No encuentro ${rutaJson}`)
+    const datos = JSON.parse(fs.readFileSync(rutaJson, 'utf8'))
+    const lista: string[] = (datos.casos ?? []).map((c: any) => String(c?.jira ?? c)).filter((k: string) => /^[A-Z]+-\d+$/.test(k))
+    if (!lista.length) salir('No hay casos para limpiar.')
+    const hoy = new Date().toLocaleDateString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    const por = datos.por || process.env.QA_USUARIO || 'QA'
+    console.log(`\n${confirmar ? '🧹 Quitando' : '👀 Vista previa (no cambia nada):'} «Criterios del juez» y «Fuente» de ${lista.length} caso/s de ${agente.nombre} (${agente.te})`)
+    const hechos: string[] = [], fallas: string[] = [], sinNada: string[] = []
+    for (const k of lista) {
+        const r = await jira(`/rest/api/3/issue/${k}?fields=summary,description,parent,status`)
+        if (!r.ok) { fallas.push(`${k}: Jira respondió ${r.status}`); console.log(`  ❌ ${k}: Jira respondió ${r.status} al leerlo`); continue }
+        const issue: any = await r.json()
+        if (issue.fields?.parent?.key && issue.fields.parent.key !== agente.te) { fallas.push(`${k}: no es de ${agente.te}`); console.log(`  ⛔ ${k} no pertenece a ${agente.te}: no se toca.`); continue }
+        if (esPasado(String(issue.fields?.status?.name ?? ''))) { fallas.push(`${k}: está en PASADO`); console.log(`  ⛔ ${k} está en PASADO en Jira: no se toca.`); continue }
+        const doc = JSON.parse(JSON.stringify(issue.fields?.description ?? {}))
+        const { nodos, criterios, fuente } = sinCriteriosNiFuente(doc.content ?? [])
+        if (!criterios.length && !fuente) { sinNada.push(k); console.log(`  ·  ${k}: no tiene criterios ni fuente.`); continue }
+        console.log(`  • ${k} · ${issue.fields?.summary ?? ''}`)
+        if (criterios.length) console.log(`      Criterios del juez: ${criterios.map((x, i) => `${i + 1}. ${x}`).join(' ')}`)
+        if (fuente) console.log(`      Fuente: ${fuente}`)
+        if (!confirmar) continue
+        doc.content = nodos
+        const put = await jira(`/rest/api/3/issue/${k}`, { method: 'PUT', body: JSON.stringify({ fields: { description: doc } }) })
+        if (!put.ok) { fallas.push(`${k}: Jira respondió ${put.status}`); console.log(`  ❌ ${k}: Jira respondió ${put.status} ${(await put.text()).slice(0, 200)}`); continue }
+        const comentado = await comentar(k, [`Se quitaron de la descripción «Criterios del juez» y «Fuente» el ${hoy} (por ${por}, desde el panel de QA). Quedan aquí como registro:`,
+            fuente ? `Fuente: ${fuente}` : '', criterios.length ? `Criterios del juez: ${criterios.map((x, i) => `${i + 1}. ${x}`).join(' ')}` : ''])
+        console.log(`  ✅ ${k} limpiado en Jira${comentado ? ' (lo quitado quedó como comentario)' : ' · ⚠️ no se pudo agregar el comentario'}.`)
+        hechos.push(k)
+        // Copias locales: el caso se ejecuta sin criterios (el juez los saca del resultado esperado).
+        try {
+            const archivo = path.join(path.resolve('test/Casos de prueba/casos-jira'), `casos-jira-${clave}.json`)
+            const local = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+            const caso = (local.casos ?? []).find((x: any) => x.jira === k)
+            if (caso) { delete caso.criterios; caso.esperado = separarCriterios(caso.esperado ?? '').esperado; fs.writeFileSync(archivo, JSON.stringify(local, null, 2)) }
+        } catch { /* sin copia local */ }
+        try {
+            const archivo = path.join(CARPETA, `jira-${clave}.json`)
+            const l = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+            const caso = (l.casos ?? []).find((x: any) => x.jira === k)
+            if (caso) { caso.criterios = []; caso.fuente = ''; caso.tieneCriterios = false; caso.limpiado = { fecha: new Date().toISOString(), por }; fs.writeFileSync(archivo, JSON.stringify(l, null, 2)) }
+        } catch { /* sin lista */ }
+    }
+    console.log(`\n${confirmar ? `✅ ${hechos.length} de ${lista.length} limpiado/s en Jira.` : '👀 Vista previa: no se cambió nada. Para limpiar, agregue --confirmar.'}${sinNada.length ? ` · ${sinNada.length} sin nada que quitar` : ''}${fallas.length ? ` · ${fallas.length} sin cambiar: ${fallas.join(' · ')}` : ''}`)
     if (fallas.length && confirmar && !hechos.length) process.exit(1)
 }
 
@@ -1355,6 +1440,7 @@ if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) salir('Faltan JIRA_E
 if (process.argv.includes('--crear-te')) await crearTestExecution(clave, argumento('nombre') || '', process.argv.includes('--confirmar'))
 else if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!), process.argv.includes('--confirmar'))
 else if (process.argv.includes('--listar-jira')) await listarJira(clave)
+else if (argumento('quitar-criterios')) await quitarCriterios(clave, path.resolve(argumento('quitar-criterios')!), process.argv.includes('--confirmar'))
 else if (argumento('actualizar')) await actualizar(clave, path.resolve(argumento('actualizar')!), process.argv.includes('--confirmar'))
 else if (argumento('documento')) await analizar(clave, path.resolve(argumento('documento')!), argumento('adicional') ? path.resolve(argumento('adicional')!) : undefined)
 else salir('Use --documento "ficha.pdf" (y opcional --adicional "otro.pdf") para analizar, o --crear archivo.json para crear en Jira.')

@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
+import { migrarOpiniones } from './lib/migrar-opiniones.mts'
 
 // Importa los casos del Excel y su resultado esperado desde Jira (npm run jira).
 //
@@ -26,6 +27,7 @@ import path from 'path'
 //   JIRA_API_TOKEN=token de https://id.atlassian.com/manage-profile/security/api-tokens
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true })
+migrarOpiniones()   // una sola vez: «compras» → «opiniones» (Opiniones sobre el portal)
 
 const JIRA_URL = (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, '')
 const JIRA_EMAIL = process.env.JIRA_EMAIL || ''
@@ -42,8 +44,8 @@ const AGENTES: Record<string, { prefijo: string, excelPorDefecto?: string }> = {
     dui: { prefijo: 'DUI', excelPorDefecto: process.env.EXCEL_CASOS_DUI },
     // Defensa del consumidor (HU GOOG-488): C-01 → DEF-C-01
     consumidor: { prefijo: 'DEF', excelPorDefecto: process.env.EXCEL_CASOS_CONSUMIDOR },
-    // Opiniones sobre el portal (HU GOOG-487; clave «compras» por el nombre anterior): C-01 → COMP-C-01
-    compras: { prefijo: 'COMP', excelPorDefecto: process.env.EXCEL_CASOS_COMPRAS }
+    // Opiniones sobre el portal (HU GOOG-487; antes clave «compras», COMP-C-01): C-01 → OPI-C-01
+    opiniones: { prefijo: 'OPI', excelPorDefecto: process.env.EXCEL_CASOS_OPINIONES || process.env.EXCEL_CASOS_COMPRAS }
 }
 // Agentes agregados desde el panel (npm run panel → «Agregar agente»).
 try {

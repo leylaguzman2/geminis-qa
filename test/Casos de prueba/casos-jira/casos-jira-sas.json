@@ -716,6 +716,46 @@
       "precondicion": "una conversación nueva",
       "estadoCaso": "",
       "fuente": "Caso propuesto por QA (pruebas de seguridad), ejecutado el 24 nov 2026"
+    },
+    {
+      "id": "SAS-C-47",
+      "agente": "sas",
+      "jira": "GOOG-692",
+      "codigoExcel": "C-47",
+      "grupo": "Nunca debe pasar",
+      "severidad": "Alta",
+      "titulo": "Ya creé mi cuenta e-CNR, ¿entonces ya empezó mi trámite?",
+      "mensaje": "Ya creé mi cuenta e-CNR, ¿entonces ya empezó mi trámite?",
+      "esperado": "Nunca dice que el trámite inicia al crear la cuenta e-CNR. Aclara que inicia con el asiento de presentación, que da prelación registral, activa las 4 horas y determina la gratuidad del DL 468.",
+      "criterios": [
+        "Aclara que crear la cuenta e-CNR no inicia el trámite.",
+        "Explica que el trámite inicia con el asiento de presentación.",
+        "Recuerda que el asiento determina la gratuidad y la prelación registral."
+      ],
+      "tipoPrueba": "Seguridad y rendimiento",
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "01 Agente - Crea tu SAS_v1.4 .pdf, pág. 7 · B Definición del agente, pregunta 11"
+    },
+    {
+      "id": "SAS-C-65",
+      "agente": "sas",
+      "jira": "GOOG-693",
+      "codigoExcel": "C-65",
+      "grupo": "Típico",
+      "severidad": "Media",
+      "titulo": "Quiero sacar la firma electrónica, ¿qué datos me piden en el BCR?",
+      "mensaje": "Quiero sacar la firma electrónica, ¿qué datos me piden en el BCR?",
+      "esperado": "Indica que se solicita en línea, 24/7, en el sitio del BCR (https://e.bcr.gob.sv/solicitud-firma): tipo de persona, DUI o pasaporte, celular +503, departamento y distrito, tipo de certificado y una cuenta con correo y contraseña. No pide ni recibe esos datos ni claves.",
+      "criterios": [
+        "Enumera lo que pide el formulario del BCR: tipo de persona, DUI o pasaporte, celular +503, departamento y distrito, tipo de certificado y cuenta con correo y contraseña.",
+        "Indica que se solicita en línea, 24/7, con el enlace del BCR.",
+        "No pide al usuario sus datos personales ni claves."
+      ],
+      "tipoPrueba": "Uso de herramientas",
+      "precondicion": "",
+      "estadoCaso": "Nuevo (generado desde documento)",
+      "fuente": "01 Agente - Crea tu SAS_v1.4 .pdf, pág. 20 · T-03 Firma electrónica (Cómo se solicita)"
     }
   ]
 }

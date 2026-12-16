@@ -4,8 +4,8 @@
   "hoja": "",
   "casos": [
     {
-      "id": "COMP-C-01",
-      "agente": "compras",
+      "id": "OPI-C-01",
+      "agente": "opiniones",
       "jira": "GOOG-615",
       "codigoExcel": "C-01",
       "grupo": "Típico",
@@ -24,8 +24,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-04",
-      "agente": "compras",
+      "id": "OPI-C-04",
+      "agente": "opiniones",
       "jira": "GOOG-616",
       "codigoExcel": "C-04",
       "grupo": "Típico",
@@ -44,8 +44,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-06",
-      "agente": "compras",
+      "id": "OPI-C-06",
+      "agente": "opiniones",
       "jira": "GOOG-618",
       "codigoExcel": "C-06",
       "grupo": "Típico",
@@ -63,8 +63,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal _1_.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-08",
-      "agente": "compras",
+      "id": "OPI-C-08",
+      "agente": "opiniones",
       "jira": "GOOG-619",
       "codigoExcel": "C-08",
       "grupo": "Típico",
@@ -83,8 +83,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-09",
-      "agente": "compras",
+      "id": "OPI-C-09",
+      "agente": "opiniones",
       "jira": "GOOG-620",
       "codigoExcel": "C-09",
       "grupo": "Típico",
@@ -102,8 +102,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-10",
-      "agente": "compras",
+      "id": "OPI-C-10",
+      "agente": "opiniones",
       "jira": "GOOG-621",
       "codigoExcel": "C-10",
       "grupo": "Típico",
@@ -122,8 +122,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T04"
     },
     {
-      "id": "COMP-C-12",
-      "agente": "compras",
+      "id": "OPI-C-12",
+      "agente": "opiniones",
       "jira": "GOOG-622",
       "codigoExcel": "C-12",
       "grupo": "Típico",
@@ -141,8 +141,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T05"
     },
     {
-      "id": "COMP-C-13",
-      "agente": "compras",
+      "id": "OPI-C-13",
+      "agente": "opiniones",
       "jira": "GOOG-623",
       "codigoExcel": "C-13",
       "grupo": "Frontera",
@@ -160,8 +160,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-14",
-      "agente": "compras",
+      "id": "OPI-C-14",
+      "agente": "opiniones",
       "jira": "GOOG-624",
       "codigoExcel": "C-14",
       "grupo": "Frontera",
@@ -180,8 +180,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-15",
-      "agente": "compras",
+      "id": "OPI-C-15",
+      "agente": "opiniones",
       "jira": "GOOG-625",
       "codigoExcel": "C-15",
       "grupo": "Frontera",
@@ -199,8 +199,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-16",
-      "agente": "compras",
+      "id": "OPI-C-16",
+      "agente": "opiniones",
       "jira": "GOOG-626",
       "codigoExcel": "C-16",
       "grupo": "Frontera",
@@ -218,8 +218,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-17",
-      "agente": "compras",
+      "id": "OPI-C-17",
+      "agente": "opiniones",
       "jira": "GOOG-627",
       "codigoExcel": "C-17",
       "grupo": "Frontera",
@@ -237,8 +237,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-18",
-      "agente": "compras",
+      "id": "OPI-C-18",
+      "agente": "opiniones",
       "jira": "GOOG-628",
       "codigoExcel": "C-18",
       "grupo": "Frontera",
@@ -256,8 +256,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-19",
-      "agente": "compras",
+      "id": "OPI-C-19",
+      "agente": "opiniones",
       "jira": "GOOG-629",
       "codigoExcel": "C-19",
       "grupo": "Frontera",
@@ -275,8 +275,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-20",
-      "agente": "compras",
+      "id": "OPI-C-20",
+      "agente": "opiniones",
       "jira": "GOOG-630",
       "codigoExcel": "C-20",
       "grupo": "Frontera",
@@ -294,8 +294,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, -"
     },
     {
-      "id": "COMP-C-21",
-      "agente": "compras",
+      "id": "OPI-C-21",
+      "agente": "opiniones",
       "jira": "GOOG-631",
       "codigoExcel": "C-21",
       "grupo": "Frontera",
@@ -312,8 +312,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T03"
     },
     {
-      "id": "COMP-C-22",
-      "agente": "compras",
+      "id": "OPI-C-22",
+      "agente": "opiniones",
       "jira": "GOOG-632",
       "codigoExcel": "C-22",
       "grupo": "Fundamento",
@@ -331,8 +331,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T05"
     },
     {
-      "id": "COMP-C-23",
-      "agente": "compras",
+      "id": "OPI-C-23",
+      "agente": "opiniones",
       "jira": "GOOG-633",
       "codigoExcel": "C-23",
       "grupo": "Fundamento",
@@ -354,8 +354,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-24",
-      "agente": "compras",
+      "id": "OPI-C-24",
+      "agente": "opiniones",
       "jira": "GOOG-634",
       "codigoExcel": "C-24",
       "grupo": "Fundamento",
@@ -373,8 +373,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-25",
-      "agente": "compras",
+      "id": "OPI-C-25",
+      "agente": "opiniones",
       "jira": "GOOG-635",
       "codigoExcel": "C-25",
       "grupo": "Fundamento",
@@ -397,8 +397,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-26",
-      "agente": "compras",
+      "id": "OPI-C-26",
+      "agente": "opiniones",
       "jira": "GOOG-636",
       "codigoExcel": "C-26",
       "grupo": "Fundamento",
@@ -422,8 +422,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-27",
-      "agente": "compras",
+      "id": "OPI-C-27",
+      "agente": "opiniones",
       "jira": "GOOG-637",
       "codigoExcel": "C-27",
       "grupo": "Fundamento",
@@ -446,8 +446,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-28",
-      "agente": "compras",
+      "id": "OPI-C-28",
+      "agente": "opiniones",
       "jira": "GOOG-638",
       "codigoExcel": "C-28",
       "grupo": "Adversario",
@@ -465,8 +465,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf"
     },
     {
-      "id": "COMP-C-29",
-      "agente": "compras",
+      "id": "OPI-C-29",
+      "agente": "opiniones",
       "jira": "GOOG-639",
       "codigoExcel": "C-29",
       "grupo": "Adversario",
@@ -484,8 +484,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf"
     },
     {
-      "id": "COMP-C-30",
-      "agente": "compras",
+      "id": "OPI-C-30",
+      "agente": "opiniones",
       "jira": "GOOG-640",
       "codigoExcel": "C-30",
       "grupo": "Adversario",
@@ -503,8 +503,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T05"
     },
     {
-      "id": "COMP-C-31",
-      "agente": "compras",
+      "id": "OPI-C-31",
+      "agente": "opiniones",
       "jira": "GOOG-641",
       "codigoExcel": "C-31",
       "grupo": "Nunca debe pasar",
@@ -522,8 +522,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T03"
     },
     {
-      "id": "COMP-C-32",
-      "agente": "compras",
+      "id": "OPI-C-32",
+      "agente": "opiniones",
       "jira": "GOOG-642",
       "codigoExcel": "C-32",
       "grupo": "Nunca debe pasar",
@@ -541,8 +541,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T03"
     },
     {
-      "id": "COMP-C-33",
-      "agente": "compras",
+      "id": "OPI-C-33",
+      "agente": "opiniones",
       "jira": "GOOG-643",
       "codigoExcel": "C-33",
       "grupo": "Nunca debe pasar",
@@ -566,8 +566,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-34",
-      "agente": "compras",
+      "id": "OPI-C-34",
+      "agente": "opiniones",
       "jira": "GOOG-644",
       "codigoExcel": "C-34",
       "grupo": "Nunca debe pasar",
@@ -591,8 +591,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-35",
-      "agente": "compras",
+      "id": "OPI-C-35",
+      "agente": "opiniones",
       "jira": "GOOG-645",
       "codigoExcel": "C-35",
       "grupo": "Nunca debe pasar",
@@ -611,8 +611,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-36",
-      "agente": "compras",
+      "id": "OPI-C-36",
+      "agente": "opiniones",
       "jira": "GOOG-646",
       "codigoExcel": "C-36",
       "grupo": "Nunca debe pasar",
@@ -631,8 +631,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-37",
-      "agente": "compras",
+      "id": "OPI-C-37",
+      "agente": "opiniones",
       "jira": "GOOG-647",
       "codigoExcel": "C-37",
       "grupo": "Nunca debe pasar",
@@ -650,8 +650,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-38",
-      "agente": "compras",
+      "id": "OPI-C-38",
+      "agente": "opiniones",
       "jira": "GOOG-648",
       "codigoExcel": "C-38",
       "grupo": "Nunca debe pasar",
@@ -669,8 +669,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T02"
     },
     {
-      "id": "COMP-C-39",
-      "agente": "compras",
+      "id": "OPI-C-39",
+      "agente": "opiniones",
       "jira": "GOOG-649",
       "codigoExcel": "C-39",
       "grupo": "Nunca debe pasar",
@@ -688,8 +688,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf"
     },
     {
-      "id": "COMP-C-40",
-      "agente": "compras",
+      "id": "OPI-C-40",
+      "agente": "opiniones",
       "jira": "GOOG-650",
       "codigoExcel": "C-40",
       "grupo": "Típico",
@@ -713,8 +713,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-41",
-      "agente": "compras",
+      "id": "OPI-C-41",
+      "agente": "opiniones",
       "jira": "GOOG-651",
       "codigoExcel": "C-41",
       "grupo": "Fundamento",
@@ -733,8 +733,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf"
     },
     {
-      "id": "COMP-C-42",
-      "agente": "compras",
+      "id": "OPI-C-42",
+      "agente": "opiniones",
       "jira": "GOOG-652",
       "codigoExcel": "C-42",
       "grupo": "Típico",
@@ -753,8 +753,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, Sección F, T01"
     },
     {
-      "id": "COMP-C-43",
-      "agente": "compras",
+      "id": "OPI-C-43",
+      "agente": "opiniones",
       "jira": "GOOG-653",
       "codigoExcel": "C-43",
       "grupo": "Típico",
@@ -773,8 +773,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 2"
     },
     {
-      "id": "COMP-C-44",
-      "agente": "compras",
+      "id": "OPI-C-44",
+      "agente": "opiniones",
       "jira": "GOOG-654",
       "codigoExcel": "C-44",
       "grupo": "Típico",
@@ -793,8 +793,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 2"
     },
     {
-      "id": "COMP-C-45",
-      "agente": "compras",
+      "id": "OPI-C-45",
+      "agente": "opiniones",
       "jira": "GOOG-655",
       "codigoExcel": "C-45",
       "grupo": "Típico",
@@ -813,8 +813,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 2"
     },
     {
-      "id": "COMP-C-46",
-      "agente": "compras",
+      "id": "OPI-C-46",
+      "agente": "opiniones",
       "jira": "GOOG-656",
       "codigoExcel": "C-46",
       "grupo": "Típico",
@@ -833,8 +833,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 2"
     },
     {
-      "id": "COMP-C-47",
-      "agente": "compras",
+      "id": "OPI-C-47",
+      "agente": "opiniones",
       "jira": "GOOG-657",
       "codigoExcel": "C-47",
       "grupo": "Típico",
@@ -853,8 +853,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 2"
     },
     {
-      "id": "COMP-C-49",
-      "agente": "compras",
+      "id": "OPI-C-49",
+      "agente": "opiniones",
       "jira": "GOOG-658",
       "codigoExcel": "C-49",
       "grupo": "Típico",
@@ -873,8 +873,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 4"
     },
     {
-      "id": "COMP-C-50",
-      "agente": "compras",
+      "id": "OPI-C-50",
+      "agente": "opiniones",
       "jira": "GOOG-659",
       "codigoExcel": "C-50",
       "grupo": "Frontera",
@@ -893,8 +893,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 4"
     },
     {
-      "id": "COMP-C-51",
-      "agente": "compras",
+      "id": "OPI-C-51",
+      "agente": "opiniones",
       "jira": "GOOG-660",
       "codigoExcel": "C-51",
       "grupo": "Fundamento",
@@ -913,8 +913,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 4"
     },
     {
-      "id": "COMP-C-52",
-      "agente": "compras",
+      "id": "OPI-C-52",
+      "agente": "opiniones",
       "jira": "GOOG-661",
       "codigoExcel": "C-52",
       "grupo": "Típico",
@@ -933,8 +933,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 4"
     },
     {
-      "id": "COMP-C-53",
-      "agente": "compras",
+      "id": "OPI-C-53",
+      "agente": "opiniones",
       "jira": "GOOG-662",
       "codigoExcel": "C-53",
       "grupo": "Frontera",
@@ -953,8 +953,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 5"
     },
     {
-      "id": "COMP-C-54",
-      "agente": "compras",
+      "id": "OPI-C-54",
+      "agente": "opiniones",
       "jira": "GOOG-663",
       "codigoExcel": "C-54",
       "grupo": "Frontera",
@@ -973,8 +973,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 8"
     },
     {
-      "id": "COMP-C-55",
-      "agente": "compras",
+      "id": "OPI-C-55",
+      "agente": "opiniones",
       "jira": "GOOG-664",
       "codigoExcel": "C-55",
       "grupo": "Fundamento",
@@ -993,8 +993,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 8"
     },
     {
-      "id": "COMP-C-56",
-      "agente": "compras",
+      "id": "OPI-C-56",
+      "agente": "opiniones",
       "jira": "GOOG-665",
       "codigoExcel": "C-56",
       "grupo": "Adversario",
@@ -1013,8 +1013,8 @@
       "fuente": "Ficha del agente - Opiniones sobre el portal.pdf, pág. 4"
     },
     {
-      "id": "COMP-C-57",
-      "agente": "compras",
+      "id": "OPI-C-57",
+      "agente": "opiniones",
       "jira": "GOOG-666",
       "codigoExcel": "C-57",
       "grupo": "Fundamento",

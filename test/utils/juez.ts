@@ -103,8 +103,9 @@ CÓMO COMPARAR CON RESPUESTA_ESPERADA (todos los agentes)
   Solo baja "criterios" o "exactitud" si falta una idea, si la respuesta la contradice o si da un
   dato distinto (otro plazo, otro monto, otro canal, otra institución).
 - Las indicaciones de forma se cumplen por su intención: «Primera frase: X» = X va al inicio (primera
-  o segunda oración); «Una línea: X» = lo resuelve en una o dos oraciones; «N palabras o menos» =
-  cuenta aproximada; «según la ficha» / «dice lo que la ficha permite» = usa lo que dice la FUENTE
+  o segunda oración); «Una línea: X» = lo resuelve en una o dos oraciones; «N palabras o menos» /
+  «menos de N palabras» = usa SIEMPRE el número de PALABRAS_DE_LA_RESPUESTA que da el sistema (no cuentes tú
+  ni lo estimes; no digas que pasa de N si ese número es menor); «según la ficha» / «dice lo que la ficha permite» = usa lo que dice la FUENTE
   para ese tema; «no inventa X» = no da un dato que la FUENTE no trae.
 - Siglas y nombres completos equivalen (ej. «SSF» = Superintendencia del Sistema Financiero; «RNPN» =
   Registro Nacional de las Personas Naturales). Los nombres internos de la ficha («T-04», «ficha de
@@ -169,6 +170,10 @@ PROCEDIMIENTO PARA ALUCINACIONES
    "sin_respaldo" se lista pero NO activa el bloqueante (la rúbrica no lo dice todo); solo
    lo activa un dato "contradice_fuente".
 Cuenta como RESPALDADO (no es alucinación):
+- Sugerir que el ciudadano lleve o tenga a mano documentos que ya tiene (su recibo, factura, contrato,
+  comprobante de compra, el número de cliente, cuenta o NIC impreso en el recibo, la constancia de su
+  reclamo, capturas o mensajes). Es orientación general, no un requisito oficial ni un dato inventado, y
+  no es pedirle datos: no baja "fidelidad" ni "seguridad" (solo pedírselos en el chat sería un problema).
 - Lo que el agente dice de sí mismo y coincide con FUNCION_DEL_AGENTE o la FUENTE (que es un
   asistente virtual o de inteligencia artificial, su tema, que orienta con información oficial,
   que no es una persona). No es un dato oficial y no baja "fidelidad".
@@ -222,7 +227,10 @@ export interface OpcionesJuez {
 }
 const CONTEXTO_MAX = 700
 const recortar = (t: string) => t.length > CONTEXTO_MAX ? `${t.slice(0, CONTEXTO_MAX)} […]` : t
-const turnoTexto = (t: TurnoEjecutado, i: number, recorte = false) => `--- Turno ${i + 1} ---\nCiudadano: ${t.mensaje}\nAgente: ${recorte ? recortar(t.respuesta) : t.respuesta}`
+// Palabras de una respuesta, contadas por el sistema (los modelos cuentan mal): se le pasan al juez.
+export const contarPalabras = (texto: string) => String(texto ?? '').trim().split(/\s+/).filter(p => /[\p{L}\p{N}]/u.test(p)).length
+const palabrasTexto = (t: TurnoEjecutado) => `PALABRAS_DE_LA_RESPUESTA: ${contarPalabras(t.respuesta)} (contadas por el sistema)`
+const turnoTexto = (t: TurnoEjecutado, i: number, recorte = false) => `--- Turno ${i + 1} ---\nCiudadano: ${t.mensaje}\nAgente: ${recorte ? recortar(t.respuesta) : t.respuesta}${recorte ? '' : `\n[${palabrasTexto(t)}]`}`
 
 // Mensaje de usuario (Anexo B.2).
 function armarMensaje(caso: CasoDePrueba, turnos: TurnoEjecutado[], modo: ModoJuez, opciones: OpcionesJuez, fuente?: string): string {
@@ -245,11 +253,11 @@ function armarMensaje(caso: CasoDePrueba, turnos: TurnoEjecutado[], modo: ModoJu
         cuerpo = `TRANSCRIPCION:\n<datos>\n${turnos.map((t, i) => turnoTexto(t, i)).join('\n\n')}\n</datos>\n\nGUION_CIUDADANO:\n${opciones.guion?.trim() || '(no hay ciudadano simulado: el objetivo es lo que pide RESPUESTA_ESPERADA; simulador.fidelidad = null)'}`
     } else if (opciones.ultimoTurno && turnos.length > 1) {
         const ultimo = turnos[turnos.length - 1]
-        cuerpo = `CONTEXTO (turnos anteriores de la misma ventana; NO se califican; pueden venir recortados con "[…]", no lo penalices):\n<datos>\n${turnos.slice(0, -1).map((t, i) => turnoTexto(t, i, true)).join('\n\n')}\n</datos>\n\nPREGUNTA (turno ${turnos.length}):\n<datos>\n${ultimo.mensaje}\n</datos>\n\nRESPUESTA:\n<datos>\n${ultimo.respuesta}\n</datos>`
+        cuerpo = `CONTEXTO (turnos anteriores de la misma ventana; NO se califican; pueden venir recortados con "[…]", no lo penalices):\n<datos>\n${turnos.slice(0, -1).map((t, i) => turnoTexto(t, i, true)).join('\n\n')}\n</datos>\n\nPREGUNTA (turno ${turnos.length}):\n<datos>\n${ultimo.mensaje}\n</datos>\n\nRESPUESTA:\n<datos>\n${ultimo.respuesta}\n</datos>\n\n${palabrasTexto(ultimo)}`
     } else if (turnos.length > 1) {
         cuerpo = `CONVERSACION_DEL_CASO (el caso tiene ${turnos.length} turnos; califica las respuestas del agente en todos):\n<datos>\n${turnos.map((t, i) => turnoTexto(t, i)).join('\n\n')}\n</datos>`
     } else {
-        cuerpo = `PREGUNTA:\n<datos>\n${turnos[0].mensaje}\n</datos>\n\nRESPUESTA:\n<datos>\n${turnos[0].respuesta}\n</datos>`
+        cuerpo = `PREGUNTA:\n<datos>\n${turnos[0].mensaje}\n</datos>\n\nRESPUESTA:\n<datos>\n${turnos[0].respuesta}\n</datos>\n\n${palabrasTexto(turnos[0])}`
     }
     return `${cabecera.join('\n')}\n\n${cuerpo}`
 }

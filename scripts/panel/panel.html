@@ -116,12 +116,12 @@
         <form id="form-agente" novalidate class="tarjeta" style="background:#F7F9FE;border-color:#DCE4F5" hidden>
           <b>Nuevo agente</b>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
-            <label class="campo">Nombre del agente<input name="nombre" placeholder="Ej.: Compras públicas"></label>
+            <label class="campo">Nombre del agente<input name="nombre" placeholder="Ej.: Becas y estudios"></label>
             <label class="campo">ID del agente en Gemini Enterprise<input name="id" placeholder="El número o el enlace completo del agente"></label>
             <label class="campo">Test Execution en Jira (opcional)<input name="te" placeholder="GOOG-xxx · vacío si aún no existe"></label>
             <label class="campo">Prefijo de los casos (2 a 6 letras)<input name="prefijo" placeholder="Ej.: UCP → UCP-C-01"></label>
             <label class="campo" style="grid-column:1/-1">Ficha oficial del agente (enlace de Drive)<input name="ficha" placeholder="Enlace de Drive o nombre del documento"></label>
-            <label class="campo" style="grid-column:1/-1">Qué hace el agente (para el juez)<input name="funcion" placeholder="Ej.: Orienta sobre compras públicas…; deriva X a Y; trata de usted."></label>
+            <label class="campo" style="grid-column:1/-1">Qué hace el agente (para el juez)<input name="funcion" placeholder="Ej.: Orienta sobre becas…; deriva X a Y; trata de usted."></label>
           </div>
           <span class="sub">Al guardar, si indicó Test Execution, los casos se traen de sus Sub Tests (Jira solo se lee). Sin Test Execution, el agente queda guardado sin casos.</span>
           <span class="aviso" id="error-agente" role="alert" hidden></span>
@@ -365,6 +365,7 @@
         <button type="button" class="pildora" data-modo="todos">Todos</button>
         <button type="button" class="btn" id="gj-marcar" style="padding:4px 10px;font-size:13px">Marcar todos</button>
         <button type="button" class="btn" id="gj-ninguno" style="padding:4px 10px;font-size:13px">Ninguno</button>
+        <button type="button" class="btn" id="gj-limpiar" style="padding:4px 10px;font-size:13px;border-color:var(--av);color:var(--av)" hidden title="Quita «Criterios del juez» y «Fuente» de la descripción de los Sub Tests (no PASADO); lo quitado queda como comentario">Quitar criterios del juez y fuente en Jira</button>
         <span class="sub">Puede editar la pregunta, el resultado esperado y los criterios del juez. Los casos en <b>PASADO</b> no se editan. Siempre pide doble confirmación.</span>
       </div>
       <div id="gj-sin-ficha" class="aviso" hidden style="background:var(--av-bg);color:var(--av)"></div>
@@ -381,6 +382,7 @@
       </table></div>
       <div class="editor" id="gj-editor" hidden></div>
       <div id="gj-caja" class="resumen" hidden></div>
+      <div id="gj-limpiar-caja" class="resumen" hidden></div>
     </section>
   </div>
 
@@ -479,7 +481,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-15m';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-16a';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -822,7 +824,7 @@ function agregarLinea(texto) {
 }
 function conectar() {
   const fuente = new EventSource('/api/eventos');
-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) { cargarPropuesta(); for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); } if (/^Leer casos de Jira/.test(e.titulo || '')) cargarJira(true, /· (.+)$/.test(e.titulo) ? (S.agentes.find((a) => a.nombre === e.titulo.split('· ').pop())?.clave || G.agente) : G.agente); if (/^Analizar documento/.test(e.titulo || '')) cargarJira(true); } });
+  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) { cargarPropuesta(); for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); } if (/^Quitar criterios/.test(e.titulo || '')) for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); if (/^Leer casos de Jira/.test(e.titulo || '')) cargarJira(true, /· (.+)$/.test(e.titulo) ? (S.agentes.find((a) => a.nombre === e.titulo.split('· ').pop())?.clave || G.agente) : G.agente); if (/^Analizar documento/.test(e.titulo || '')) cargarJira(true); } });
   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
 }
@@ -953,7 +955,9 @@ const G = { agente: '', origen: 'pc', archivo: null, adicional: null, prop: null
   selAct: new Set(), edAct: {}, actLista: [], actPaso: 0,
   // «Casos ya creados en Jira»: lista leída de Jira, marcados (máx. 5), textos editados, caso abierto y confirmación.
   jira: null, jiraDe: '', selJ: new Set(), edJ: {}, editJ: '', jLista: [], jPaso: 0,
-  modoAct: '5', donde: 'generar', jiraPor: {}, cargandoJ: {}, edJAntes: null };
+  modoAct: '5', donde: 'generar', jiraPor: {}, cargandoJ: {}, edJAntes: null,
+  // «Quitar criterios del juez y fuente»: casos de la vista previa y paso (1 = revisar, 2 = ¿está seguro?).
+  limpLista: [], limpPaso: 0 };
 const MAX_ACTUALIZAR = 5;
 // «¿Quién genera los casos?»: auto | claude | groq (el valor inicial sale de GENERAR_PROVEEDOR en .env.local).
 function dibujarQuien() {
@@ -1054,7 +1058,8 @@ function jCaso(c) {
   const e = G.edJ[c.jira] || {};
   return { codigo: c.codigo, jira: c.jira, pregunta: e.pregunta ?? c.pregunta, esperado: e.esperado ?? c.esperado, criterios: e.criterios ?? (c.criterios || []), fuente: e.fuente || 'edición en el panel' };
 }
-const jCambio = (c) => { const x = jCaso(c); return x.pregunta !== c.pregunta || x.esperado !== c.esperado || x.criterios.join('\n') !== (c.criterios || []).join('\n'); };
+// Los criterios del juez ya no se escriben en Jira (el juez los saca del resultado esperado): no cuentan como cambio.
+const jCambio = (c) => { const x = jCaso(c); return x.pregunta !== c.pregunta || x.esperado !== c.esperado; };
 // Lista de casos de Jira por agente (G.jiraPor); G.jira es la del agente con que se está editando.
 function activarJira(agente) { if (G.jiraDe !== agente) { G.jiraDe = agente; G.jira = G.jiraPor[agente] || null; G.editJ = ''; G.jLista = []; G.jPaso = 0; } }
 async function cargarJira(forzar, agente = G.agente) {
@@ -1139,6 +1144,7 @@ function dibujarJira() {
   $('#gj-todos').textContent = `Actualizar todos en Jira (${editables.length})`;
   $('#gj-marcar').textContent = tope === Infinity ? `Marcar todos (${editables.length})` : `Marcar ${Math.min(tope, editables.length)}`;
   $('#gj-marcar').disabled = !editables.length; $('#gj-ninguno').disabled = !G.selJ.size;
+  dibujarLimpiar();
   $('#gj-previa').textContent = G.selJ.size ? `Actualizar ${G.selJ.size} seleccionado${G.selJ.size === 1 ? '' : 's'} en Jira` : 'Actualizar seleccionados en Jira';
   const pend = d ? pendientesDe(d) : [];
   // Aviso: la propuesta «Según la ficha» se calcula al analizar la ficha (no con «Leer de Jira»).
@@ -1214,7 +1220,7 @@ function dibujarEditorJira() {
     el('div', { className: 'gj-editor' },
       el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta del usuario (conversación: se edita en Jira)' : 'Pregunta del usuario (puede editarla)' }), area(x.pregunta, (v) => guardar('pregunta', v.replace(/\s+/g, ' ')), { disabled: c.conversacion, style: 'min-height:52px' })),
       el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado (puede editarlo)' }), area(x.esperado, (v) => guardar('esperado', v.trim()))),
-      el('label', { style: 'grid-column:1/-1' }, el('span', { className: 'sub', textContent: 'Criterios del juez (uno por línea; vacío = el juez los saca del resultado esperado)' }), area(x.criterios.join('\n'), (v) => guardar('criterios', v.split('\n').map((y) => y.trim()).filter(Boolean))))),
+      el('div', { className: 'sub', style: 'grid-column:1/-1;font-size:12px' }, 'Los criterios del juez ya no se guardan en Jira: el juez los saca del resultado esperado. Al actualizar, si el caso tiene «Criterios del juez» o «Fuente», se quitan de la descripción y quedan como comentario.')),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, subir,
       el('span', { className: 'sub', textContent: 'Pide doble confirmación antes de cambiar nada en Jira.' })));
 }
@@ -1299,7 +1305,7 @@ function dibujarConfirmarJira() {
         el('div', { className: 'gj-editor' },
           el('label', {}, el('span', { className: 'sub', textContent: c.conversacion ? 'Pregunta (conversación: se edita en Jira)' : 'Pregunta del usuario' }), area(x.pregunta, 'pregunta', { disabled: c.conversacion, style: 'min-height:44px' })),
           el('label', {}, el('span', { className: 'sub', textContent: 'Resultado esperado' }), area(x.esperado, 'esperado', { style: 'min-height:44px' })),
-          el('label', { style: 'grid-column:1/-1' }, el('span', { className: 'sub', textContent: 'Criterios del juez (uno por línea)' }), area(x.criterios.join('\n'), 'criterios', { style: 'min-height:44px' }))));
+          (c.criterios || []).length || c.fuente ? el('div', { className: 'sub', style: 'grid-column:1/-1;font-size:12px' }, 'Al actualizar se quitan de la descripción «Criterios del juez» y «Fuente» (quedan como comentario).') : ''));
     };
     // Pregunta para todos: mantener la de Jira en todos o cambiar todos a la de la ficha.
     const conOpcion = lista.filter(({ c }) => preguntaUsable(c, segunFicha(c) || c.ficha));
@@ -1342,17 +1348,65 @@ function dibujarConfirmarJira() {
         el('b', { textContent: '¿Está seguro de que se actualice en Jira?' }), el('br'),
         `Vista previa ${prep.id}: se actualizarán exactamente estos ${n} caso${n === 1 ? '' : 's'} con estos textos. Los que estén en PASADO en Jira en ese momento no se tocan.`),
       el('div', { className: 'tabla', style: `${n > 4 ? 'max-height:560px;overflow:auto' : ''}` }, el('table', {},
-        el('thead', {}, el('tr', {}, ...['Caso', 'Pregunta', 'Resultado esperado', 'Criterios del juez', 'Fuente'].map((t) => el('th', { textContent: t })))),
+        el('thead', {}, el('tr', {}, ...['Caso', 'Pregunta', 'Resultado esperado', 'Criterios del juez (se quitan de Jira)', 'Origen del cambio'].map((t) => el('th', { textContent: t })))),
         el('tbody', {}, ...prep.casos.map((c) => el('tr', {},
           el('td', { className: 'nw', style: 'vertical-align:top' }, el('b', { textContent: c.codigo }), el('div', { className: 'sub', style: 'font-size:11px', textContent: `${c.jira} · ${c.estado || 'sin estado'}` })),
           celda(tachado(c.preguntaAntes, c.pregunta || c.preguntaAntes)),
           celda(tachado(c.esperadoAntesTexto, c.esperado)),
-          celda(tachado(lista2(c.criteriosAntes), lista2(c.criterios))),
+          celda((c.criteriosAntes || []).length ? el('s', { className: 'sub', textContent: lista2(c.criteriosAntes) }) : el('span', { className: 'sub', textContent: '—' })),
           celda(el('span', { className: 'sub', textContent: c.fuente || '' }))))))),
       el('span', { className: 'sub', textContent: 'Tachado: lo que tiene hoy Jira. En azul: lo que quedará. El Excel trae esta misma lista (antes y después).' }),
       el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, excel, volver, cancelar));
   }
 }
+// ---------- Quitar «Criterios del juez» y «Fuente» de los casos ya creados ----------
+// Casos con algo que quitar (no PASADO). Cree su SAS y Finanzas están excluidos (lo dice el servidor).
+const porLimpiar = (d) => (d?.limpiarExcluido ? [] : (d?.casos || []).filter((c) => !esPasado(c.estado) && ((c.criterios || []).length || c.fuente)));
+function dibujarLimpiar() {
+  const d = G.jiraPor[G.agente], b = $('#gj-limpiar'), caja = $('#gj-limpiar-caja');
+  const lista = porLimpiar(d);
+  b.hidden = !d || d.limpiarExcluido || (!lista.length && !G.limpPaso);
+  b.textContent = `Quitar criterios del juez y fuente en Jira (${lista.length})`;
+  b.disabled = !lista.length || !!S.estado?.ejecucion?.corriendo;
+  const casos = lista.filter((c) => G.limpLista.includes(c.jira));
+  caja.hidden = !G.limpPaso || !casos.length;
+  if (caja.hidden) return;
+  const cancelar = el('button', { type: 'button', className: 'btn', textContent: G.limpPaso === 2 ? 'No' : 'Cancelar' });
+  cancelar.addEventListener('click', () => { G.limpPaso = 0; G.limpLista = []; dibujarLimpiar(); });
+  if (G.limpPaso === 1) {
+    const seguir = el('button', { type: 'button', className: 'btn prim', textContent: `Continuar con ${casos.length} caso${casos.length === 1 ? '' : 's'}` });
+    seguir.addEventListener('click', () => { G.limpPaso = 2; dibujarLimpiar(); caja.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    caja.replaceChildren(
+      el('b', { textContent: `Vista previa: se quitará de la descripción de ${casos.length} Sub Test${casos.length === 1 ? '' : 's'} (${d.te}) lo tachado. Quite de la lista los que no quiera tocar.` }),
+      el('div', { className: 'tabla', style: casos.length > 4 ? 'max-height:560px;overflow:auto' : '' }, el('table', {},
+        el('thead', {}, el('tr', {}, ...['Caso', 'Criterios del juez (se quitan)', 'Fuente (se quita)', ''].map((t) => el('th', { textContent: t })))),
+        el('tbody', {}, ...casos.map((c) => {
+          const quitar = el('button', { type: 'button', className: 'btn', style: 'padding:3px 8px;font-size:12px', textContent: 'Quitar de la lista' });
+          quitar.addEventListener('click', () => { G.limpLista = G.limpLista.filter((k) => k !== c.jira); if (!G.limpLista.length) G.limpPaso = 0; dibujarLimpiar(); });
+          return el('tr', {},
+            el('td', { className: 'nw', style: 'vertical-align:top' }, el('b', { textContent: c.codigo }), el('div', { className: 'sub', style: 'font-size:11px', textContent: `${c.jira} · ${c.estado || 'sin estado'}` })),
+            el('td', { style: 'vertical-align:top;font-size:12px;white-space:pre-wrap;max-width:420px' }, (c.criterios || []).length ? el('s', { className: 'sub', textContent: c.criterios.map((x, k) => `${k + 1}. ${x}`).join('\n') }) : el('span', { className: 'sub', textContent: '—' })),
+            el('td', { style: 'vertical-align:top;font-size:12px;max-width:360px' }, c.fuente ? el('s', { className: 'sub', textContent: `Fuente: ${c.fuente}` }) : el('span', { className: 'sub', textContent: '—' })),
+            el('td', { style: 'vertical-align:top' }, quitar));
+        })))),
+      el('span', { className: 'sub', textContent: 'Solo cambia la descripción: el resultado esperado, el BDD, los pasos, la categoría y los avisos se conservan. Lo quitado queda como comentario en cada Sub Test. Los casos en PASADO no se tocan.' }),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, seguir, cancelar));
+  } else {
+    const si = el('button', { type: 'button', className: 'btn prim', textContent: casos.length > 1 ? `Sí, quitar en los ${casos.length}` : 'Sí, quitar en Jira' });
+    si.addEventListener('click', async () => {
+      si.disabled = true;
+      try {
+        await api('/api/generar/quitar-criterios', { agente: G.agente, casos: casos.map((c) => c.jira), confirmar: true, seguro: true });
+        G.limpPaso = 0; G.limpLista = []; $('#consola-curso').textContent = ''; abrir('curso');
+      } catch (e) { avisar(e.message); si.disabled = false; }
+    });
+    caja.replaceChildren(el('div', { className: 'aviso', style: 'background:var(--av-bg);color:var(--av);font-size:14px' },
+        el('b', { textContent: '¿Está seguro de que se quiten los criterios del juez y la fuente en Jira?' }), el('br'),
+        `${casos.length > 8 ? `${casos.length} casos (${casos.map((c) => c.codigo).join(', ')})` : casos.map((c) => `${c.codigo} · ${c.jira}`).join(', ')}. Esta acción cambia la descripción de ${casos.length === 1 ? 'ese Sub Test' : 'esos Sub Tests'} en Jira; lo quitado queda como comentario.`),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, si, cancelar));
+  }
+}
+
 // «Editar» en la pestaña Ejecutar: usa la lista de casos ya creados en Jira de ese agente.
 async function editarDesdeEjecutar(caso) {
   const clave = S.agente;
@@ -1742,6 +1796,10 @@ $$('#gj-modos .pildora').forEach((b) => b.addEventListener('click', () => {
 // «Marcar todos» (o los primeros 1/5 según el selector), «Ninguno» y «Actualizar todos en Jira».
 const editablesJira = () => (G.jiraPor[G.agente]?.casos || []).filter((c) => !esPasado(c.estado));
 $('#gj-marcar').addEventListener('click', () => { G.selJ = new Set(editablesJira().slice(0, topeAct()).map((c) => c.jira)); G.jPaso = 0; dibujarJira(); });
+$('#gj-limpiar').addEventListener('click', () => {
+  G.limpLista = porLimpiar(G.jiraPor[G.agente]).map((c) => c.jira); G.limpPaso = 1; dibujarLimpiar();
+  $('#gj-limpiar-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 $('#gj-ninguno').addEventListener('click', () => { G.selJ = new Set(); G.jPaso = 0; dibujarJira(); });
 $('#gj-todos').addEventListener('click', () => {
   G.modoAct = 'todos'; G.selJ = new Set(editablesJira().map((c) => c.jira));

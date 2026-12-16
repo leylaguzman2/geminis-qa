@@ -6,6 +6,7 @@ import http from 'http'
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { migrarOpiniones } from '../lib/migrar-opiniones.mts'
 
 // Panel de ejecución (npm run panel)
 //
@@ -34,6 +35,7 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true })
 
 const PUERTO = Number(process.env.PANEL_PUERTO) || 4000
 const RAIZ = process.cwd()
+migrarOpiniones(RAIZ)   // una sola vez: «compras» → «opiniones» (Opiniones sobre el portal)
 const RESULTADOS = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
 const REGISTRO = path.resolve(process.env.PANEL_REGISTRO || RESULTADOS)
 const USUARIO = (process.env.QA_USUARIO || os.userInfo().username).trim()
@@ -62,12 +64,14 @@ function agentes() {
     const base = [...texto.matchAll(/^\s{4}(\w+):\s*\{\s*\n\s*nombre:\s*'([^']+)'/gm)].map(m => ({ clave: m[1], nombre: m[2], extra: false }))
     // Los creados desde el panel quedan en agentes-te.json; TE_<AGENTE> en .env.local tiene prioridad.
     const creados = leerJson(path.join(RAIZ, 'agentes-te.json'), {}) as Record<string, any>
-    const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || creados[clave]?.te || fijo
+    const anterior: Record<string, string> = { opiniones: 'compras' }   // TE_COMPRAS y la clave vieja de agentes-te.json se siguen aceptando
+    const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()}`] || creados[clave]?.te
+        || (anterior[clave] ? process.env[`TE_${anterior[clave].toUpperCase()}`] || creados[anterior[clave]]?.te : '') || fijo
     const extras = (leerJson(EXTRAS, []) as any[]).map(a => ({ clave: a.clave, nombre: a.nombre, extra: true, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia || '' }))
-    // «compras» es Opiniones sobre el portal (HU GOOG-487; se registró por error como Compras públicas, GOOG-178).
+    // «opiniones» es Opiniones sobre el portal (HU GOOG-487); hasta el 16 dic 2026 su clave era «compras».
     // Defensa del consumidor (GOOG-488) y Opiniones sobre el portal (GOOG-487) todavía no tenían
     // Test Execution: ponerlo aquí cuando exista. DUI: GOOG-510 (creado el 8 dic 2026).
-    const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', compras: 'GOOG-487' }
+    const HU: Record<string, string> = { sas: 'GOOG-199', finanzas: 'GOOG-200', nextgen: 'GOOG-201', dui: 'GOOG-486', consumidor: 'GOOG-488', opiniones: 'GOOG-487' }
     const TE: Record<string, string> = { sas: 'GOOG-203', finanzas: 'GOOG-248', nextgen: 'GOOG-307', dui: 'GOOG-510' }
     // Módulos funcionales del portal (no son agentes de chat): uno por archivo de
     // test/Casos de prueba/casos-portal (p. ej. «Inicio de sesión», GOOG-434).
@@ -396,12 +400,14 @@ const GENERAR = path.join(RAIZ, '.panel', 'generar')
 // «Casos ya creados en Jira»: la vista previa del paso 2 se guarda («preparado») para que el Excel y la
 // confirmación usen EXACTAMENTE los mismos casos y textos.
 const archivoPreparado = (clave: string) => path.join(GENERAR, `preparado-${clave}.json`)
+// Agentes a los que no se les quitan «Criterios del juez» ni «Fuente» (su «Fuente» es de la matriz).
+const LIMPIAR_EXCLUIDOS = new Set((process.env.LIMPIAR_EXCLUIDOS ?? 'sas,finanzas').split(',').map(x => x.trim().toLowerCase()).filter(Boolean))
 async function excelPreparado(prep: any, agente: any): Promise<Buffer> {
     const libro = new ExcelJS.Workbook()
     libro.creator = 'Geminis QA'
     const hoja = libro.addWorksheet('Actualizar en Jira', { views: [{ state: 'frozen', ySplit: 4 }] })
     const columnas = [['Caso', 9], ['Sub Test', 12], ['Estado en Jira', 14], ['Pregunta (antes)', 38], ['Pregunta (después)', 38],
-        ['Resultado esperado (antes)', 48], ['Resultado esperado (después)', 48], ['Criterios del juez (antes)', 42], ['Criterios del juez (después)', 42], ['Fuente', 26], ['Qué cambia', 22]] as const
+        ['Resultado esperado (antes)', 48], ['Resultado esperado (después)', 48], ['Criterios del juez (antes)', 42], ['Criterios del juez (después: se quitan)', 30], ['Origen del cambio', 26], ['Qué cambia', 22]] as const
     hoja.columns = columnas.map(([, ancho]) => ({ width: ancho }))
     hoja.mergeCells(1, 1, 1, columnas.length)
     hoja.getCell(1, 1).value = `Actualización de casos en Jira · ${agente.nombre} (${agente.te})`
@@ -415,8 +421,8 @@ async function excelPreparado(prep: any, agente: any): Promise<Buffer> {
     const lista = (v: string[]) => (v ?? []).map((x, i) => `${i + 1}. ${x}`).join('\n')
     for (const c of prep.casos) {
         const pAntes = c.preguntaAntes ?? '', pDespues = c.pregunta || pAntes
-        const crAntes = lista(c.criteriosAntes), crDespues = lista(c.criterios)
-        const cambia = [pDespues !== pAntes && 'pregunta', c.esperado !== c.esperadoAntesTexto && 'resultado esperado', crDespues !== crAntes && 'criterios'].filter(Boolean).join(', ')
+        const crAntes = lista(c.criteriosAntes), crDespues = ''   // los criterios ya no se guardan en Jira
+        const cambia = [pDespues !== pAntes && 'pregunta', c.esperado !== c.esperadoAntesTexto && 'resultado esperado', crAntes && 'se quitan los criterios'].filter(Boolean).join(', ')
         const fila = hoja.addRow([c.codigo, c.jira, c.estado || '', pAntes, pDespues, c.esperadoAntesTexto ?? '', c.esperado, crAntes, crDespues, c.fuente || '', cambia])
         fila.alignment = { vertical: 'top', wrapText: true }
         const marcar = (col: number, si: boolean) => { if (si) fila.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4D6' } } }
@@ -476,7 +482,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-15m'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-16a'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -555,7 +561,8 @@ const servidor = http.createServer(async (req, res) => {
         if (url.pathname === '/api/generar/jira') {
             // «Casos ya creados en Jira» (lo último que se leyó de Jira para ese agente).
             const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
-            return responder(res, 200, leerJson(path.join(GENERAR, `jira-${clave}.json`), {}))
+            const datos = leerJson(path.join(GENERAR, `jira-${clave}.json`), {})
+            return responder(res, 200, datos.leido ? { ...datos, limpiarExcluido: LIMPIAR_EXCLUIDOS.has(clave) } : datos)
         }
         if (url.pathname === '/api/generar/propuesta') {
             const clave = String(url.searchParams.get('agente') || '').replace(/[^a-z0-9]/g, '')
@@ -748,6 +755,25 @@ const servidor = http.createServer(async (req, res) => {
             const archivo = path.join(GENERAR, `actualizar-${agente.clave}.json`)
             fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), ...(casos.length > 5 ? { todos: true } : {}), casos }, null, 2))
             const e = iniciar(`Actualizar ${casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --actualizar "${archivo}" --confirmar`, {}, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
+
+        if (url.pathname === '/api/generar/quitar-criterios') {
+            // Quitar «Criterios del juez» y «Fuente» (con doble confirmación; no PASADO; no agentes excluidos).
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente || !agente.te) return responder(res, 400, { error: 'Elija un agente con Test Execution en Jira.' })
+            if (LIMPIAR_EXCLUIDOS.has(agente.clave)) return responder(res, 400, { error: `${agente.nombre} está excluido de esta limpieza.` })
+            if (d.confirmar !== true || d.seguro !== true) return responder(res, 400, { error: 'Falta la doble confirmación.' })
+            const lista = new Map<string, any>((leerJson(path.join(GENERAR, `jira-${agente.clave}.json`), {}).casos ?? []).map((c: any) => [c.jira, c]))
+            const pedidos: string[] = (Array.isArray(d.casos) ? d.casos : []).map((k: any) => String(k))
+            const pasados = pedidos.filter(k => /^\s*pasado\s*$/i.test(lista.get(k)?.estado ?? ''))
+            if (pasados.length) return responder(res, 400, { error: `${pasados.join(', ')}: en PASADO, no se toca${pasados.length === 1 ? '' : 'n'}.` })
+            const casos = pedidos.filter(k => lista.has(k) && (lista.get(k).tieneCriterios || lista.get(k).fuente))
+            if (!casos.length) return responder(res, 400, { error: 'Ninguno de esos casos tiene criterios o fuente que quitar (vuelva a «Leer de Jira»).' })
+            fs.mkdirSync(GENERAR, { recursive: true })
+            const archivo = path.join(GENERAR, `quitar-criterios-${agente.clave}.json`)
+            fs.writeFileSync(archivo, JSON.stringify({ por: USUARIO, fecha: new Date().toISOString(), casos: casos.map(jira => ({ jira })) }, null, 2))
+            const e = iniciar(`Quitar criterios y fuente de ${casos.length} caso/s en Jira · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --quitar-criterios "${archivo}" --confirmar`, {}, 0, agente.nombre)
             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
         }
 
