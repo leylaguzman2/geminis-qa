@@ -106,7 +106,7 @@ function casos(refrescar = false) {
     }
     const lista: any[] = []
     for (const linea of (r.stdout ?? '').split('\n')) {
-        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+) · (.+?) · (.+?) · (.+?)\s*$/)
+        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+[A-Z]?) · (.+?) · (.+?) · (.+?)\s*$/)
         if (!m || lista.some(c => c.id === m[1])) continue
         // Si el último resultado es de otro Sub Test (p. ej. NG-C-03 de GOOG-310, que se eliminó), no se muestra.
         const claveImp = importados.get(m[1])?.jira ?? ''
@@ -118,6 +118,8 @@ function casos(refrescar = false) {
             estado: h?.estado ?? '', nota: h?.nota ?? null, fecha: h?.fecha ?? ''
         })
     }
+    // Orden ascendente por código (NG-C-01, NG-C-02, NG-C-03… NG-C-10), no por el orden del archivo de Jira.
+    lista.sort((a, b) => a.id.localeCompare(b.id, 'es', { numeric: true }))
     cacheCasos = { hora: Date.now(), casos: lista }
     return lista
 }
@@ -151,7 +153,7 @@ function correr(comando: string, env: Record<string, string>) {
     const linea = (texto: string) => {
         e.lineas.push(texto)
         if (e.lineas.length > 5000) e.lineas.splice(0, 1000)
-        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+) ·/)
+        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+[A-Z]?) ·/)
         if (inicio) e.actual = inicio[1]
         const fin = texto.match(/📋 Estado: (PASADO|CON ERROR|NO EVALUADO|NO REPRODUCIDO)/)
         if (fin) { e.hechos++; e.conteo[fin[1] as keyof Ejecucion['conteo']]++ }
@@ -505,7 +507,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-17e'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-17g'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -923,12 +925,15 @@ const servidor = http.createServer(async (req, res) => {
                 if (!smoke) return responder(res, 400, { error: `${agente.nombre} todavía no tiene smoke (test:smoke:${agente.clave}).` })
                 error = iniciar(`Smoke · ${agente.nombre}`, smoke, env, 0, agente.nombre, despues)
             } else {
-                const validos = new Set(casos().filter(c => c.agente === agente.nombre).map(c => c.id))
+                // Casos de Jira y pruebas de estrés (-EST-) van por separado: «Todos» son solo los de Jira.
+                const estres = d.modo === 'estres'
+                const validos = new Set(casos().filter(c => c.agente === agente.nombre && /-EST-/.test(c.id) === estres).map(c => c.id))
                 const ids = (d.modo === 'todos' ? [...validos] : (d.ids ?? []).filter((x: string) => validos.has(x)))
                 if (!ids.length) return responder(res, 400, { error: 'Elija al menos un caso.' })
                 const patron = ids.map((x: string) => `${x} · `).join('|')
                 const bugsRetest = (Array.isArray(d.bugs) ? d.bugs : []).filter((b: any) => /^[A-Z]+-\d+$/.test(String(b))).slice(0, 20)
                 const titulo = d.modo === 'todos' ? `Todos los casos · ${agente.nombre}`
+                    : estres ? `Pruebas de estrés · ${ids.length === 1 ? ids[0] : `${ids.length} pruebas`} · ${agente.nombre}`
                     : d.modo === 'bugs' ? `Re-test de bugs${bugsRetest.length ? ` ${bugsRetest.join(', ')}` : ''} · ${ids.length} ${ids.length === 1 ? 'caso' : 'casos'} · ${agente.nombre}`
                     : `${ids.length === 1 ? ids[0] : `${ids.length} casos`} · ${agente.nombre}`
                 error = iniciar(titulo, `${BASE_PW} --grep "${patron}"`, env, ids.length, agente.nombre, despues)

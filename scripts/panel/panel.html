@@ -143,6 +143,7 @@
           <button type="button" class="opcion" data-modo="bloque"><b>Bloque de 5</b><span>De 5 en 5, en orden</span></button>
           <button type="button" class="opcion" data-modo="todos"><b>Todos</b><span id="desc-todos">Todos los casos del agente</span></button>
           <button type="button" class="opcion" data-modo="smoke"><b>Smoke</b><span>Preguntas clave del agente</span></button>
+          <button type="button" class="opcion" data-modo="estres"><b>Pruebas de estrés</b><span id="desc-estres">Pruebas de estrés del agente</span></button>
           <button type="button" class="opcion" data-modo="bugs"><b>Re-test de bugs</b><span>Casos con bugs listos para QA</span></button>
         </div>
         <div id="bloques" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center" hidden></div>
@@ -513,7 +514,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-17e';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-17g';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -562,7 +563,7 @@ $$('#pestanas button').forEach((b) => b.addEventListener('click', () => abrir(b.
 function dibujarAgentes() {
   const cont = $('#agentes'); cont.replaceChildren();
   for (const a of S.agentes) {
-    const del = S.casos.filter((c) => c.agente === a.nombre);
+    const del = S.casos.filter((c) => c.agente === a.nombre && !esEstres(c));
     const pasan = del.filter((c) => c.estado === 'PASADO').length, error = del.filter((c) => c.estado === 'CON ERROR').length;
     const b = el('button', { type: 'button', className: 'opcion' },
       el('b', { textContent: a.nombre }),
@@ -594,10 +595,14 @@ $('#form-agente').addEventListener('submit', async (ev) => {
 
 // ---------- modos ----------
 const agenteActual = () => S.agentes.find((a) => a.clave === S.agente);
-const casosAgente = () => { const a = agenteActual(); return a ? S.casos.filter((c) => c.agente === a.nombre) : []; };
+// Paso 3 muestra los casos de Jira; las pruebas de estrés (-EST-) solo en el modo «Pruebas de estrés».
+const esEstres = (c) => /-EST-/.test(c.id);
+const casosAgente = () => { const a = agenteActual(); return a ? S.casos.filter((c) => c.agente === a.nombre && esEstres(c) === (S.modo === 'estres')) : []; };
+const estresAgente = () => { const a = agenteActual(); return a ? S.casos.filter((c) => c.agente === a.nombre && esEstres(c)) : []; };
 function marcarBloque() { S.sel = new Set(casosAgente().slice((S.bloque - 1) * 5, S.bloque * 5).map((c) => c.id)); S.pagina = Math.floor((S.bloque - 1) * 5 / POR_PAGINA) + 1; }
 $$('#modos .opcion').forEach((b) => b.addEventListener('click', () => {
   if (S.modo === 'bugs' && b.dataset.modo !== 'bugs') { S.sel.clear(); B.sel.clear(); }
+  if ((S.modo === 'estres') !== (b.dataset.modo === 'estres')) { S.sel.clear(); S.pagina = 1; }
   S.modo = b.dataset.modo;
   if (S.modo === 'bugs') { S.sel.clear(); B.sel.clear(); if (!B.lista) cargarBugs(); }
   if (S.modo === 'uno') S.sel = new Set([...S.sel].slice(0, 1));
@@ -606,7 +611,11 @@ $$('#modos .opcion').forEach((b) => b.addEventListener('click', () => {
 }));
 function dibujarModos() {
   $$('#modos .opcion').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === S.modo)));
-  $('#desc-todos').textContent = `${casosAgente().length} casos del agente`;
+  const nJira = S.casos.filter((c) => c.agente === agenteActual()?.nombre && !esEstres(c)).length, nEst = estresAgente().length;
+  $('#desc-todos').textContent = `${nJira} casos del agente`;
+  $('#desc-estres').textContent = `${nEst} ${nEst === 1 ? 'prueba' : 'pruebas'} del agente`;
+  const bEst = $('#modos [data-modo="estres"]'); bEst.hidden = !nEst;
+  if (!nEst && S.modo === 'estres') S.modo = 'varios';
   const bl = $('#bloques'); bl.hidden = S.modo !== 'bloque'; bl.replaceChildren(el('span', { className: 'sub', textContent: 'Bloque:' }));
   const n = Math.ceil(casosAgente().length / 5);
   for (let i = 1; i <= n; i++) {
@@ -626,7 +635,7 @@ function dibujarModos() {
   $('#tarjeta-casos').hidden = S.modo === 'smoke' || S.modo === 'todos' || S.modo === 'bugs';
   $('#tarjeta-bugs').hidden = S.modo !== 'bugs';
   if (S.modo === 'bugs') dibujarBugs();
-  $('#titulo-casos').textContent = S.modo === 'uno' ? '3. Elija un caso' : S.modo === 'bloque' ? `3. Casos del bloque ${S.bloque}` : '3. Casos de prueba';
+  $('#titulo-casos').textContent = S.modo === 'uno' ? '3. Elija un caso' : S.modo === 'bloque' ? `3. Casos del bloque ${S.bloque}` : S.modo === 'estres' ? `3. Pruebas de estrés · ${agenteActual()?.nombre || ''}` : '3. Casos de prueba';
 }
 
 // ---------- tabla de casos ----------
@@ -686,7 +695,7 @@ function dibujarCasos() {
     const caja = el('input', { type: 'checkbox', checked: marcado, ariaLabel: 'Elegir ' + c.id, disabled: S.modo === 'bloque' });
     caja.addEventListener('change', () => {
       if (S.modo === 'uno') S.sel = new Set(caja.checked ? [c.id] : []);
-      else { caja.checked ? S.sel.add(c.id) : S.sel.delete(c.id); if (S.modo !== 'varios') S.modo = 'varios'; }
+      else { caja.checked ? S.sel.add(c.id) : S.sel.delete(c.id); if (S.modo !== 'varios' && S.modo !== 'estres') S.modo = 'varios'; }
       dibujarTodo();
     });
     const titulo = el('td', { className: 'corto', textContent: c.titulo, title: c.titulo });
@@ -1605,7 +1614,7 @@ function dibujarGenerar() {
     cont.append(b);
   }
   const a = S.agentes.find((x) => x.clave === G.agente);
-  const total = a ? S.casos.filter((c) => c.agente === a.nombre).length : 0;
+  const total = a ? S.casos.filter((c) => c.agente === a.nombre && !esEstres(c)).length : 0;
   const sinTeAg = !!a && !a.te && a.tipo !== 'portal';
   $('#g-te').hidden = !sinTeAg;
   if (sinTeAg && G.teAgente !== a.clave) { G.teAgente = a.clave; $('#g-te-nombre').value = `${a.historia || a.nombre} | Ejecución de Prueba QA`; $('#g-te-confirmacion').hidden = true; }

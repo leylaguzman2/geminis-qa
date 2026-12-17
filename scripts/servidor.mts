@@ -83,7 +83,7 @@ function casos(refrescar = false) {
     }
     const lista: any[] = []
     for (const linea of (r.stdout ?? '').split('\n')) {
-        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+) · (.+?) · (.+?) · (.+?)\s*$/)
+        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+[A-Z]?) · (.+?) · (.+?) · (.+?)\s*$/)
         if (!m || lista.some(c => c.id === m[1])) continue
         const h = ultimo.get(m[1])
         lista.push({
@@ -125,7 +125,7 @@ function correr(comando: string, env: Record<string, string>) {
     const linea = (texto: string) => {
         e.lineas.push(texto)
         if (e.lineas.length > 5000) e.lineas.splice(0, 1000)
-        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+) ·/)
+        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+[A-Z]?) ·/)
         if (inicio) e.actual = inicio[1]
         const fin = texto.match(/📋 Estado: (PASADO|CON ERROR|NO EVALUADO|NO REPRODUCIDO)/)
         if (fin) { e.hechos++; e.conteo[fin[1] as keyof Ejecucion['conteo']]++ }

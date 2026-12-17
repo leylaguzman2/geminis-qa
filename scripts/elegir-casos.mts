@@ -23,7 +23,7 @@ function listarCasos(): Caso[] {
     const casos: Caso[] = []
     for (const linea of (r.stdout ?? '').split('\n')) {
         // "... › SAS-RAZ-01 · Cree su SAS · Razonamiento · Reparto de acciones"
-        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+) · (.+?) · (.+?) · (.+?)\s*$/)
+        const m = linea.match(/› ([A-Z]+-[A-Z]+-\d+[A-Z]?) · (.+?) · (.+?) · (.+?)\s*$/)
         if (m) casos.push({ id: m[1], agente: m[2], categoria: m[3], titulo: m[4] })
     }
     return casos
