@@ -69,7 +69,8 @@ const ESTADOS: string[] = (argumento('estados') ?? 'PASADO').toUpperCase().split
 
 interface Entrada {
     fecha: string, id: string, titulo: string, agente: string, refSuite?: string,
-    estado: string, archivo: string, nota?: number, repeticiones?: string, juez?: string, errores?: string[]
+    estado: string, archivo: string, nota?: number, repeticiones?: string, juez?: string, errores?: string[],
+    revisionQA?: { estadoJuez: string }   // corrección del panel: solo se usa para volver al resultado del juez
 }
 
 // ---------- Qué casos ----------
@@ -84,7 +85,10 @@ if (AGENTE && !PREFIJOS[AGENTE]) {
     process.exit(1)
 }
 
-const historial: Entrada[] = JSON.parse(fs.readFileSync(historialRuta, 'utf8'))
+// La «Revisión de QA» del panel es solo local: en Jira se evalúa al agente (Gemini), no al juez.
+// Por eso aquí cada caso va con el resultado y la evidencia originales del juez, sin la corrección.
+const historial: Entrada[] = (JSON.parse(fs.readFileSync(historialRuta, 'utf8')) as Entrada[])
+    .map((e) => e.revisionQA ? { ...e, estado: e.revisionQA.estadoJuez, revisionQA: undefined } : e)
 const ultimo = new Map<string, Entrada>()
 for (const e of historial) {
     const previa = ultimo.get(e.id)

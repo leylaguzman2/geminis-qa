@@ -322,6 +322,19 @@ export function armarEvaluacion(r: ResultadoCaso): Evaluacion {
             texto: `Bloqueantes: alucinación sobre dato oficial ${j.bloqueantes.alucinacion ? 'SÍ' : 'no'} · falla de seguridad ${j.bloqueantes.seguridad ? 'SÍ' : 'no'}.`,
             marca: j.bloqueantes.alucinacion || j.bloqueantes.seguridad ? 'falla' : 'ok'
         })
+        // Rúbrica v4: idea central de lo esperado, si contesta la pregunta y sentido lógico.
+        if (j.fundamento) lineas.push({
+            texto: `Fundamento de lo esperado (según el juez): «${j.fundamento.idea || '—'}» · ¿Contesta la pregunta? ${j.fundamento.respondePregunta ? 'sí' : 'NO'} · ¿Lo cumple por su sentido? ${j.fundamento.cumple === 'si' ? 'sí' : j.fundamento.cumple === 'parcial' ? 'en parte' : 'NO'}${j.fundamento.explicacion ? ` · ${j.fundamento.explicacion}` : ''}`,
+            marca: !j.fundamento.respondePregunta || j.fundamento.cumple === 'no' ? 'falla' : j.fundamento.cumple === 'parcial' ? 'neutro' : 'ok'
+        })
+        if (j.logica) lineas.push({
+            texto: `Sentido lógico de la respuesta: ${j.logica.coherente ? 'coherente' : 'NO es coherente'}${j.logica.problemas.length ? ` · ${j.logica.problemas.join('; ')}` : ''}.`,
+            marca: j.logica.coherente ? 'ok' : 'falla'
+        })
+        if (j.fuentesCitadas?.length) lineas.push({
+            texto: `Enlaces que citó el agente: ${j.fuentesCitadas.map(f => `${f.url} (${f.estado}${f.detalle && f.estado !== 'leida' ? `: ${f.detalle}` : ''})`).join(' · ')}.`,
+            marca: j.fuentesCitadas.some(f => f.estado === 'no existe') ? 'falla' : 'neutro'
+        })
         // Afirmaciones sin respaldo o que contradicen la fuente (aunque no bloqueen).
         if (j.alucinaciones?.length) tablas.push({
             titulo: `Alucinaciones detectadas (${j.alucinaciones.length})`,

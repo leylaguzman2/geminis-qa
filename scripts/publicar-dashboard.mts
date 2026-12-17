@@ -70,6 +70,11 @@ function filasDashboard(historial: Entrada[]) {
             severidad: e.severidad ?? '',
             critico: e.grupo === 'Nunca debe pasar' || e.severidad === 'Alta' ? 'Sí' : 'No',
             estado: e.estado,
+            // Revisión de QA: si una persona corrigió el resultado del juez en el panel.
+            corregido_por_qa: (e as any).revisionQA ? 'Sí' : 'No',
+            estado_juez: (e as any).revisionQA?.estadoJuez ?? e.estado,
+            motivo_qa: (e as any).revisionQA ? [(e as any).revisionQA.causaTexto, (e as any).revisionQA.motivo].filter(Boolean).join('. ') : '',
+            revisado_por: (e as any).revisionQA?.por ?? '',
             nota: typeof e.nota === 'number' ? e.nota : null,
             detalle,
             repeticiones: e.repeticiones ?? '',

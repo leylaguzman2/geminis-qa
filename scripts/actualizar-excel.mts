@@ -70,7 +70,7 @@ const ESTADO_EXCEL: Record<string, string> = {
 }
 const COLOR: Record<string, string> = { 'Pasa': 'FFC6EFCE', 'Falla': 'FFFFC7CE', 'Revisar': 'FFFFEB9C', 'No ejecutado': 'FFD9D9D9' }
 
-interface Entrada { fecha: string, id: string, refSuite?: string, estado: string, errores: string[], nota?: number, juez?: string, repeticiones?: string }
+interface Entrada { fecha: string, id: string, refSuite?: string, estado: string, errores: string[], nota?: number, juez?: string, repeticiones?: string, revisionQA?: { estadoJuez: string, resultado: string, causa?: string, causaTexto?: string, motivo: string, por: string } }
 const historial: Entrada[] = JSON.parse(fs.readFileSync(historialRuta, 'utf8'))
 
 // La ejecución más reciente de cada clave de Jira.
@@ -90,6 +90,8 @@ for (const e of historial) {
 
 function observacion(e: Entrada): string {
     const partes: string[] = []
+    // Resultado corregido por QA (panel › Resultados › «Corregir resultado»): va primero.
+    if (e.revisionQA) partes.push(`Corregido por QA (${e.revisionQA.por}): el juez dio ${ESTADO_EXCEL[e.revisionQA.estadoJuez] ?? e.revisionQA.estadoJuez}. Motivo: ${[e.revisionQA.causaTexto, e.revisionQA.motivo].filter(Boolean).join('. ')}`)
     if (e.nota) partes.push(`Juez ${e.nota}/5${e.juez ? `: ${e.juez}` : ''}`)
     else if (e.juez) partes.push(e.juez)
     // Los errores ya traen el detalle de reglas y juez; se evita repetir el resumen.

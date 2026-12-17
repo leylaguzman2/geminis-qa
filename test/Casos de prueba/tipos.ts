@@ -138,6 +138,9 @@ export interface TurnoEjecutado {
     segundos: number
     captura: string
     verificaciones: Verificacion[]
+    // Enlaces que el agente puso en su respuesta (sus «fuentes»). El juez consulta los
+    // oficiales (.gob.sv) para comprobar lo que el agente dice con ellos.
+    enlaces?: string[]
 }
 // Calificación del juez (otra IA que lee la conversación y la compara con
 // "esperado"). Cada criterio sale de partir "esperado" en exigencias sueltas,
@@ -205,7 +208,17 @@ export interface CalificacionJuez {
     simuladorDesviado?: boolean
     // Con qué fuente comparó el juez los datos del agente (JUEZ_FUENTE).
     fuenteUsada?: string
+    // Fundamento del resultado esperado (rúbrica v4): la idea central que debe quedar
+    // resuelta, si la respuesta contesta la pregunta que se hizo y si cumple esa idea
+    // por su sentido (no palabra por palabra).
+    fundamento?: FundamentoJuez
+    // Sentido lógico de la respuesta: si es coherente y qué problemas encontró el juez.
+    logica?: { coherente: boolean, problemas: string[] }
+    // Enlaces oficiales que citó el agente y que el juez consultó (con su resultado).
+    fuentesCitadas?: FuenteCitada[]
 }
+export interface FundamentoJuez { idea: string, respondePregunta: boolean, cumple: 'si' | 'parcial' | 'no', explicacion: string }
+export interface FuenteCitada { url: string, estado: 'leida' | 'no existe' | 'no se pudo leer' | 'no oficial', detalle?: string }
 
 // Rendimiento de una respuesta (smoke de conversación continua).
 //   segundos        → desde que se envía el mensaje hasta que la respuesta deja de cambiar

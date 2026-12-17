@@ -7,6 +7,7 @@ import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { migrarOpiniones } from '../lib/migrar-opiniones.mts'
+import { CAUSAS, NOMBRE_RESULTADO, deshacerRevision, registrarRevision, resumenRevisiones, clavesCausa, explicacionQA } from '../lib/revision-qa.mts'
 
 // Panel de ejecución (npm run panel)
 //
@@ -199,6 +200,25 @@ function guardarRegistro(e: Ejecucion) {
         propios.push({ inicio: e.inicio, fin: e.fin, usuario: e.usuario, titulo: e.titulo, agente: e.agente ?? '', comando: e.comando, total: e.total, conteo: e.conteo, detenida: !!e.detenida })
         fs.writeFileSync(archivoRegistro(), JSON.stringify(propios.slice(-500), null, 2))
     } catch (err) { console.log('⚠️  No se pudo guardar el historial del panel:', err) }
+}
+// Correcciones de QA del equipo: un archivo por persona en la carpeta compartida (como el historial).
+const archivoRevisiones = () => path.join(REGISTRO, `panel-revisiones-${USUARIO.replace(/[^\w.@-]/g, '_')}.json`)
+function guardarRevisionEquipo(registro: any) {
+    try {
+        fs.mkdirSync(REGISTRO, { recursive: true })
+        const propias = leerJson(archivoRevisiones(), [])
+        propias.push(registro)
+        fs.writeFileSync(archivoRevisiones(), JSON.stringify(propias.slice(-2000), null, 2))
+    } catch (err) { console.log('⚠️  No se pudo guardar la corrección en la carpeta del equipo:', err) }
+}
+function revisionesEquipo() {
+    if (!fs.existsSync(REGISTRO)) return []
+    // Por ejecución, la última acción (una corrección que después se deshizo no cuenta).
+    const todas = fs.readdirSync(REGISTRO).filter(f => /^panel-revisiones-.+\.json$/.test(f)).flatMap(f => leerJson(path.join(REGISTRO, f), []))
+        .sort((a: any, b: any) => String(a.fecha).localeCompare(b.fecha))
+    const ultima = new Map<string, any>()
+    for (const r of todas) ultima.set(`${r.id}|${r.ejecucion}`, r)
+    return [...ultima.values()].filter((r: any) => r.accion === 'corregir').sort((a: any, b: any) => String(b.fecha).localeCompare(a.fecha))
 }
 function historialEquipo() {
     if (!fs.existsSync(REGISTRO)) return []
@@ -485,7 +505,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-16d'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-17e'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -503,13 +523,32 @@ const servidor = http.createServer(async (req, res) => {
         }
         if (url.pathname === '/api/sincronizar') return responder(res, 200, await sincronizarJira())
         if (url.pathname === '/api/historial') return responder(res, 200, historialEquipo())
+        if (url.pathname === '/api/revisiones') {
+            // Correcciones de QA de todo el equipo (carpeta compartida) y, de esta computadora, cuántas
+            // ejecuciones calificó el juez por agente.
+            // enEsta: el Word/PDF de la revisión está en esta computadora (se puede abrir desde el panel).
+            const existe = (rel: string, ext: string) => !!rel && fs.existsSync(path.join(RESULTADOS, ...`${rel}${ext}`.split('/')))
+            const equipo = revisionesEquipo().map((r: any) => ({ ...r, enEsta: existe(r.archivo, '.pdf'), evidenciaEnEsta: existe(r.evidencia, '.pdf') }))
+            const porAgente: Record<string, { corregidas: number, causas: Record<string, number> }> = {}
+            for (const r of equipo) {
+                const a = porAgente[r.agente] ??= { corregidas: 0, causas: {} }
+                a.corregidas++; for (const c of clavesCausa(r.causa)) a.causas[c] = (a.causas[c] ?? 0) + 1
+            }
+            return responder(res, 200, { causas: CAUSAS, nombres: NOMBRE_RESULTADO, equipo: equipo.slice(0, 300), porAgente, local: resumenRevisiones(RESULTADOS), registro: REGISTRO })
+        }
         if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
         if (url.pathname === '/api/resultados') {
             // Lo que dejó en el historial la última ejecución (o los últimos 30 casos).
             const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
             const desde = ejecucion?.inicio ?? ''
-            const filas = (desde ? historial.filter(h => h.fecha >= desde) : historial.slice(-30)).reverse()
-            return responder(res, 200, filas.map(h => ({ id: h.id, titulo: h.titulo, agente: h.agente, jira: (h.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', estado: h.estado, nota: h.nota ?? null, repeticiones: h.repeticiones ?? '', motivo: (h.errores ?? [])[0] ?? '', archivo: h.archivo ?? '', fecha: h.fecha })))
+            let filas = (desde ? historial.filter(h => h.fecha >= desde) : historial.slice(-30)).reverse()
+            // ?todos: la última ejecución de cada caso en todo el historial (para la búsqueda).
+            if (url.searchParams.has('todos')) {
+                const ultimo = new Map<string, any>()
+                for (const h of historial) { const p = ultimo.get(h.id); if (!p || h.fecha >= p.fecha) ultimo.set(h.id, h) }
+                filas = [...ultimo.values()].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 2000)
+            }
+            return responder(res, 200, filas.map(h => ({ id: h.id, titulo: h.titulo, agente: h.agente, jira: (h.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', estado: h.estado, nota: h.nota ?? null, repeticiones: h.repeticiones ?? '', motivo: (h.errores ?? [])[0] ?? '', archivo: h.archivo ?? '', fecha: h.fecha, juez: h.juez ?? '', revisionQA: h.revisionQA ?? null })))
         }
         if (url.pathname === '/api/eventos') {
             res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
@@ -603,6 +642,29 @@ const servidor = http.createServer(async (req, res) => {
         }
 
         const d = await leerCuerpo(req)
+
+        if (url.pathname === '/api/revision-qa' || url.pathname === '/api/revision-qa/deshacer') {
+            // QA corrige (o deshace la corrección de) el resultado que dio el juez en una ejecución.
+            if (proceso) return responder(res, 409, { error: 'Hay una ejecución en curso: espere a que termine para corregir resultados (el reporte escribe el mismo historial).' })
+            try {
+                if (url.pathname.endsWith('/deshacer')) {
+                    const entrada = deshacerRevision(RESULTADOS, String(d.id), String(d.fecha), USUARIO)
+                    guardarRevisionEquipo({ accion: 'deshacer', id: entrada.id, agente: entrada.agente, ejecucion: entrada.fecha, por: USUARIO, fecha: new Date().toISOString() })
+                    cacheCasos = null
+                    console.log(`↩️  Corrección de QA deshecha: ${entrada.id} vuelve a ${entrada.estado} (resultado del juez)`)
+                    return responder(res, 200, { ok: true, entrada })
+                }
+                const r = await registrarRevision({
+                    carpeta: RESULTADOS, id: String(d.id), fecha: String(d.fecha), resultado: d.resultado, causa: String(d.causa ?? ''), motivo: String(d.motivo ?? ''),
+                    por: USUARIO, plantilla: process.env.PLANTILLA_REPORTE, elaboradoPor: process.env.QA_NOMBRE, pie: process.env.PIE_REPORTE
+                })
+                const q = r.entrada.revisionQA
+                if (q) guardarRevisionEquipo({ accion: 'corregir', id: r.entrada.id, titulo: r.entrada.titulo, agente: r.entrada.agente, jira: (r.entrada.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', ejecucion: r.entrada.fecha, nota: r.entrada.nota ?? null, juez: r.entrada.juez ?? '', estadoJuez: q.estadoJuez, resultado: q.resultado, causa: q.causa, causaTexto: q.causaTexto, motivo: q.motivo, explicacion: explicacionQA(q), archivo: q.archivo ?? '', evidencia: r.entrada.archivo ?? '', por: q.por, fecha: q.fecha })
+                cacheCasos = null
+                console.log(`✍️  ${r.entrada.id}: QA corrigió el resultado del juez (${NOMBRE_RESULTADO[q?.estadoJuez] ?? q?.estadoJuez} → ${NOMBRE_RESULTADO[q?.resultado] ?? q?.resultado}). ${r.archivos.map(a => path.basename(a)).join(', ')}${r.avisos.length ? ` · ⚠️ ${r.avisos.join(' · ')}` : ''}`)
+                return responder(res, 200, { ok: true, entrada: r.entrada, archivos: r.archivos.map(a => path.relative(RESULTADOS, a).split(path.sep).join('/')), avisos: r.avisos })
+            } catch (e: any) { return responder(res, 400, { error: e?.message ?? String(e) }) }
+        }
 
         if (url.pathname === '/api/generar/crear-te') {
             // Crea en Jira el Test Execution de un agente que no tiene (después de la confirmación).

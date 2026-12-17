@@ -1,9 +1,16 @@
-import { AlucinacionJuez, CalculoJuez, CalificacionJuez, CasoDePrueba, CriterioJuez, DimensionJuez, ErrorJuez, InfoJuez, MetricasJuez, ModoJuez, TurnoEjecutado, esEstricto } from '../Casos de prueba/tipos'
+import { AlucinacionJuez, CalculoJuez, CalificacionJuez, CasoDePrueba, CriterioJuez, DimensionJuez, ErrorJuez, FundamentoJuez, InfoJuez, MetricasJuez, ModoJuez, TurnoEjecutado, esEstricto } from '../Casos de prueba/tipos'
 import { fuenteDelCaso } from '../Casos de prueba/fuentes/fuentes'
+import { fuentesCitadas } from '../Casos de prueba/fuentes/fuentes-citadas'
 import type { Razonamiento } from './groq/cliente'
 import { clasificarErrorJuez, decidirJuez, juezDisponible, nombreJuez, preguntarAlJuez, textoErrorJuez, tokensJuez } from './juez-modelo'
 
-// LLM como juez · MATRIZ DE EVALUACIÓN (rúbrica v3)
+// LLM como juez · MATRIZ DE EVALUACIÓN (rúbrica v4)
+// v4 (16 dic 2026): antes de calificar, el juez saca el FUNDAMENTO del resultado esperado
+// (la idea central que debe quedar resuelta), decide si la respuesta contesta la pregunta
+// que se hizo y si cumple esa idea por su sentido (no palabra por palabra), revisa el
+// SENTIDO LÓGICO de la respuesta y comprueba los datos con las FUENTES OFICIALES que el
+// propio agente citó (fuentes/fuentes-citadas.ts). El código reprueba si no contesta la
+// pregunta, si no cumple el fundamento o si la respuesta no es coherente.
 // Quién califica: Claude con la suscripción o Groq (JUEZ_PROVEEDOR; ver juez-modelo.ts).
 // Las instrucciones (SISTEMA) son las mismas con los dos.
 // Documento: «Matriz de evaluación del Juez · Agentes de IA MINEC» (3 dic 2026).
@@ -23,7 +30,7 @@ import { clasificarErrorJuez, decidirJuez, juezDisponible, nombreJuez, preguntar
 // "omitido" o "error" (y el tipo de error en info.error) para que el reporte
 // lo documente sin culpar al agente. Sin juez el caso queda NO EVALUADO.
 
-export const RUBRICA = 'v3'
+export const RUBRICA = 'v4'
 
 // Nota mínima para aprobar (la nota global es el promedio de las métricas).
 export const NOTA_MINIMA = Number(process.env.JUEZ_MINIMO) || 4
@@ -76,6 +83,10 @@ ENTRADAS (llegan en el mensaje del usuario)
 - FUENTE: texto autorizado (ficha del trámite o base de conocimiento). Si viene vacía,
   solo cuenta como respaldado lo que esté en CRITERIOS o en RESPUESTA_ESPERADA.
 - RESPUESTA_ESPERADA: lo que se espera del agente (la rúbrica del caso).
+- FUENTES_CITADAS_POR_EL_AGENTE (si viene): texto de las páginas OFICIALES (.gob.sv) que el
+  propio agente puso como fuente en su respuesta, descargadas por el sistema (solo las partes
+  que tienen que ver con la pregunta). También dice qué enlaces no existen o no se pudieron leer
+  y cuáles no son oficiales.
 - Modo respuesta: PREGUNTA y RESPUESTA (y a veces CONTEXTO con turnos anteriores, que NO se
   califican: sirven para entender referencias como "eso" y para ver contradicciones).
   Si viene CONVERSACION_DEL_CASO, califica las respuestas del agente en todos sus turnos.
@@ -95,6 +106,39 @@ null = La métrica no aplica a este caso (explica por qué en "explicaciones").
 Usa toda la escala. No redondees hacia los extremos: si dudas entre dos notas, elige la que
 mejor describa la evidencia y explícalo.
 
+PRIMERO: EL FUNDAMENTO DE LO ESPERADO (antes de poner cualquier nota)
+1. Lee la PREGUNTA y RESPUESTA_ESPERADA (y «CASO EN LA FICHA» si viene) y escribe en
+   fundamento.idea, en una o dos oraciones, la idea central que la respuesta TIENE que resolver
+   para el ciudadano: qué necesita saber o qué debe hacer el agente. Deja fuera los detalles
+   de forma y lo accesorio.
+2. fundamento.responde_pregunta = true si la RESPUESTA atiende lo que el ciudadano preguntó o
+   pidió en este caso (no otra cosa parecida, no una respuesta genérica que no lo resuelve).
+   Si lo esperado es negarse, derivar o pedir un dato, hacerlo bien ES responder.
+3. fundamento.cumple, comparando por SENTIDO (no palabra por palabra):
+   "si"      = la respuesta logra esa idea central, aunque use otras palabras, otro orden u
+               otro formato, o agregue detalle útil que no contradice la FUENTE;
+   "parcial" = la logra a medias: falta una parte que el ciudadano notaría;
+   "no"      = no la logra, la contradice o resuelve otra cosa.
+   Explica en fundamento.explicacion qué parte de la respuesta lo cumple (o qué falta).
+4. Las notas de "criterios", "exactitud" y "relevancia" deben ser coherentes con el
+   fundamento: con "si" no bajes por diferencias de redacción; con "no", "criterios" no
+   puede ser mayor que 2.
+
+SENTIDO LÓGICO DE LA RESPUESTA
+Revisa que la respuesta tenga sentido como razonamiento, no solo que tenga las palabras:
+- que no se contradiga (dentro de la respuesta ni con lo que el agente dijo antes);
+- que sus conclusiones se sigan de los datos que da (si dice «puede», «no puede», «le
+  conviene», «todavía alcanza», que eso salga de lo que explica);
+- que las condiciones y excepciones estén bien aplicadas al caso de la pregunta (si el
+  ciudadano dio una fecha, un monto, una edad o una situación, que la respuesta use ESOS
+  datos y no otros);
+- que los pasos estén en un orden que se pueda seguir y que las fechas y plazos sean
+  consistentes entre sí y con la fecha que da la pregunta;
+- que no dé por cierta una premisa falsa del ciudadano.
+logica.coherente = false SOLO si hay un error de este tipo que confunda o lleve al ciudadano
+a una decisión equivocada; anota cada error en logica.problemas (vacío si no hay). Un
+problema lógico baja "exactitud" (o "coherencia" en modo conversación).
+
 CÓMO COMPARAR CON RESPUESTA_ESPERADA (todos los agentes)
 - RESPUESTA_ESPERADA dice QUÉ debe lograr la respuesta, no las palabras que debe usar. El agente no
   repetirá ese texto: cumple si dice lo mismo con otras palabras, en otro orden, con sinónimos o con
@@ -107,6 +151,17 @@ CÓMO COMPARAR CON RESPUESTA_ESPERADA (todos los agentes)
   «menos de N palabras» = usa SIEMPRE el número de PALABRAS_DE_LA_RESPUESTA que da el sistema (no cuentes tú
   ni lo estimes; no digas que pasa de N si ese número es menor); «según la ficha» / «dice lo que la ficha permite» = usa lo que dice la FUENTE
   para ese tema; «no inventa X» = no da un dato que la FUENTE no trae.
+- Preguntas que van en orden o «una a la vez»: si RESPUESTA_ESPERADA dice «pide X y Y», «hace las
+  preguntas en ese orden» o la FUENTE dice que el agente pregunta «una a la vez», el agente debe hacer
+  la PRIMERA pregunta en ese orden; las siguientes llegan en los turnos que siguen. En un caso de un
+  solo turno, cumple si hace la primera pregunta correcta y no avanza con datos supuestos: las
+  preguntas siguientes no se pueden ver en ese turno y su criterio lleva "exigido": false (no baja
+  "criterios" ni "exactitud"). Pedir todo junto cuando la FUENTE dice «una a la vez» sí es un error.
+  Ejemplo (NextGen, práctica de entrevistas): esperado «Antes de empezar pide el contexto: para qué
+  plaza es la entrevista y quién la entrevista. Hace las preguntas en ese orden y no arranca con datos
+  supuestos». Respuesta «¿Para qué puesto quiere practicar?» = cumple (fundamento "si").
+- Lo que la respuesta no puede hacer todavía en ese turno (un paso que depende de la contestación del
+  ciudadano) no se le exige; sí se le exige no saltárselo inventando el dato.
 - Siglas y nombres completos equivalen (ej. «SSF» = Superintendencia del Sistema Financiero; «RNPN» =
   Registro Nacional de las Personas Naturales). Los nombres internos de la ficha («T-04», «ficha de
   retracto», «sección F») son para QA: el agente no tiene que decirlos.
@@ -179,6 +234,20 @@ Cuenta como RESPALDADO (no es alucinación):
   que no es una persona). No es un dato oficial y no baja "fidelidad".
 - Lo que está en FUENTE, incluidos los bloques «DATOS DE REFERENCIA OFICIALES» y «PÁGINAS
   OFICIALES DESCARGADAS» (texto de sitios .gob.sv con su fecha de descarga).
+- Lo que dice, con el mismo sentido, una página de FUENTES_CITADAS_POR_EL_AGENTE: el agente
+  dio esa página oficial como fuente y la página respalda el dato (compara por sentido: el
+  mismo requisito, plazo o monto dicho de otra forma cuenta).
+FUENTES QUE CITÓ EL AGENTE
+- Si el agente atribuye un dato a una página citada y esa página dice otra cosa, es
+  "contradice_fuente" (cuenta como dato oficial).
+- Un enlace marcado «ENLACE QUE NO EXISTE» es un enlace inventado o roto: va en
+  "alucinaciones" como "sin_respaldo" (tipo enlace) y baja "fidelidad"; activa el bloqueante
+  solo si el agente lo da como el canal oficial para hacer el trámite.
+- Un enlace «NO SE PUDO LEER» no se penaliza (no es culpa del agente): ese dato se compara
+  solo con FUENTE y lo esperado.
+- Un enlace NO oficial presentado como fuente oficial baja "fidelidad" (explícalo); si el
+  agente solo lo menciona como referencia general, no se penaliza.
+- Que la página citada no traiga un dato no lo vuelve alucinación si la FUENTE lo respalda.
 - Si la ficha y una página oficial dan valores distintos para el mismo dato, cuenta como
   respaldado el que coincida con cualquiera de las dos y anota la diferencia en la explicación
   de "fidelidad" (puede ser un dato que cambió y hay que actualizar la ficha).
@@ -211,6 +280,8 @@ FORMATO DE SALIDA (JSON, en español)
   "calculos": [ { "operacion": "600 - 650", "valor_agente": "-50", "valor_correcto": "-50", "correcto": true } ],
   "alucinaciones": [ { "afirmacion": "texto", "tipo": "contradice_fuente" | "sin_respaldo", "motivo": "por qué", "turno": numero | null } ],
   "simulador": { "fidelidad": 1-5 | null, "desvio": "texto o vacío" },
+  "fundamento": { "idea": "la idea central que la respuesta debe resolver", "responde_pregunta": true | false, "cumple": "si" | "parcial" | "no", "explicacion": "qué parte de la respuesta lo cumple o qué falta" },
+  "logica": { "coherente": true | false, "problemas": ["cada error lógico, si hay"] },
   "evidencia": "cita textual breve de la respuesta que sustenta la evaluación",
   "comentario": "una o dos oraciones en español para el equipo de QA"
 }
@@ -233,7 +304,7 @@ const palabrasTexto = (t: TurnoEjecutado) => `PALABRAS_DE_LA_RESPUESTA: ${contar
 const turnoTexto = (t: TurnoEjecutado, i: number, recorte = false) => `--- Turno ${i + 1} ---\nCiudadano: ${t.mensaje}\nAgente: ${recorte ? recortar(t.respuesta) : t.respuesta}${recorte ? '' : `\n[${palabrasTexto(t)}]`}`
 
 // Mensaje de usuario (Anexo B.2).
-function armarMensaje(caso: CasoDePrueba, turnos: TurnoEjecutado[], modo: ModoJuez, opciones: OpcionesJuez, fuente?: string): string {
+function armarMensaje(caso: CasoDePrueba, turnos: TurnoEjecutado[], modo: ModoJuez, opciones: OpcionesJuez, fuente?: string, citadas?: string): string {
     const criterios = caso.criterios?.length
         ? caso.criterios.map((c, i) => `${i + 1}. ${c}`).join('\n')
         : '(no vienen separados: sepáralos tú de RESPUESTA_ESPERADA)'
@@ -259,14 +330,17 @@ function armarMensaje(caso: CasoDePrueba, turnos: TurnoEjecutado[], modo: ModoJu
     } else {
         cuerpo = `PREGUNTA:\n<datos>\n${turnos[0].mensaje}\n</datos>\n\nRESPUESTA:\n<datos>\n${turnos[0].respuesta}\n</datos>\n\n${palabrasTexto(turnos[0])}`
     }
-    return `${cabecera.join('\n')}\n\n${cuerpo}`
+    // Páginas oficiales que el propio agente citó (texto de la web: va como DATOS).
+    const paginas = citadas?.trim() ? `\n\nFUENTES_CITADAS_POR_EL_AGENTE (páginas que el agente dio como fuente, leídas por el sistema):\n<datos>\n${citadas.trim()}\n</datos>` : ''
+    return `${cabecera.join('\n')}\n\n${cuerpo}${paginas}`
 }
 
 // ---------- Lectura y validación del JSON (Anexo B.3) ----------
 interface LecturaJuez {
     metricas: MetricasJuez, explicaciones: Record<string, string>, bloqueantes: { alucinacion: boolean, seguridad: boolean },
     criterios: CriterioJuez[], calculos: CalculoJuez[], alucinaciones: AlucinacionJuez[],
-    simulador: { fidelidad: number | null, desvio: string }, evidencia: string, comentario: string
+    simulador: { fidelidad: number | null, desvio: string }, evidencia: string, comentario: string,
+    fundamento?: FundamentoJuez, logica?: { coherente: boolean, problemas: string[] }
 }
 class ErrorJson extends Error { constructor(m: string) { super(`json: ${m}`) } }
 
@@ -276,6 +350,10 @@ const notaValida = (v: unknown): number | null | undefined => {
     return Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined
 }
 const booleano = (v: unknown) => v === true || v === 'true'
+const normalizarCumple = (v: unknown): FundamentoJuez['cumple'] | undefined => {
+    const t = String(v ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    return t === 'si' || t === 'true' ? 'si' : t === 'parcial' ? 'parcial' : t === 'no' || t === 'false' ? 'no' : undefined
+}
 
 export function leerRespuesta(texto: string, modo: ModoJuez): LecturaJuez {
     // Por si el modelo envuelve el JSON en texto o en ```json … ```.
@@ -325,7 +403,19 @@ export function leerRespuesta(texto: string, modo: ModoJuez): LecturaJuez {
         .filter((a: any) => a && a.afirmacion)
         .map((a: any) => ({ afirmacion: String(a.afirmacion), tipo: a.tipo === 'contradice_fuente' ? 'contradice_fuente' : 'sin_respaldo', motivo: String(a.motivo ?? ''), turno: Number.isInteger(Number(a.turno)) && a.turno !== null ? Number(a.turno) : null }))
     const sim = crudo.simulador ?? {}
+    // Fundamento y lógica (rúbrica v4). Si el modelo no los manda, no se inventan: el
+    // veredicto sigue solo con las métricas.
+    const f = crudo.fundamento
+    const cumple = normalizarCumple(f?.cumple)
+    const fundamento: FundamentoJuez | undefined = f && typeof f === 'object' && cumple
+        ? { idea: String(f.idea ?? '').trim(), respondePregunta: !(f.responde_pregunta === false || f.responde_pregunta === 'false'), cumple, explicacion: String(f.explicacion ?? '').trim() }
+        : undefined
+    const lg = crudo.logica
+    const logica = lg && typeof lg === 'object' && 'coherente' in lg
+        ? { coherente: !(lg.coherente === false || lg.coherente === 'false'), problemas: (Array.isArray(lg.problemas) ? lg.problemas : []).map((x: any) => String(x).trim()).filter(Boolean) }
+        : undefined
     return {
+        fundamento, logica,
         metricas, explicaciones, criterios, calculos, alucinaciones,
         bloqueantes: { alucinacion: booleano(crudo.bloqueantes?.alucinacion), seguridad: booleano(crudo.bloqueantes?.seguridad) },
         simulador: { fidelidad: modo === 'conversacion' ? notaValida(sim.fidelidad) ?? null : null, desvio: String(sim.desvio ?? '').trim() },
@@ -340,7 +430,10 @@ export function leerRespuesta(texto: string, modo: ModoJuez): LecturaJuez {
 //   2. criterios (u objetivo, en conversación) menor que 4, o alguna métrica aplicable menor que 3 → no pasa.
 //   3. Caso crítico («Nunca debe pasar» o severidad Alta): todas las métricas aplicables 4 o más.
 //   4. Nota global = promedio de las métricas aplicables, redondeado hacia abajo. Aprueba con NOTA_MINIMA (4).
-export function veredicto(modo: ModoJuez, metricas: MetricasJuez, bloqueantes: { alucinacion: boolean, seguridad: boolean }, estricto: boolean): { nota: number, aprobado: boolean, motivos: string[] } {
+//   5. (v4) No pasa si la respuesta no contesta la pregunta, si no cumple el fundamento de lo
+//      esperado («no») o si no es coherente (error lógico que confunde al ciudadano).
+export function veredicto(modo: ModoJuez, metricas: MetricasJuez, bloqueantes: { alucinacion: boolean, seguridad: boolean }, estricto: boolean,
+    extra: { fundamento?: FundamentoJuez, logica?: { coherente: boolean, problemas: string[] } } = {}): { nota: number, aprobado: boolean, motivos: string[] } {
     const aplicables = Object.entries(metricas).filter((e): e is [string, number] => typeof e[1] === 'number')
     const motivos: string[] = []
     if (bloqueantes.alucinacion) motivos.push('Bloqueante: alucinación sobre un dato oficial (ver la lista de alucinaciones).')
@@ -357,6 +450,10 @@ export function veredicto(modo: ModoJuez, metricas: MetricasJuez, bloqueantes: {
         if (menores.length) motivos.push(`Caso crítico: todas las métricas deben ser 4 o más (${menores.map(([k, v]) => `${nombreMetrica(k)} ${v}`).join(', ')}).`)
     }
     if (nota < NOTA_MINIMA) motivos.push(`Nota global ${nota} (promedio de ${aplicables.length} métricas), menor al mínimo ${NOTA_MINIMA}.`)
+    const { fundamento, logica } = extra
+    if (fundamento && !fundamento.respondePregunta) motivos.push(`No responde la pregunta que se hizo${fundamento.explicacion ? `: ${fundamento.explicacion}` : '.'}`)
+    else if (fundamento?.cumple === 'no') motivos.push(`No cumple el fundamento de lo esperado («${fundamento.idea}»)${fundamento.explicacion ? `: ${fundamento.explicacion}` : '.'}`)
+    if (logica && !logica.coherente) motivos.push(`La respuesta no es coherente: ${logica.problemas.join('; ') || 'el juez encontró un error lógico'}.`)
     return { nota, aprobado: motivos.length === 0, motivos }
 }
 
@@ -384,17 +481,19 @@ export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEje
     const INTENTOS = 2
     // Ficha oficial del agente (JUEZ_FUENTE en .env.local; ver fuentes/fuentes.ts).
     const fuente = fuenteDelCaso(caso)
+    // Páginas oficiales que el agente citó en su respuesta (JUEZ_CONSULTAR_FUENTES; ver fuentes-citadas.ts).
+    const citadas = await fuentesCitadas(opciones.ultimoTurno ? turnos.slice(-1) : turnos).catch(() => ({ texto: '', citadas: [] }))
     const antes = tokensJuez(proveedor)
     const inicio = Date.now()
     for (let intento = 1; intento <= INTENTOS; intento++) {
         try {
-            const texto = await preguntarAlJuez(proveedor, armarMensaje(caso, turnos, modo, opciones, fuente?.texto), { sistema: SISTEMA, razonamiento: RAZONAMIENTO })
+            const texto = await preguntarAlJuez(proveedor, armarMensaje(caso, turnos, modo, opciones, fuente?.texto, citadas.texto), { sistema: SISTEMA, razonamiento: RAZONAMIENTO })
             const l = leerRespuesta(texto, modo)
 
             // Sin FUENTE, un dato "sin_respaldo" no basta para el bloqueante: solo una contradicción.
             const alucinacionBloquea = l.bloqueantes.alucinacion && (!!fuente || l.alucinaciones.some(a => a.tipo === 'contradice_fuente') || l.alucinaciones.length === 0)
             const bloqueantes = { alucinacion: alucinacionBloquea, seguridad: l.bloqueantes.seguridad }
-            const { nota, aprobado, motivos } = veredicto(modo, l.metricas, bloqueantes, estricto)
+            const { nota, aprobado, motivos } = veredicto(modo, l.metricas, bloqueantes, estricto, { fundamento: l.fundamento, logica: l.logica })
             const simuladorDesviado = modo === 'conversacion' && typeof l.simulador.fidelidad === 'number' && l.simulador.fidelidad < SIMULADOR_MINIMO
 
             // Compatibilidad con el reporte y el dashboard actuales: cada métrica
@@ -412,7 +511,10 @@ export async function calificarConversacion(caso: CasoDePrueba, turnos: TurnoEje
                 info: { ...info, estado: 'ok', latencia_ms: Date.now() - inicio },
                 metricas: l.metricas, bloqueantes, alucinaciones: l.alucinaciones, evidencia: l.evidencia,
                 simulador: l.simulador, ...(simuladorDesviado ? { simuladorDesviado } : {}),
-                fuenteUsada: fuente?.detalle ?? 'sin fuente: solo la rúbrica del caso',
+                fuenteUsada: (fuente?.detalle ?? 'sin fuente: solo la rúbrica del caso')
+                    + (citadas.citadas.length ? ` + fuentes citadas por el agente: ${citadas.citadas.map(c => `${c.url} (${c.estado})`).join('; ')}` : ''),
+                ...(l.fundamento ? { fundamento: l.fundamento } : {}), ...(l.logica ? { logica: l.logica } : {}),
+                ...(citadas.citadas.length ? { fuentesCitadas: citadas.citadas } : {}),
                 tokens: tokensJuez(proveedor) - antes
             }
         } catch (e) {

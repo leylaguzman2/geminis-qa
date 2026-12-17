@@ -49,7 +49,9 @@ function fichasGuardadas(): FichaGuardada[] {
 export function fichaDelAgente(nombre: string): FichaGuardada | undefined {
     const guardada = fichasGuardadas().find(f => f.agente === nombre)
     const extracto = FICHAS.find(f => f.agente === nombre)
-    if (guardada && extracto) return { ...guardada, temas: { ...extracto.temas, ...guardada.temas }, casos: { ...extracto.casos, ...guardada.casos }, palabras: extracto.palabras }
+    // Un tema de la ficha guardada que solo trae su título (la tabla no se leyó) no reemplaza al del extracto.
+    const temasGuardados = guardada ? Object.fromEntries(Object.entries(guardada.temas).filter(([, t]) => t.length > 40)) : {}
+    if (guardada && extracto) return { ...guardada, temas: { ...extracto.temas, ...temasGuardados }, casos: { ...extracto.casos, ...guardada.casos }, palabras: extracto.palabras }
     return guardada ?? extracto
 }
 

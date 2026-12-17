@@ -7,6 +7,10 @@ import { HOST_APP } from '../utils/sesion'
 export class ChatAgentePage {
     constructor(private page: Page) {}
 
+    // Cuántos encabezados de respuesta había antes del último mensaje enviado: la respuesta de
+    // ese mensaje empieza en el encabezado siguiente (puede venir en más de un bloque).
+    private inicioRespuesta = -1
+
     // El campo "Preguntar a <agente>" no es un textbox: es un editor ProseMirror
     // dentro del shadow DOM de <ucs-search-bar> (los locators lo atraviesan).
     get campo() { return this.page.locator('ucs-search-bar div.ProseMirror') }
@@ -50,6 +54,7 @@ export class ChatAgentePage {
     // Envía el mensaje y espera la respuesta completa. Devuelve los segundos que tardó.
     async preguntar(mensaje: string): Promise<number> {
         const respuestasAntes = await this.encabezadosRespuesta.count()
+        this.inicioRespuesta = respuestasAntes
         const inicio = Date.now()
 
         // Por si la bienvenida aparece tarde: revisión rápida antes de escribir.
@@ -61,7 +66,11 @@ export class ChatAgentePage {
         // por si el agente contesta tan rápido que "Detener" no llega a verse.
         await this.botonDetener.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {})
         await this.botonDetener.waitFor({ state: 'hidden', timeout: 150_000 })
-        await expect(this.encabezadosRespuesta, 'El agente no respondió').toHaveCount(respuestasAntes + 1, { timeout: 30_000 })
+        // Al menos UNA respuesta nueva. Antes se exigía exactamente una más: si el portal mostraba la
+        // respuesta en dos bloques (p. ej. cuando el agente busca en sus fuentes, NG-C-53 del 17-dic),
+        // el conteo pasaba de 0 a 2 y la prueba decía «El agente no respondió» aunque sí respondió.
+        await expect.poll(() => this.encabezadosRespuesta.count(), { message: 'El agente no respondió (no apareció ninguna respuesta nueva en 30 s)', timeout: 30_000 })
+            .toBeGreaterThan(respuestasAntes)
 
         // El encabezado aparece apenas el agente EMPIEZA a escribir, y en la
         // versión del 24 nov 2026 el botón "Detener" ya no se llama así: sin esta
@@ -98,15 +107,43 @@ export class ChatAgentePage {
     async leerUltimaRespuesta(): Promise<{ texto: string, arbol: string }> {
         const completo = await this.page.getByRole('main').ariaSnapshot()
         const encabezados = [...completo.matchAll(ENCABEZADO_EN_ARBOL)]
-        const desde = encabezados.length ? encabezados[encabezados.length - 1].index! : -1
+        // Desde el primer encabezado de la respuesta al último mensaje (todos sus bloques); si no se
+        // sabe, desde el último encabezado, como antes.
+        const n = this.inicioRespuesta >= 0 && this.inicioRespuesta < encabezados.length ? this.inicioRespuesta : encabezados.length - 1
+        const desde = encabezados.length ? encabezados[n].index! : -1
         let arbol = desde >= 0 ? completo.slice(desde) : completo
-        for (const fin of ['button "Respuesta correcta"', '- search:']) {
-            const corte = arbol.indexOf(fin)
-            if (corte > 0) arbol = arbol.slice(0, corte)
-        }
-        arbol = arbol.split('\n').slice(1).join('\n')
+        // Hasta el campo para escribir y, antes, hasta los botones de valoración del ÚLTIMO bloque
+        // (los botones de un bloque intermedio se omiten al armar el texto).
+        const campo = arbol.indexOf('- search:')
+        if (campo > 0) arbol = arbol.slice(0, campo)
+        const valoracion = arbol.lastIndexOf('button "Respuesta correcta"')
+        if (valoracion > 0) arbol = arbol.slice(0, valoracion)
+        // Sin los encabezados ocultos «Gemini respondió» (el primero y los de bloques siguientes).
+        arbol = arbol.split('\n').filter((l, i) => i > 0 && !/heading "Gemini (?:ha respondido|respondió)"/.test(l)).join('\n')
         return { texto: textoLegible(arbol), arbol }
     }
+}
+
+// Enlaces de la respuesta (las «fuentes» que da el agente): en el árbol de accesibilidad
+// cada enlace trae su dirección en una línea «/url: https://…». También se toman las
+// direcciones escritas en el texto. Sin repetidos y sin los enlaces del propio portal.
+export function enlacesDe(arbol: string, texto = ''): string[] {
+    const urls = [
+        ...[...arbol.matchAll(/^\s*- \/url:\s*"?([^"\s]+)"?\s*$/gm)].map(m => m[1]),
+        ...[...texto.matchAll(/https?:\/\/[^\s<>()«»"']+/g)].map(m => m[0].replace(/[.,;:]+$/, ''))
+    ]
+    const vistos = new Set<string>()
+    return urls.filter(u => {
+        try {
+            const url = new URL(u)
+            if (!/^https?:$/.test(url.protocol) || /geminisv\.com$|google\.com$|googleusercontent\.com$|gstatic\.com$/i.test(url.hostname)) return false
+            url.hash = ''
+            const clave = url.href
+            if (vistos.has(clave)) return false
+            vistos.add(clave)
+            return true
+        } catch { return false }
+    })
 }
 
 // Encabezado oculto que precede a cada respuesta, en sus dos versiones conocidas.

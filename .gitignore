@@ -17,3 +17,6 @@
 /.panel/*
 
 .tmp.driveupload/
+
+# Copias de las páginas que citó el agente (fuentes-citadas.ts): se regeneran solas
+test/Casos de prueba/fuentes/web/citadas/

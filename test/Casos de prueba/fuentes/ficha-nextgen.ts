@@ -33,5 +33,15 @@ MENSAJE DE INICIO (propuesto): se presenta como Next Gen, asistente del Gobierno
         'C-07': ['T-01'], 'C-08': ['T-04'], 'C-09': ['T-05'], 'C-10': ['T-01'], 'C-12': ['T-06'], 'C-16': ['T-01'],
         'C-17': ['T-02'], 'C-18': ['T-01'], 'C-19': ['T-01'], 'C-22': ['T-01'], 'C-23': ['T-02'], 'C-24': ['T-05'],
         'C-26': ['T-01'], 'C-28': ['T-04'], 'C-29': ['T-01'], 'C-30': ['T-01'], 'C-31': ['T-01']
+    },
+    // Último recurso (casos que no están arriba, como C-52 «Quiero practicar una entrevista»):
+    // tema según las palabras del mensaje, el título o el resultado esperado.
+    palabras: {
+        'T-01': /ofertas? de (empleo|trabajo)|ofertas?|busco (trabajo|empleo)|trabajos? (hay|de medio tiempo)|vacante|postul/i,
+        'T-02': /cv|curr[ií]cul|hoja de vida/i,
+        'T-03': /entrevist/i,
+        'T-04': /cursos?|certificaci|capacitaci|inscr[ií]b/i,
+        'T-05': /becas?/i,
+        'T-06': /dinero|ahorr|presupuesto|gastos?|finanzas/i
     }
 }

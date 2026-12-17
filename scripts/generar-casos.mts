@@ -3,7 +3,7 @@ import JSZip from 'jszip'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
-import { guardarFichaJuez } from './lib/ficha-juez.mts'
+import { guardarFichaJuez, textoPdfOrdenado } from './lib/ficha-juez.mts'
 import { casosDeSeccionF, seccionF } from './lib/seccion-f.mts'
 import { migrarOpiniones } from './lib/migrar-opiniones.mts'
 import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaude } from './lib/claude-cliente.mts'
@@ -686,7 +686,9 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     const ficha = await leerDocumento(rutaFicha)
     if (ficha.replace(/\[pág\. \d+\]/g, '').trim().length < 100) salir('La ficha casi no tiene texto. Si es un PDF escaneado (imagen), exporte una versión con texto.')
     // La ficha adjunta queda como FUENTE del juez de este agente (reemplaza a la anterior).
-    const fichaJuez = guardarFichaJuez(ficha, { clave, agente: agente.nombre, documento: nombreFicha })
+    // En PDF, la sección E (temas) se lee también en orden de lectura (ver textoPdfOrdenado).
+    const textoOrdenado = /\.pdf$/i.test(rutaFicha) ? await textoPdfOrdenado(rutaFicha).then(normalizar).catch(() => undefined) : undefined
+    const fichaJuez = guardarFichaJuez(ficha, { clave, agente: agente.nombre, documento: nombreFicha, textoOrdenado })
     console.log(fichaJuez ? `   📗 Guardada como fuente del juez de ${agente.nombre}: ${fichaJuez}` : '   (no tiene la estructura de una ficha del piloto: no se guarda como fuente del juez)')
     // Sección F (casos de prueba): se lee aparte, caso por caso. El resto de la ficha va en trozos
     // (con solape, por si no hay sección F y los casos sugeridos están en otra parte).

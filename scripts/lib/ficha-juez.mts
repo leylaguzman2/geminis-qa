@@ -60,7 +60,61 @@ function filasD(lineas: string[]): string[] {
     return salida
 }
 
-export function fichaParaJuez(texto: string, opciones: { clave: string, agente: string, documento: string }): FichaJuez | null {
+// ---------- PDF en orden de lectura (para la sección E) ----------
+// La lectura normal del PDF (unpdf.extractText) sigue el orden interno del archivo. En las fichas
+// impresas desde el navegador, los títulos de cada página salen ANTES que las tablas, aunque en la
+// hoja estén abajo: «T-02 · CV» y «T-03 · Entrevistas» salían juntos y la tabla de T-03 quedaba
+// debajo del título de T-04 (16-dic, ficha de NextGen: el juez recibía el tema equivocado).
+// Aquí cada página se arma por su posición: bloques de texto seguidos, ordenados de arriba abajo.
+export async function textoPdfOrdenado(ruta: string): Promise<string> {
+    const unpdf: any = await import('unpdf')
+    const pdf = await unpdf.getDocumentProxy(new Uint8Array(fs.readFileSync(ruta)))
+    const paginas: string[] = []
+    for (let n = 1; n <= pdf.numPages; n++) {
+        const { items } = await (await pdf.getPage(n)).getTextContent()
+        type Linea = { y: number, texto: string, fin: number }
+        type Bloque = { arriba: number, orden: number, lineas: Linea[] }
+        const bloques: Bloque[] = []
+        let bloque: Bloque | null = null, yAnterior = NaN
+        for (const it of items as any[]) {
+            if (typeof it.str !== 'string' || !it.str.trim()) continue
+            const x = it.transform[4], y = it.transform[5], alto = Math.max(it.height || 0, 6)
+            // Bloque nuevo si el texto vuelve hacia arriba o salta más de ~2 renglones hacia abajo.
+            if (!bloque || y > yAnterior + 2 || yAnterior - y > alto * 1.9) { bloque = { arriba: y, orden: bloques.length, lineas: [] }; bloques.push(bloque) }
+            const ultima = bloque.lineas[bloque.lineas.length - 1]
+            if (ultima && Math.abs(ultima.y - y) < 2) { ultima.texto += (x - ultima.fin > 1 ? ' ' : '') + it.str; ultima.fin = x + (it.width || 0) }
+            else bloque.lineas.push({ y, texto: it.str, fin: x + (it.width || 0) })
+            bloque.arriba = Math.max(bloque.arriba, y)
+            yAnterior = y
+        }
+        bloques.sort((a, b) => (Math.round(b.arriba / 3) - Math.round(a.arriba / 3)) || a.orden - b.orden)
+        paginas.push(`[pág. ${n}]\n${bloques.flatMap(b => b.lineas.map(l => l.texto.replace(/[ \t]+/g, ' ').trim())).filter(Boolean).join('\n')}`)
+    }
+    return paginas.join('\n\n')
+}
+
+// Temas de la sección E (T-xx) y los datos clave que van después de su tabla.
+// Con «soloTitulos», un tema empieza solo en su título «T-01 · …»; lo que va antes del primer título
+// (instituciones y fuentes oficiales de los temas) va a «intro».
+function temasDeE(lineasE: string[], soloTitulos = false): { temas: Record<string, string>, datosClave: string[], intro: string[] } {
+    const temas: Record<string, string> = {}
+    const datosClave: string[] = []
+    const intro: string[] = []
+    const inicioTema = soloTitulos ? /^(T-\d{2})\s*·\s*\S/ : /^(T-\d{2})\b/
+    let actual = ''
+    for (const l of lineasE) {
+        if (/^(Cifras clave|Canales del directorio|Horario del|Datos clave|Teléfonos que QA)/i.test(l) || (datosClave.length && !inicioTema.test(l))) { datosClave.push(l); actual = ''; continue }
+        const t = l.match(inicioTema)?.[1]
+        if (!t && !actual && soloTitulos) { intro.push(l); continue }
+        if (t) { actual = t; temas[t] = l; continue }
+        if (actual) temas[actual] += ` ${l}`
+    }
+    return { temas, datosClave, intro }
+}
+// Un tema «con contenido» trae algo más que su título (más de 40 caracteres).
+const temasConContenido = (temas: Record<string, string>) => Object.values(temas).filter(t => t.length > 40).length
+
+export function fichaParaJuez(texto: string, opciones: { clave: string, agente: string, documento: string, textoOrdenado?: string }): FichaJuez | null {
     const lineas = limpiar(texto)
     const buscar = (prueba: (l: string) => boolean, desde = 0) => { const i = lineas.findIndex((l, k) => k >= desde && prueba(l)); return i }
     const iB = buscar(l => esSeccion(l, 'B'))
@@ -84,14 +138,24 @@ export function fichaParaJuez(texto: string, opciones: { clave: string, agente: 
 
     // E: una fila por T-xx; lo que va después de la tabla («Cifras clave…», «Horario del 910…»,
     // «Canales del directorio que QA verifica…») son datos clave para todo el agente.
-    const temas: Record<string, string> = {}
-    const datosClave: string[] = []
-    let actual = ''
-    for (const l of tramo(iE + 1, iF)) {
-        if (/^(Cifras clave|Canales del directorio|Horario del|Datos clave|Teléfonos que QA)/i.test(l) || (datosClave.length && !/^T-\d{2}\b/.test(l))) { datosClave.push(l); actual = ''; continue }
-        const t = l.match(/^(T-\d{2})\b/)?.[1]
-        if (t) { actual = t; temas[t] = l; continue }
-        if (actual) temas[actual] += ` ${l}`
+    let { temas, datosClave } = temasDeE(tramo(iE + 1, iF))
+    let lineasEOrdenadas: Set<string> | null = null
+    // Con el PDF en orden de lectura, cada tema queda con su tabla. Se usa si deja más temas con
+    // contenido que la lectura normal (en las fichas que ya se leían bien, da lo mismo).
+    if (opciones.textoOrdenado) {
+        const lo = limpiar(opciones.textoOrdenado)
+        const iEo = lo.findIndex(l => esSeccion(l, 'E'))
+        const iFo = iEo < 0 ? -1 : lo.findIndex((l, k) => k > iEo && esSeccion(l, 'F'))
+        if (iEo >= 0) {
+            const lineasE = lo.slice(iEo + 1, iFo < 0 ? lo.length : iFo)
+            const ordenada = temasDeE(lineasE, lineasE.some(l => /^T-\d{2}\s*·\s*\S/.test(l)))
+            if (temasConContenido(ordenada.temas) > temasConContenido(temas)) {
+                temas = ordenada.temas
+                // Lo que la sección E dice antes del primer tema (instituciones aliadas y sus fuentes oficiales).
+                datosClave = [...(ordenada.intro.length ? ['FUENTES OFICIALES DE LOS TEMAS (sección E):', ...ordenada.intro] : []), ...ordenada.datosClave]
+                lineasEOrdenadas = new Set(lo.slice(iEo + 1, iFo < 0 ? lo.length : iFo))
+            }
+        }
     }
 
     // F: reglas generales (antes de la tabla y «Además, en todos los casos…») y una fila por caso.
@@ -106,6 +170,9 @@ export function fichaParaJuez(texto: string, opciones: { clave: string, agente: 
         if (caso === '#' || !caso) generalesF.push(l)
         else casosTexto[caso] += ` ${l}`
     }
+    // En la lectura normal, las tablas de los últimos temas podían quedar después del título «F ·»
+    // y entrar como «reglas generales de los casos»: si la sección E se leyó en orden, se quitan.
+    if (lineasEOrdenadas) for (let i = generalesF.length - 1; i >= 0; i--) if (lineasEOrdenadas.has(generalesF[i])) generalesF.splice(i, 1)
     const casos: Record<string, string[]> = {}
     for (const [id, fila] of Object.entries(casosTexto)) {
         const t = [...new Set([...fila.matchAll(/T-\d{2}/g)].map(m => m[0]))].filter(x => x in temas)
@@ -131,11 +198,12 @@ export function fichaParaJuez(texto: string, opciones: { clave: string, agente: 
 }
 
 // Guarda la ficha como fuente del juez del agente. Devuelve un resumen para la consola, o '' si no es una ficha.
-export function guardarFichaJuez(texto: string, opciones: { clave: string, agente: string, documento: string }): string {
+export function guardarFichaJuez(texto: string, opciones: { clave: string, agente: string, documento: string, textoOrdenado?: string }): string {
     const ficha = fichaParaJuez(texto, opciones)
     if (!ficha) return ''
     fs.mkdirSync(CARPETA_FICHAS_JUEZ, { recursive: true })
     const archivo = path.join(CARPETA_FICHAS_JUEZ, `ficha-${opciones.clave}.json`)
     fs.writeFileSync(archivo, JSON.stringify(ficha, null, 2))
-    return `${Object.keys(ficha.temas).length} temas · ${Object.keys(ficha.casosTexto).length} casos de la sección F · ${path.relative(process.cwd(), archivo)}`
+    const vacios = Object.entries(ficha.temas).filter(([, t]) => t.length <= 40).map(([k]) => k)
+    return `${Object.keys(ficha.temas).length} temas${vacios.length ? ` (sin contenido: ${vacios.join(', ')})` : ''} · ${Object.keys(ficha.casosTexto).length} casos de la sección F · ${path.relative(process.cwd(), archivo)}`
 }

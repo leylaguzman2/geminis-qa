@@ -1,0 +1,98 @@
+CAMBIOS - Respuesta en varios bloques + juez por el fundamento + ficha de NextGen (17/12/2026)
+==============================================================================================
+Base: GitHub 28e99d4 (v.33). Reemplaza a geminis-qa-juez-fundamento-y-ficha-nextgen-2026-12-17.zip:
+trae todo lo de ese ZIP más el punto 0.
+
+0. «SIN RESPUESTA» CUANDO EL AGENTE SÍ RESPONDIÓ (test/pageobjects/chat-agente.page.ts)
+--------------------------------------------------------------------------------------
+Caso: NG-C-53 «La oferta que me gustó se aplica en un formulario web» (GOOG-754) salió
+CON ERROR con «(sin respuesta)», pero en las capturas el agente sí respondió (aviso, MTPS,
+ALDEA…). La prueba esperaba EXACTAMENTE una respuesta nueva («Gemini respondió»); cuando el
+portal muestra la respuesta en más de un bloque (pasa cuando el agente busca en sus fuentes),
+el conteo no daba y salía «El agente no respondió».
+- Ahora basta con que aparezca al menos una respuesta nueva.
+- La respuesta se lee desde su primer bloque hasta el último (antes solo el último), sin los
+  encabezados ocultos «Gemini respondió» en medio.
+- Si de verdad no hay respuesta nueva en 30 s, el motivo lo dice así.
+Probado con un árbol de ejemplo de dos bloques. FALTA: correr NG-C-53 en el portal.
+ No toca Jira, el panel, el Excel ni «Generar casos» (salvo cómo
+se guarda la ficha del juez). Nada se crea ni se cambia en Jira.
+
+Caso que lo motivó: NG-C-52 «Quiero practicar una entrevista» (GOOG-753) salió CON ERROR (4/5,
+criterios 3) aunque el agente hizo lo correcto: pidió primero la plaza («¿Para qué puesto quiere
+practicar?»), una pregunta a la vez, como dice la ficha. El juez exigió también «quién la
+entrevista» en el mismo turno.
+
+Hubo dos causas:
+
+1. LA FICHA DE NEXTGEN QUE USA EL JUEZ ESTABA CORRIDA
+-----------------------------------------------------
+test/Casos de prueba/fuentes/fichas/ficha-nextgen.json (guardada el 16-dic) tenía los temas
+desfasados: T-03 «Práctica de entrevistas» traía el texto del CV, el flujo de entrevistas estaba
+en T-04 y T-02, T-05 y T-06 quedaban vacíos (sus tablas entraban como «reglas de los casos»).
+Causa: en el PDF de la ficha, los títulos de cada página salen ANTES que las tablas en el orden
+interno del archivo, aunque en la hoja estén abajo.
+- scripts/lib/ficha-juez.mts: nueva lectura del PDF por posición (textoPdfOrdenado). La sección E
+  se arma en orden de lectura y se usa si deja más temas con contenido que la lectura normal (en
+  las fichas que ya se leían bien —SAS, DUI, Defensa, Opiniones— no cambia nada). Lo que la
+  sección E dice antes del primer tema (instituciones aliadas y sus fuentes oficiales) pasa a
+  «Datos clave». Al guardar, avisa si algún tema quedó sin contenido.
+- scripts/generar-casos.mts: al analizar un PDF, guarda la ficha del juez con esa lectura.
+- scripts/ficha-juez.mts (nuevo) y «npm run ficha-juez»: vuelve a guardar SOLO la ficha del juez,
+  sin Groq, sin Claude y sin Jira:
+      npm run ficha-juez -- --agente nextgen --documento "C:\...\ficha.pdf"
+      (con --revisar solo muestra los temas, no guarda)
+- ficha-nextgen.json: ya va corregida en este ZIP, hecha con la misma ficha del 16-dic
+  («Ficha del agente _ Next Gen Agent _2_.pdf», de su Drive). 6 temas con contenido; los 38 casos
+  de la sección F quedan igual.
+- fuentes.ts: un tema guardado que solo trae su título no reemplaza al del extracto escrito a mano.
+- ficha-nextgen.ts: palabras para hallar el tema de los casos que no están en la sección F
+  (ej. C-52 «entrevista» → T-03). Antes el juez recibía «solo reglas (el caso no indica tema)».
+
+2. EL JUEZ CALIFICABA POR LA LETRA (rúbrica v4, test/utils/juez.ts)
+-------------------------------------------------------------------
+Lo que ya tenía (comparar por sentido, criterios por su sentido, alucinaciones, pendientes de la
+ficha) sigue igual. Se agrega:
+- FUNDAMENTO: antes de poner notas, el juez escribe la idea central que la respuesta tiene que
+  resolver, decide si la respuesta contesta la pregunta que se hizo y si cumple esa idea por su
+  sentido («sí», «en parte», «no»).
+- PREGUNTAS EN ORDEN / «UNA A LA VEZ»: si lo esperado pide varias preguntas en orden o la ficha
+  dice «una a la vez», en un caso de un solo turno basta la primera pregunta correcta; las
+  siguientes no se le exigen (criterio «exigido: false»). Pedir todo junto sí es error. Lleva el
+  ejemplo de NG-C-52.
+- SENTIDO LÓGICO: que no se contradiga, que la conclusión salga de lo que explica, que use los
+  datos que dio el ciudadano (fecha, monto, edad) y que los plazos sean consistentes.
+- FUENTES QUE CITÓ EL AGENTE (test/Casos de prueba/fuentes/fuentes-citadas.ts, nuevo): los enlaces
+  de la respuesta se guardan con cada turno; el juez lee los oficiales (.gob.sv, hasta 3, copia de
+  24 h) y comprueba que digan lo que el agente afirma. Un enlace que no existe cuenta como dato
+  inventado; uno que no se pudo leer no se penaliza; uno no oficial no cuenta como fuente oficial.
+- Veredicto (lo calcula el sistema): además de lo de antes, NO pasa si no contesta la pregunta, si
+  no cumple el fundamento («no») o si tiene un error lógico que confunde al ciudadano. «En parte»
+  lo deciden las notas. Si el juez no devuelve estos campos, el veredicto es como antes.
+- Reporte (Word/PDF): «Fundamento de lo esperado», «Sentido lógico» y «Enlaces que citó el agente».
+- .env.example: JUEZ_CONSULTAR_FUENTES, JUEZ_MAX_ENLACES, JUEZ_DOMINIOS_OFICIALES (opcionales).
+
+Archivos: test/pageobjects/chat-agente.page.ts (también el punto 0) · package.json · .env.example · scripts/generar-casos.mts · scripts/ficha-juez.mts (nuevo)
+· scripts/lib/ficha-juez.mts · test/Casos de prueba/tipos.ts · test/Casos de prueba/fuentes/fuentes.ts
+· test/Casos de prueba/fuentes/fuentes-citadas.ts (nuevo) · test/Casos de prueba/fuentes/ficha-nextgen.ts
+· test/Casos de prueba/fuentes/fichas/ficha-nextgen.json · test/pageobjects/chat-agente.page.ts
+· test/specs/casos-agentes.spec.ts · test/specs/smoke-conversacion.spec.ts · test/utils/juez.ts
+· test/utils/reporte-casos.ts · .gitignore (no subir las copias de fuentes/web/citadas)
+
+PROBADO (sin juez real)
+- La ficha de NextGen del 16-dic se lee con los 6 temas en su lugar; T-03 trae el flujo de
+  entrevistas («la persona indica la plaza y quién la entrevista…», «una a la vez»).
+- NG-C-52 recibe ahora «reglas + T-03» con ese flujo.
+- Veredicto: una respuesta que cumple el fundamento pasa; una que no contesta la pregunta o que
+  es incoherente no pasa; sin los campos nuevos funciona como antes.
+- Los enlaces de la respuesta se toman bien (sin los del portal).
+- TypeScript: ningún error nuevo.
+FALTA: correr NG-C-52 con el juez real (Claude o Groq).
+
+PASOS
+1. Cierre el panel (Ctrl+C).
+2. Descomprima el ZIP en C:\Users\Usuario\Desktop\geminys-qa y acepte reemplazar.
+3. npm run panel y recargue con Ctrl+F5.
+4. Prueba: NG-C-53 (debe traer la respuesta completa, ya no «sin respuesta») y NG-C-52, Fuente = ficha (tema del caso), 3 repeticiones.
+   En el PDF debe salir «rúbrica v4», «reglas + T-03» y la línea «Fundamento de lo esperado».
+5. Si después cambia la ficha de otro agente y algún tema sale vacío, use npm run ficha-juez.

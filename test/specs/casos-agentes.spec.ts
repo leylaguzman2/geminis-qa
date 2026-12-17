@@ -4,7 +4,7 @@ import {
     CasoDePrueba, Repeticion, ResultadoCaso,
     aprobacionesNecesarias, decidirEstado, esEstricto
 } from '../Casos de prueba/tipos'
-import { ChatAgentePage } from '../pageobjects/chat-agente.page'
+import { ChatAgentePage, enlacesDe } from '../pageobjects/chat-agente.page'
 import { calificarConversacion } from '../utils/juez'
 import { capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
 
@@ -72,7 +72,7 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
         const { texto, arbol } = await chat.leerUltimaRespuesta()
         const verificaciones = revisar(turno, texto, arbol)
         const captura = await capturar(page, testInfo, `${prefijo}-${n}-turno`)
-        rep.turnos.push({ mensaje: turno.mensaje, respuesta: texto, segundos, captura, verificaciones })
+        rep.turnos.push({ mensaje: turno.mensaje, respuesta: texto, segundos, captura, verificaciones, enlaces: enlacesDe(arbol, texto) })
         console.log(`  🤖 Agente (${segundos} s): ${texto.split('\n')[0].slice(0, 120)}…`)
         for (const v of verificaciones) {
             console.log(`     ${v.ok ? '✅' : '❌'} ${v.regla}${v.fragmento ? ` → «${v.fragmento}»` : ''}`)

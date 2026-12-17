@@ -52,6 +52,11 @@
   .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #EEF0F4; color: var(--gris); }
   .chip.PASADO { background: var(--ok-bg); color: var(--ok); } .chip.CON-ERROR { background: var(--mal-bg); color: var(--mal); }
   .chip.LISTA { background: #E7EEFC; color: #1D4AA8; }
+  .opciones-qa { display: flex; flex-wrap: wrap; gap: 6px; }
+  .opcion-qa { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid var(--borde2); border-radius: 999px; background: #fff; color: var(--texto); cursor: pointer; }
+  .opcion-qa:hover { border-color: #1D4AA8; }
+  .opcion-qa[aria-pressed="true"] { background: #1D4AA8; border-color: #1D4AA8; color: #fff; }
+  .opcion-qa[aria-pressed="true"]::before { content: '✓ '; }
   .chip.NO-EVALUADO { background: var(--av-bg); color: var(--av); }
   .paginas { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--gris); }
   .paginas .btns { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -100,6 +105,7 @@
     <button type="button" data-tab="consola" aria-selected="false">Consola</button>
     <button type="button" data-tab="resultados" aria-selected="false">Resultados</button>
     <button type="button" data-tab="historial" aria-selected="false">Historial</button>
+    <button type="button" data-tab="revision" aria-selected="false">Revisión de QA</button>
   </nav>
   <div class="usuario"><span class="punto" aria-hidden="true"></span><span id="usuario">—</span></div>
 </header>
@@ -429,17 +435,26 @@
         <button type="button" class="btn" id="jira-vista">Vista previa: subir evidencia a Jira</button>
       </div>
     </div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <label class="campo" style="flex:1 1 360px">Buscar caso (ID, Sub Test, título, agente o motivo; busca en todas las ejecuciones)
+        <input type="search" id="res-buscar" list="res-casos" placeholder="Ej.: NG-C-52, GOOG-753, entrevista…" autocomplete="off"></label>
+      <datalist id="res-casos"></datalist>
+      <label class="campo">Resultado<select id="res-estado"><option value="">Todos</option><option value="PASADO">Pasa</option><option value="CON ERROR">Con error</option><option value="NO EVALUADO">No evaluado</option><option value="NO REPRODUCIDO">No reproducido</option><option value="QA">Corregidos por QA</option></select></label>
+      <button type="button" class="btn" id="res-limpiar">Limpiar</button>
+      <span class="sub" id="res-conteo"></span>
+    </div>
     <div class="tabla"><table>
-      <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th></tr></thead>
+      <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th><th>Revisión de QA</th></tr></thead>
       <tbody id="filas-resultados"></tbody>
     </table></div>
 
     <div id="jira-caja" hidden style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--borde,#E2E6EE);padding-top:16px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
         <div><h2>Evidencia para subir a Jira · <span id="jira-agente"></span></h2>
-          <span class="sub">Último resultado PASADO o CON ERROR de cada caso. Marque los que quiere enviar a Jira: por cada uno se adjunta el PDF y se agrega un comentario en su Sub Test. Si el caso pasó, al confirmar se le pregunta si también quiere pasar su Sub Test a PASADO. Jira solo se leyó para esta lista.</span></div>
+          <span class="sub">Por defecto, los casos de la última ejecución (PASADO o CON ERROR); en «Casos» puede ver todos los del agente. Marque los que quiere enviar a Jira: por cada uno se adjunta el PDF y se agrega un comentario en su Sub Test. Si el caso pasó, al confirmar se le pregunta si también quiere pasar su Sub Test a PASADO. Jira solo se leyó para esta lista.</span></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <span class="sub" id="jira-conteo"></span>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:6px">Casos<select id="jira-alcance"><option value="ultima">De la última ejecución</option><option value="todos">Todos los del agente</option></select></label>
           <label class="campo" style="flex-direction:row;align-items:center;gap:6px">Mostrar<select id="jira-filtro"><option value="">Todos</option><option value="PASADO">Solo pasan</option><option value="CON ERROR">Solo con error</option></select></label>
           <button type="button" class="btn" id="jira-todos">Marcar los listos</button>
           <button type="button" class="btn" id="jira-ninguno">Ninguno</button>
@@ -475,13 +490,30 @@
       <tbody id="filas-historial"></tbody>
     </table></div>
   </section>
+
+  <!-- REVISIÓN DE QA (solo local y equipo: no se envía a Jira) -->
+  <section id="tab-revision" class="tarjeta" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div><h2 class="grande">Revisión de QA · correcciones al juez</h2><span class="sub" id="rev-detalle">Resultados del juez que una persona corrigió. Es un registro interno del equipo: no se envía a Jira (en Jira se evalúa al agente, no al juez).</span></div>
+      <div style="display:flex;gap:8px"><button type="button" class="btn" id="rev-csv">Descargar lista (CSV)</button><button type="button" class="btn" id="rev-actualizar">Actualizar</button></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <label class="campo">Agente<select id="rev-agente"><option value="">Todos</option></select></label>
+      <label class="campo">Persona<select id="rev-persona"><option value="">Todas</option></select></label>
+    </div>
+    <div id="rev-resumen" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+    <div class="tabla"><table>
+      <thead><tr><th>Corregido</th><th>Persona</th><th>Caso</th><th>Agente</th><th>Juez → QA</th><th>Por qué</th><th>Comentario</th><th>Archivos</th></tr></thead>
+      <tbody id="filas-revisiones"></tbody>
+    </table></div>
+  </section>
 </main>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-16d';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-17e';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -518,10 +550,11 @@ const POR_PAGINA = 10;
 // ---------- pestañas ----------
 function abrir(tab) {
   $$('#pestanas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial'].forEach((t) => { $('#tab-' + t).hidden = t !== tab; });
+  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision'].forEach((t) => { $('#tab-' + t).hidden = t !== tab; });
   if (tab === 'generar') { if (!G.agente) G.agente = S.agente; cargarPropuesta(); }
   if (tab === 'resultados') cargarResultados();
   if (tab === 'historial') cargarHistorial();
+  if (tab === 'revision') cargarRevisionesEquipo();
 }
 $$('#pestanas button').forEach((b) => b.addEventListener('click', () => abrir(b.dataset.tab)));
 
@@ -841,18 +874,102 @@ $('#form-comando').addEventListener('submit', async (ev) => {
 });
 
 // ---------- resultados ----------
+// Revisión de QA: la persona corrige el resultado del juez (queda el del juez y el motivo).
+const RQ = { abierto: '', causas: null, nombres: { 'PASADO': 'Pasa', 'CON ERROR': 'Falla', 'NO EVALUADO': 'Revisar', 'NO REPRODUCIDO': 'No ejecutado' } };
+const claveRes = (f) => `${f.id}|${f.fecha}`;
+const textoCausasQA = (causa) => String(causa || '').split(',').filter(Boolean).map((c) => (RQ.causas || {})[c] || c).join('; ');
+async function causasQA() { if (!RQ.causas) { const r = await api('/api/revisiones').catch(() => null); RQ.causas = r?.causas || { otro: 'Otro motivo' }; } return RQ.causas; }
+// Búsqueda: sin filtro muestra la última ejecución; con filtro busca en la última ejecución de cada caso.
+const RES = { ultimos: [], todos: [] };
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function cargarResultados() {
-  const filas = await api('/api/resultados').catch(() => []);
+  const [ultimos, todos] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => [])]);
+  RES.ultimos = ultimos; RES.todos = todos;
+  $('#res-casos').replaceChildren(...todos.map((f) => el('option', { value: f.id, textContent: `${f.jira ? f.jira + ' · ' : ''}${f.titulo || ''} · ${f.agente || ''}` })));
+  await causasQA();
+  pintarResultados();
+}
+['#res-buscar', '#res-estado'].forEach((s) => $(s).addEventListener('input', () => pintarResultados()));
+$('#res-limpiar').addEventListener('click', () => { $('#res-buscar').value = ''; $('#res-estado').value = ''; pintarResultados(); });
+function pintarResultados() {
+  const texto = sinTildes($('#res-buscar').value.trim()), estado = $('#res-estado').value;
+  const filtrando = !!(texto || estado);
+  const filas = (filtrando ? RES.todos : RES.ultimos).filter((f) =>
+    (!texto || sinTildes([f.id, f.jira, f.titulo, f.agente, f.motivo, f.juez].join(' ')).includes(texto)) &&
+    (!estado || (estado === 'QA' ? !!f.revisionQA : f.estado === estado)));
+  $('#res-conteo').textContent = filtrando ? `${filas.length} caso/s encontrados (última ejecución de cada caso)` : '';
   $('#res-detalle').textContent = S.estado?.ejecucion ? `${S.estado.ejecucion.titulo} · ${hora(S.estado.ejecucion.inicio)} · ejecutado por ${S.estado.ejecucion.usuario}` : 'Últimos casos registrados';
   const tb = $('#filas-resultados');
-  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 7, className: 'sub', textContent: 'Todavía no hay resultados de esta ejecución.' }))); return; }
-  tb.replaceChildren(...filas.map((f) => {
+  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados de esta ejecución.' }))); return; }
+  const corriendo = !!S.estado?.ejecucion?.corriendo;
+  tb.replaceChildren(...filas.flatMap((f) => {
     const ev = el('td', { className: 'nw' });
     if (f.archivo) { ev.append(el('a', { href: '/evidencia/' + encodeURI(f.archivo + '.pdf'), target: '_blank', textContent: 'PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(f.archivo + '.docx'), textContent: 'Word' })); } else ev.textContent = '—';
-    return el('tr', {}, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.jira || '—' }), el('td', {}, chip(f.estado)),
+    const q = f.revisionQA;
+    const celdaQA = el('td', { style: 'min-width:150px' });
+    if (q) {
+      celdaQA.append(el('span', { className: 'chip LISTA', textContent: 'Corregido por QA', title: `${textoCausasQA(q.causa)}${q.motivo ? `\n${q.motivo}` : ''}\n${q.por} · ${hora(q.fecha)}` }),
+        el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: `Juez: ${RQ.nombres[q.estadoJuez] || q.estadoJuez} → QA: ${RQ.nombres[q.resultado] || q.resultado}` }));
+      if (q.archivo) celdaQA.append(el('div', { style: 'font-size:12px' }, el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.pdf'), target: '_blank', textContent: 'Revisión PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.docx'), textContent: 'Word' })));
+      const deshacer = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:4px', textContent: 'Deshacer', disabled: corriendo, title: 'Vuelve al resultado del juez y borra el Word/PDF de la revisión.' });
+      deshacer.addEventListener('click', async () => {
+        try { await api('/api/revision-qa/deshacer', { id: f.id, fecha: f.fecha }); avisar(`${f.id}: vuelve al resultado del juez (${RQ.nombres[q.estadoJuez] || q.estadoJuez}).`, 'info'); cargarResultados(); }
+        catch (e) { avisar(e.message); }
+      });
+      celdaQA.append(deshacer);
+    } else if (f.estado !== 'PASADO') {
+      const b = el('button', { type: 'button', className: 'btn', style: 'font-size:12px;padding:3px 10px', textContent: 'Corregir resultado', disabled: corriendo, title: corriendo ? 'Espere a que termine la ejecución.' : 'Si el juez se equivocó, ponga el resultado correcto y el motivo.' });
+      b.addEventListener('click', () => { RQ.abierto = RQ.abierto === claveRes(f) ? '' : claveRes(f); pintarResultados(); });
+      celdaQA.append(b);
+    } else celdaQA.append(el('span', { className: 'sub', textContent: '—' }));
+    const fila = el('tr', { className: RQ.abierto === claveRes(f) ? 'sel' : '' }, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.jira || '—' }), el('td', {}, chip(f.estado)),
       el('td', { className: 'nw', textContent: f.nota ? f.nota + '/5' : '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
-      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev);
+      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaQA);
+    if (RQ.abierto !== claveRes(f) || q) return [fila];
+    return [fila, formularioQA(f)];
   }));
+}
+function formularioQA(f) {
+  const opciones = ['PASADO', 'CON ERROR', 'NO EVALUADO'].filter((x) => x !== f.estado);
+  const resultado = el('select', {}, ...opciones.map((x) => el('option', { value: x, textContent: RQ.nombres[x] })));
+  // Opciones que se marcan con un clic (se pueden marcar varias).
+  const marcadas = new Set();
+  const opcionesCausa = el('div', { className: 'opciones-qa', role: 'group', ariaLabel: '¿Por qué se equivocó el juez?' },
+    ...Object.entries(RQ.causas).map(([k, t]) => {
+      const b = el('button', { type: 'button', className: 'opcion-qa', textContent: t });
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => {
+        if (marcadas.has(k)) marcadas.delete(k); else marcadas.add(k);
+        b.setAttribute('aria-pressed', String(marcadas.has(k)));
+        etiquetaMotivo.textContent = marcadas.has('otro') ? 'Comentario (obligatorio porque marcó «Otro motivo»)' : 'Comentario (opcional: complemente con sus palabras)';
+      });
+      return b;
+    }));
+  const etiquetaMotivo = el('span', { textContent: 'Comentario (opcional: complemente con sus palabras)' });
+  const motivo = el('textarea', { rows: 3, placeholder: 'Ej.: El agente pidió primero la plaza, una pregunta a la vez, como dice la ficha (T-03). La segunda pregunta llega en el turno siguiente.' });
+  const guardar = el('button', { type: 'button', className: 'btn prim', textContent: 'Guardar corrección' });
+  const cancelar = el('button', { type: 'button', className: 'btn', textContent: 'Cancelar' });
+  cancelar.addEventListener('click', () => { RQ.abierto = ''; pintarResultados(); });
+  guardar.addEventListener('click', async () => {
+    if (!marcadas.size) { avisar('Marque al menos una opción de por qué se equivocó el juez.'); return; }
+    if (marcadas.has('otro') && motivo.value.trim().length < 10) { avisar('Marcó «Otro motivo»: explíquelo en el comentario (al menos 10 caracteres).'); return; }
+    guardar.disabled = true; guardar.textContent = 'Guardando y creando el Word/PDF…';
+    try {
+      const r = await api('/api/revision-qa', { id: f.id, fecha: f.fecha, resultado: resultado.value, causa: [...marcadas].join(','), motivo: motivo.value.trim() });
+      RQ.abierto = '';
+      avisar(`${f.id}: corregido a «${RQ.nombres[resultado.value]}». Se creó la revisión (${(r.archivos || []).map((a) => a.split('/').pop()).join(', ') || 'sin archivos'})${(r.avisos || []).length ? ' · ' + r.avisos.join(' · ') : ''}. Queda en la pestaña «Revisión de QA» (no se envía a Jira).`, 'info');
+      cargarResultados();
+    } catch (e) { avisar(e.message); guardar.disabled = false; guardar.textContent = 'Guardar corrección'; }
+  });
+  const caja = el('div', { style: 'display:flex;flex-direction:column;gap:8px;padding:6px 0' },
+    el('b', { textContent: `Corregir el resultado del juez · ${f.id} (el juez dio: ${RQ.nombres[f.estado] || f.estado}${f.nota ? `, ${f.nota}/5` : ''})` }),
+    f.juez ? el('span', { className: 'sub', textContent: `Juez: ${f.juez}` }) : '',
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' }, el('label', { className: 'campo' }, 'Resultado correcto', resultado)),
+    el('div', { className: 'campo', style: 'display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--gris)' }, '¿Por qué se equivocó el juez? (haga clic en una o varias)', opcionesCausa),
+    el('label', { className: 'campo' }, etiquetaMotivo, motivo),
+    el('span', { className: 'sub', textContent: 'El reporte original del juez no se modifica: al lado se crea «Revisión de QA» (Word con la plantilla GOES y PDF). Queda registrado con su nombre y lo ve el equipo en la pestaña «Revisión de QA». No se envía a Jira.' }),
+    el('div', { style: 'display:flex;gap:8px' }, guardar, cancelar));
+  return el('tr', {}, el('td', { colSpan: 8, style: 'background:#F5F8FD' }, caja));
 }
 $('#excel-ahora').addEventListener('click', async () => { try { if (!S.agente) throw new Error('Elija primero un agente en «Ejecutar».'); await api('/api/excel', { agente: S.agente }); abrir('curso'); } catch (e) { avisar(e.message); } });
 // Las casillas de «al terminar» recuerdan la última elección en esta computadora.
@@ -867,38 +984,44 @@ $('#publicar-ahora').addEventListener('click', async () => { try { await api('/a
 const J = { datos: null, sel: new Set(), cargando: false, cambiar: null };
 // La evidencia es del agente de la ÚLTIMA ejecución (no del que esté elegido en «Ejecutar»).
 function agenteDeResultados() {
-  const nombre = S.estado?.ejecucion?.agente;
+  // El agente de la ejecución en curso o, si no hay, el del caso más reciente que muestra Resultados.
+  const nombre = S.estado?.ejecucion?.agente || (RES.ultimos || [])[0]?.agente;
   const a = (S.estado?.agentes || []).find((x) => x.nombre === nombre);
   return a?.clave || S.agente;
+}
+// «De la última ejecución»: solo los casos que muestra Resultados sin búsqueda (la corrida recién hecha).
+function filasJiraVisibles() {
+  const fr = $('#jira-filtro').value, ultima = $('#jira-alcance').value === 'ultima';
+  const ids = new Set((RES.ultimos || []).map((f) => f.id));
+  return (J.datos?.filas || []).filter((f) => (!fr || f.resultado === fr) && (!ultima || ids.has(f.id)));
 }
 // Un caso se puede marcar si tiene evidencia nueva para subir o si su Sub Test se puede pasar a PASADO.
 const marcable = (f) => f.estado === 'listo' || !!f.estadoPropuesto;
 const ESTADO_JIRA = { 'listo': ['Listo para subir', 'PASADO'], 'ya-subido': ['Ya está en Jira', ''], 'sin-pdf': ['Sin PDF', 'CON-ERROR'] };
-function dibujarJira() {
+function dibujarEvidenciaJira() {
   $('#jira-caja').hidden = !J.datos && !J.cargando;
   if (J.cargando) { $('#filas-jira').replaceChildren(el('tr', {}, el('td', { colSpan: 10, className: 'sub', textContent: 'Preparando la vista previa (leyendo qué adjuntos y qué estado tiene cada Sub Test)…' }))); return; }
   if (!J.datos) return;
   $('#jira-agente').textContent = J.datos.agente;
-  const fr = $('#jira-filtro').value;
-  const filas = (J.datos.filas || []).filter((f) => !fr || f.resultado === fr);
+  const filas = filasJiraVisibles();
   const listos = filas.filter((f) => f.estado === 'listo');
   const conError = listos.filter((f) => f.resultado === 'CON ERROR').length;
   const cambiables = filas.filter((f) => f.estadoPropuesto).length;
   $('#jira-conteo').textContent = `${J.sel.size} marcados · ${listos.length} con evidencia para subir (${listos.length - conError} pasan · ${conError} con error) · ${filas.filter((f) => f.estado === 'ya-subido').length} ya en Jira · ${cambiables} se pueden pasar a PASADO`;
   $('#filas-jira').replaceChildren(...(filas.length ? filas.map((f) => {
     const caja = el('input', { type: 'checkbox', checked: J.sel.has(f.id), disabled: !marcable(f), ariaLabel: 'Enviar a Jira ' + f.id });
-    caja.addEventListener('change', () => { caja.checked ? J.sel.add(f.id) : J.sel.delete(f.id); $('#jira-confirmacion').hidden = true; dibujarJira(); });
+    caja.addEventListener('change', () => { caja.checked ? J.sel.add(f.id) : J.sel.delete(f.id); $('#jira-confirmacion').hidden = true; dibujarEvidenciaJira(); });
     const [texto, clase] = ESTADO_JIRA[f.estado] || [f.estado, ''];
     return el('tr', { className: J.sel.has(f.id) ? 'sel' : '' },
       el('td', {}, caja), el('td', { className: 'nw' }, el('b', { textContent: f.id })),
       el('td', { className: 'nw' }, el('a', { href: `${J.datos.jira}/browse/${f.jira}`, target: '_blank', rel: 'noopener', textContent: f.jira })),
-      el('td', { title: f.motivo || '' }, chip(f.resultado)),
+      el('td', { title: f.revisionQA ? `Corregido por QA (${f.revisionQA.por}): ${f.revisionQA.motivo}` : (f.motivo || '') }, chip(f.resultado), f.revisionQA ? el('div', { className: 'sub', style: 'font-size:11px', textContent: `corregido por QA (juez: ${RQ.nombres[f.revisionQA.estadoJuez] || f.revisionQA.estadoJuez})` }) : ''),
       el('td', { className: 'nw', textContent: hora(f.fecha) }), el('td', { className: 'nw', textContent: f.nota ?? '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
       el('td', { className: 'corto' }, f.estado === 'sin-pdf' ? el('span', { className: 'sub', textContent: f.pdf }) : el('a', { href: '/evidencia/' + f.archivo.split('/').map(encodeURIComponent).join('/'), target: '_blank', rel: 'noopener', textContent: f.pdf, title: 'Abrir el PDF que se subiría' })),
       el('td', {}, el('span', { className: 'chip ' + clase, textContent: texto, title: f.detalle || '' })),
       el('td', { className: 'nw' }, f.estadoJira ? el('span', { textContent: f.estadoJira }) : el('span', { className: 'sub', textContent: '—' }),
         f.estadoPropuesto ? el('span', { className: 'sub', textContent: ` → ${f.estadoPropuesto} (se pregunta)` }) : ''));
-  }) : [el('tr', {}, el('td', { colSpan: 10, className: 'sub', textContent: 'No hay casos de Jira con último resultado PASADO o CON ERROR para este agente.' }))]));
+  }) : [el('tr', {}, el('td', { colSpan: 10, className: 'sub', textContent: $('#jira-alcance').value === 'ultima' ? 'Ningún caso de la última ejecución tiene Sub Test de Jira con resultado PASADO o CON ERROR. Pruebe «Casos: Todos los del agente».' : 'No hay casos de Jira con último resultado PASADO o CON ERROR para este agente.' }))]));
   $('#jira-confirmar').disabled = !J.sel.size || !!S.estado?.ejecucion?.corriendo;
   $('#jira-confirmar').textContent = J.sel.size ? `Enviar a Jira (${J.sel.size})` : 'Enviar a Jira';
 }
@@ -906,15 +1029,16 @@ $('#jira-vista').addEventListener('click', async () => {
   try {
     const agente = agenteDeResultados();
     if (!agente) throw new Error('Elija primero un agente en «Ejecutar».');
-    J.cargando = true; J.datos = null; J.sel.clear(); J.agente = agente; $('#jira-confirmacion').hidden = true; dibujarJira();
+    J.cargando = true; J.datos = null; J.sel.clear(); J.agente = agente; $('#jira-confirmacion').hidden = true; dibujarEvidenciaJira();
     J.datos = await api('/api/jira-evidencia?agente=' + encodeURIComponent(agente));
   } catch (e) { avisar(e.message); }
-  J.cargando = false; dibujarJira();
+  J.cargando = false; dibujarEvidenciaJira();
   $('#jira-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
-$('#jira-filtro').addEventListener('change', dibujarJira);
-$('#jira-todos').addEventListener('click', () => { const fr = $('#jira-filtro').value; (J.datos?.filas || []).filter((f) => marcable(f) && (!fr || f.resultado === fr)).forEach((f) => J.sel.add(f.id)); $('#jira-confirmacion').hidden = true; dibujarJira(); });
-$('#jira-ninguno').addEventListener('click', () => { J.sel.clear(); $('#jira-confirmacion').hidden = true; dibujarJira(); });
+$('#jira-filtro').addEventListener('change', dibujarEvidenciaJira);
+$('#jira-alcance').addEventListener('change', () => { J.sel.clear(); $('#jira-confirmacion').hidden = true; dibujarEvidenciaJira(); });
+$('#jira-todos').addEventListener('click', () => { filasJiraVisibles().filter(marcable).forEach((f) => J.sel.add(f.id)); $('#jira-confirmacion').hidden = true; dibujarEvidenciaJira(); });
+$('#jira-ninguno').addEventListener('click', () => { J.sel.clear(); $('#jira-confirmacion').hidden = true; dibujarEvidenciaJira(); });
 // Botón «Confirmar en Jira»: si hay Sub Tests que se pueden pasar a PASADO, exige responder la pregunta.
 function dibujarConfirmacion() {
   const marcados = (J.datos?.filas || []).filter((f) => J.sel.has(f.id));
@@ -944,7 +1068,7 @@ $('#jira-subir').addEventListener('click', async () => {
     const marcados = (J.datos?.filas || []).filter((f) => J.sel.has(f.id));
     await api('/api/jira-confirmar', { agente: J.agente || agenteDeResultados(), casos: marcados.filter((f) => f.estado === 'listo').map((f) => f.id),
       estados: marcados.filter((f) => f.estadoPropuesto).map((f) => f.id), cambiarEstado: J.cambiar === true });
-    $('#jira-confirmacion').hidden = true; J.datos = null; J.sel.clear(); dibujarJira(); abrir('curso');
+    $('#jira-confirmacion').hidden = true; J.datos = null; J.sel.clear(); dibujarEvidenciaJira(); abrir('curso');
   } catch (e) { avisar(e.message); }
 });
 
@@ -1825,6 +1949,51 @@ $('#g-csv').addEventListener('click', () => {
 });
 
 // ---------- historial ----------
+const REV = { datos: null };
+async function cargarRevisionesEquipo() {
+  const r = await api('/api/revisiones').catch(() => null);
+  if (!r) return;
+  RQ.causas = r.causas; REV.datos = r;
+  const llenar = (sel, valores, todos) => { const v = sel.value; sel.replaceChildren(el('option', { value: '', textContent: todos }), ...valores.map((x) => el('option', { value: x, textContent: x }))); sel.value = valores.includes(v) ? v : ''; };
+  llenar($('#rev-agente'), [...new Set(r.equipo.map((x) => x.agente))].sort(), 'Todos');
+  llenar($('#rev-persona'), [...new Set(r.equipo.map((x) => x.por))].sort(), 'Todas');
+  pintarRevisiones();
+}
+const revisionesFiltradas = () => (REV.datos?.equipo || []).filter((x) => (!$('#rev-agente').value || x.agente === $('#rev-agente').value) && (!$('#rev-persona').value || x.por === $('#rev-persona').value));
+function pintarRevisiones() {
+  const r = REV.datos; if (!r) return;
+  const local = Object.fromEntries((r.local || []).map((a) => [a.agente, a]));
+  $('#rev-resumen').replaceChildren(...Object.entries(r.porAgente).map(([agente, a]) => {
+    const l = local[agente];
+    const causas = Object.entries(a.causas).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${r.causas[k] || k}: ${n}`).join('\n');
+    return el('div', { className: 'resumen', style: 'padding:8px 12px;min-width:180px', title: causas }, el('b', { textContent: agente }),
+      el('span', { className: 'sub', textContent: `${a.corregidas} ${a.corregidas === 1 ? 'corrección' : 'correcciones'} del equipo${l ? ` · en esta computadora ${l.corregidas} de ${l.calificadas} ejecuciones calificadas (${Math.round(100 * l.corregidas / Math.max(1, l.calificadas))} %)` : ''}` }));
+  }));
+  const tb = $('#filas-revisiones');
+  const lista = revisionesFiltradas();
+  if (!lista.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: r.equipo.length ? 'Ninguna corrección con ese filtro.' : 'Todavía nadie ha corregido un resultado del juez.' }))); return; }
+  const archivos = (x) => {
+    const td = el('td', { className: 'nw', style: 'font-size:12px' });
+    if (x.enEsta) td.append(el('a', { href: '/evidencia/' + encodeURI(x.archivo + '.pdf'), target: '_blank', textContent: 'Revisión PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(x.archivo + '.docx'), textContent: 'Word' }));
+    if (x.evidenciaEnEsta) td.append(x.enEsta ? el('br') : '', el('a', { href: '/evidencia/' + encodeURI(x.evidencia + '.pdf'), target: '_blank', textContent: 'Reporte del juez' }));
+    if (!x.enEsta && !x.evidenciaEnEsta) { td.className = 'sub'; td.textContent = 'en la computadora de ' + x.por; }
+    return td;
+  };
+  tb.replaceChildren(...lista.map((x) => el('tr', {}, el('td', { className: 'nw', textContent: hora(x.fecha) }), el('td', { className: 'nw', textContent: x.por }),
+    el('td', { className: 'nw' }, el('b', { textContent: x.id }), x.jira ? ` · ${x.jira}` : ''), el('td', { className: 'nw', textContent: x.agente }),
+    el('td', { className: 'nw', textContent: `${r.nombres[x.estadoJuez] || x.estadoJuez} → ${r.nombres[x.resultado] || x.resultado}` }),
+    el('td', { className: 'corto', textContent: textoCausasQA(x.causa), title: textoCausasQA(x.causa) }), el('td', { className: 'corto', textContent: x.motivo || '—', title: `${x.motivo || ''}${x.juez ? `\n\nJuez: ${x.juez}` : ''}` }), archivos(x))));
+}
+['#rev-agente', '#rev-persona'].forEach((s) => $(s).addEventListener('change', pintarRevisiones));
+$('#rev-actualizar').addEventListener('click', cargarRevisionesEquipo);
+$('#rev-csv').addEventListener('click', () => {
+  const r = REV.datos; if (!r) return;
+  const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const filas = [['Fecha corrección', 'Persona', 'Caso', 'Sub Test', 'Agente', 'Resultado del juez', 'Resultado QA', 'Por qué', 'Comentario', 'Nota del juez', 'Resumen del juez'].map(c).join(';'),
+    ...revisionesFiltradas().map((x) => [hora(x.fecha), x.por, x.id, x.jira, x.agente, r.nombres[x.estadoJuez] || x.estadoJuez, r.nombres[x.resultado] || x.resultado, textoCausasQA(x.causa), x.motivo, x.nota ?? '', x.juez].map(c).join(';'))];
+  const blob = new Blob(['\ufeff' + filas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: `revision-qa-${new Date().toISOString().slice(0, 10)}.csv` }); document.body.append(a); a.click(); a.remove();
+});
 async function cargarHistorial() {
   const filas = await api('/api/historial').catch(() => []);
   $('#hist-detalle').textContent = `Ejecuciones hechas desde el panel por todas las personas que guardan su historial en: ${S.estado?.registro || ''}`;
