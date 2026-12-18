@@ -415,6 +415,11 @@ class ReporteCasos implements Reporter {
             fs.mkdirSync(destino, { recursive: true })
 
             fs.writeFileSync(path.join(destino, `${nombre}.docx`), await documentoWord(e))
+            // Datos en texto (pregunta, respuesta, esperado, juez) para «Redactar bug» del panel:
+            // así no hay que volver a leer el PDF. Sin capturas (esas van solo en el Word/PDF).
+            try {
+                fs.writeFileSync(path.join(destino, `${nombre}.json`), JSON.stringify(r, (k, v) => k === 'captura' || k === 'capturaInicial' ? undefined : v, 2))
+            } catch (err) { console.log(`  ⚠️  No se pudo guardar ${nombre}.json: ${err}`) }
             const pagina = await navegador.newPage()
             await pagina.setContent(paginaPdf(e), { waitUntil: 'load' })
             await pagina.pdf({ path: path.join(destino, `${nombre}.pdf`), format: 'A4', printBackground: true,

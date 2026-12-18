@@ -1,0 +1,88 @@
+CAMBIOS · Fichas por agente, Corregir resultado → Jira y bugs · 18 dic 2026 · panel v2026-12-18f
+=================================================================================================
+Este zip incluye TODO lo de hoy (v2026-12-18a a 18k): aplique solo este.
+
+0000. Documento de «Corregir resultado» (18j y 18k)
+- Ya no se genera la hoja «Revisión de QA» con su propio formato. El documento es el MISMO reporte de
+  la ejecución (mismo Word de la plantilla GOES), guardado aparte como «<caso> · Revisión de QA.docx/.pdf».
+- Al inicio, el apartado «Revisión de QA»: resultado final (QA), motivo de QA, quién y cuándo.
+- Sin ningún comentario del juez (visto bueno de QA):
+    · fuera: «Resumen», conversación de las repeticiones 2 y siguientes, «Análisis…», «Matriz del juez»,
+      «Alucinaciones detectadas», resumen y escala, «Motivo: Juez…», y en la ficha del caso las filas
+      «Alucinación / contradicción», «Nota del juez» y «Repeticiones»;
+    · «Datos de la ejecución»: «Método» sin el juez y «Resultado: 1 caso: Pasa (validado por QA)»;
+    · «Resultado de cada repetición»: solo Rep. y Estado; «Criterios de lo esperado (validados por QA)»:
+      todos «Cumple», sin la explicación del juez; «Reglas fijas» sin la nota del juez.
+- Estados CON ERROR → PASADO (en verde): resultado del caso, «Repetición 1 · PASADO», estado por
+  repetición y etiquetas de las capturas.
+- El PDF se exporta con Word, igual que el reporte original. El reporte original no se toca.
+- Ese PDF es el que se adjunta en Jira; el comentario de Jira tampoco lleva datos del juez.
+- Además: el reporte de cada ejecución nueva guarda «<caso> · <estado>.json» (conversación en texto)
+  para «Redactar bug».
+
+000. «Deshacer» solo antes de subir a Jira (18i)
+- «Deshacer» aparece en toda corrección de QA mientras NO se haya subido a Jira.
+- Una vez subida (desde «Corregir resultado» con Jira, «Actualizar en Jira» o «Enviar a Jira» en
+  «Evidencia para subir a Jira»), el botón desaparece y la celda dice «Ya está en Jira: no se puede
+  deshacer». En Jira no se revierte nada.
+- Las confirmaciones de Jira avisan que, después de subir la corrección, ya no se puede deshacer.
+
+00. «Evidencia para subir a Jira» con el resultado de QA (18g)
+- Un caso corregido por QA aparece con el resultado de QA (Pasa), no con el del juez.
+- El PDF que se sube es el de la «Revisión de QA» (conserva la conversación y las capturas).
+- Se propone pasar el Sub Test a PASADO (se pregunta al confirmar, como siempre).
+- El comentario de Jira dice «Resultado corregido por QA: juez CON ERROR → QA PASADO», el motivo de QA
+  y quién lo revisó.
+- Si «Corregir resultado» ya subió ese PDF, aparece como «Ya está en Jira».
+
+0. «Redactar bug» valida contra la ficha de CADA agente (18f)
+- Usa la misma ficha que el juez: la que se adjuntó en «Generar casos» (fichas/ficha-<agente>.json)
+  y, para Finanzas personales, el extracto ficha-finanzas.ts (v0.2, 4 nov 2026).
+- Manda primero la fila del caso (sección F) y sus temas, y después las reglas completas del agente
+  (antes, en Cree su SAS, cuya ficha es muy larga, se cortaba y no llegaban el tema ni la fila).
+- Si el caso no indica su tema, van todos los temas de la ficha.
+
+
+1. «Corregir resultado» (Resultados)
+- Comentario de QA OBLIGATORIO siempre (mínimo 10 caracteres): es el motivo que va a Jira.
+  «Otro motivo (obligatorio)» queda siempre marcado; puede marcar además cualquiera de las
+  otras causas (letra, ficha, fuente oficial, lectura).
+- Documentación: la «Revisión de QA» (Word con plantilla GOES + PDF) CONSERVA LA EVIDENCIA:
+  copia del reporte original la conversación (pregunta y respuesta) y las capturas.
+  El reporte original del juez no se modifica.
+- Jira (solo si corrige a «Pasa», el caso tiene Sub Test y deja marcado «Actualizar en Jira»):
+  después de «Guardar corrección y actualizar Jira» y «Sí, guardar y actualizar Jira»:
+    · adjunta al Sub Test el PDF de la revisión (con la evidencia),
+    · pasa el Sub Test a PASADO (FALLIDO → EN PROCESO → PASADO, el flujo de GOOG),
+    · agrega el comentario de QA: resultado del juez, resultado de QA, motivo de QA,
+      causas marcadas, quién y cuándo.
+- Si Jira falla (o no se marcó), la corrección queda guardada y en la columna aparece
+  «Jira: no se actualizó» con el botón «Actualizar en Jira» (dos clics para confirmar).
+- Cambia la regla del 17 dic («las correcciones de QA nunca van a Jira»): ahora las
+  correcciones a «Pasa» confirmadas sí actualizan Jira.
+
+2. Bugs desde Resultados (v18a–18d)
+- Columna «Bug» y «Redactar bug» en casos Con error, para todos los agentes (también los
+  nuevos): compara con el resultado esperado del Sub Test y la ficha del agente (o «Qué hace
+  el agente» si no hay ficha guardada), con Claude o Groq según «Juez».
+- Vista previa y confirmación antes de crear: Bug/Error en GOOG, padre GOOG-198 (BUG_PADRE),
+  sprint activo, Ambiente QA, Funcional, «Relates» al Sub Test y PDF de evidencia adjunto.
+- Asignado y QA Assignee: listas desplegables con las personas asignables en GOOG
+  (por defecto, quien crea el bug).
+- Cada ejecución nueva guarda también «<caso> · <estado>.json» con la conversación en texto.
+
+Archivos
+- scripts/lib/revision-qa.mts        comentario obligatorio, evidencia en la revisión, anotar Jira
+- scripts/lib/jira-revision.mts      (nuevo) PDF + estado PASADO + comentario de QA en el Sub Test
+- scripts/lib/bugs-qa.mts            (nuevo) redactar y crear bugs
+- scripts/panel/servidor.mts         /api/revision-qa (Jira), /api/revision-qa/jira, /api/bug/*, /api/jira/personas
+- scripts/panel/panel.html           formulario de corrección, columna Bug, bloque del bug
+- scripts/adjuntar-evidencia-jira.mts  agentes nuevos; salta correcciones ya llevadas a Jira
+- test/utils/reporte-casos.ts        guarda la conversación en .json
+- .env.example, GUIA-PANEL.md
+
+Cómo aplicarlo
+1. Cierre el panel.
+2. Copie el contenido de este zip sobre C:\Users\Usuario\Desktop\geminys-qa y acepte reemplazar.
+3. npm run panel y recargue con Ctrl+F5. Arriba a la derecha debe decir v2026-12-18k.
+No hace falta npm install. No se toca .env.local, resultados ni evidencias.

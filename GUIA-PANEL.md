@@ -91,6 +91,24 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
 - **Resultados**: estado de cada caso con su PDF y Word (plantilla GOES), publicar
   en el dashboard y subir la evidencia PASADO a Jira (primero la vista previa,
   luego «Confirmar subida»).
+  - Columna **Bug**: en los casos *Con error*, **Redactar bug** compara la respuesta del agente
+    con el resultado esperado del Sub Test y la ficha del agente (Claude o Groq, según «Juez»)
+    y redacta el bug. Edite el texto, pulse **Vista previa: crear bug en Jira** y luego
+    **Confirmar**: se crea el bug en GOOG (padre `BUG_PADRE`, sprint activo; *Asignado* y *QA Assignee*
+    se eligen en listas desplegables, por defecto usted),
+    enlazado con «Relates» al Sub Test y con el PDF adjunto. La columna muestra los bugs ya
+    creados o vinculados a ese Sub Test para no duplicarlos.
+    Sirve para todos los agentes, también los que se agreguen después: usa la ficha guardada
+    del agente («Generar casos») o, si aún no tiene, el campo «Qué hace el agente».
+  - **Corregir resultado** (cuando el juez se equivocó): elija el resultado correcto, escriba el
+    comentario de QA (obligatorio; «Otro motivo» va siempre y puede marcar además las otras causas).
+    Se crea «<caso> · Revisión de QA» (Word + PDF): el mismo reporte de la ejecución con el apartado
+    «Revisión de QA» al inicio, sin ningún comentario del juez y con los estados en el resultado de QA
+    (CON ERROR → PASADO). El reporte original no se modifica. Si lo corrige a **Pasa** y deja marcada «Actualizar en Jira», tras
+    confirmar: el Sub Test pasa a PASADO (FALLIDO → EN PROCESO → PASADO), se adjunta el PDF de la
+    revisión y se agrega el comentario de QA con el motivo. «Deshacer» está disponible
+    mientras la corrección no se ha subido a Jira (desde «Corregir resultado», «Actualizar en Jira» o
+    «Enviar a Jira»); después ya no se puede deshacer.
 - **Al terminar** (casillas en Ejecutar; recuerdan su última elección):
   - *Actualizar el Excel de casos*: corre `npm run excel` con el Excel del agente
     (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN`, `EXCEL_CASOS_DUI`,

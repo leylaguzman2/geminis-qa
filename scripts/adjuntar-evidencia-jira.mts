@@ -47,6 +47,11 @@ const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN || ''
 const CARPETA = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
 
 const PREFIJOS: Record<string, string> = { sas: 'SAS-', finanzas: 'FIN-', nextgen: 'NG-', dui: 'DUI-', consumidor: 'DEF-', opiniones: 'OPI-', login: 'PORTAL-LOGIN-' }
+// Agentes agregados desde el panel («Agregar agente»): su prefijo está en agentes-extra.json.
+try {
+    for (const a of JSON.parse(fs.readFileSync(path.resolve('agentes-extra.json'), 'utf8')) as any[])
+        if (a?.clave && a?.prefijo && !PREFIJOS[a.clave]) PREFIJOS[a.clave] = `${String(a.prefijo).toUpperCase()}-`
+} catch { /* sin agentes extra */ }
 
 function argumento(nombre: string): string | undefined {
     const i = process.argv.indexOf(`--${nombre}`)
@@ -70,7 +75,8 @@ const ESTADOS: string[] = (argumento('estados') ?? 'PASADO').toUpperCase().split
 interface Entrada {
     fecha: string, id: string, titulo: string, agente: string, refSuite?: string,
     estado: string, archivo: string, nota?: number, repeticiones?: string, juez?: string, errores?: string[],
-    revisionQA?: { estadoJuez: string }   // corrección del panel: solo se usa para volver al resultado del juez
+    // Corrección de QA del panel («Corregir resultado»): el resultado que vale es el de QA.
+    revisionQA?: { estadoJuez: string, resultado: string, motivo?: string, causa?: string, por?: string, fecha?: string, archivo?: string, jira?: any }
 }
 
 // ---------- Qué casos ----------
@@ -81,14 +87,16 @@ if (!fs.existsSync(historialRuta)) {
     process.exit(1)
 }
 if (AGENTE && !PREFIJOS[AGENTE]) {
-    console.log(`❌ Agente desconocido: ${AGENTE}. Usa sas, finanzas, nextgen, dui, consumidor, opiniones o login.`)
+    console.log(`❌ Agente desconocido: ${AGENTE}. Usa ${Object.keys(PREFIJOS).join(', ')}.`)
     process.exit(1)
 }
 
-// La «Revisión de QA» del panel es solo local: en Jira se evalúa al agente (Gemini), no al juez.
-// Por eso aquí cada caso va con el resultado y la evidencia originales del juez, sin la corrección.
+// Desde el 18 dic 2026 la «Revisión de QA» del panel vale también para Jira: si QA corrigió el resultado
+// del juez, aquí el caso va con el resultado de QA y, como evidencia, el PDF de la revisión (que conserva
+// la conversación y las capturas de la ejecución). El comentario de Jira lleva el motivo de QA.
+// Si «Corregir resultado» ya subió ese PDF, aparece como «Ya está en Jira».
 const historial: Entrada[] = (JSON.parse(fs.readFileSync(historialRuta, 'utf8')) as Entrada[])
-    .map((e) => e.revisionQA ? { ...e, estado: e.revisionQA.estadoJuez, revisionQA: undefined } : e)
+    .map((e) => e.revisionQA?.archivo ? { ...e, archivoJuez: e.archivo, archivo: e.revisionQA.archivo } : e)
 const ultimo = new Map<string, Entrada>()
 for (const e of historial) {
     const previa = ultimo.get(e.id)
@@ -141,7 +149,8 @@ if (JSON_SALIDA) {
         }
         // Se puede proponer PASADO si el último resultado es PASADO, hay PDF de evidencia y el Sub Test no está ya en PASADO.
         const cambiable = e.estado === 'PASADO' && estado !== 'sin-pdf' && !!estadoJira && normal(estadoJira) !== ESTADO_DESTINO
-        filas.push({ id: e.id, titulo: e.titulo, agente: e.agente, resultado: e.estado, jira: clave, fecha: e.fecha, nota: e.nota ?? null, repeticiones: e.repeticiones ?? '', motivo: e.estado !== 'PASADO' ? (e.errores?.[0] ?? '') : '', pdf: nombre, archivo: `${e.archivo}.pdf`, estado, detalle, estadoJira, estadoPropuesto: cambiable ? ESTADO_DESTINO : null })
+        filas.push({ id: e.id, titulo: e.titulo, agente: e.agente, resultado: e.estado,
+            revisionQA: e.revisionQA ? { estadoJuez: e.revisionQA.estadoJuez, por: e.revisionQA.por ?? '', motivo: e.revisionQA.motivo ?? '' } : null, jira: clave, fecha: e.fecha, nota: e.nota ?? null, repeticiones: e.repeticiones ?? '', motivo: e.estado !== 'PASADO' ? (e.errores?.[0] ?? '') : '', pdf: nombre, archivo: `${e.archivo}.pdf`, estado, detalle, estadoJira, estadoPropuesto: cambiable ? ESTADO_DESTINO : null })
     }
     fs.writeFileSync(path.resolve(JSON_SALIDA), JSON.stringify({ generado: new Date().toISOString(), filas }, null, 2))
     console.log(`💾 Vista previa: ${filas.length} caso/s · ${filas.filter(f => f.estado === 'listo').length} listos para subir · ${filas.filter(f => f.estado === 'ya-subido').length} ya en Jira · ${filas.filter(f => f.estado === 'sin-pdf').length} sin PDF · ${filas.filter(f => f.estadoPropuesto).length} se pueden pasar a ${ESTADO_DESTINO}`)
@@ -208,10 +217,14 @@ async function comentar(clave: string, e: Entrada, nombre: string, lineaEstado =
         `*${titulo} · ${e.id} · ${e.estado}*`,
         `Agente: ${e.agente}`,
         `Fecha de ejecución: ${fecha}`,
-        typeof e.nota === 'number' ? `Nota del juez: ${e.nota}/5` : '',
-        e.repeticiones ? `Repeticiones: ${e.repeticiones}` : '',
-        e.juez ? `Resumen del juez: ${e.juez}` : '',
-        e.estado !== 'PASADO' && e.errores?.length ? `Motivo: ${e.errores.slice(0, 3).join(' · ').slice(0, 900)}` : '',
+        // Con visto bueno de QA (corrección del panel) no van datos del juez: solo el resultado de QA y su motivo.
+        typeof e.nota === 'number' && !e.revisionQA ? `Nota del juez: ${e.nota}/5` : '',
+        e.revisionQA ? `Resultado validado por QA: ${e.estado}` : '',
+        e.revisionQA?.motivo ? `*Motivo de QA:* ${e.revisionQA.motivo}` : '',
+        e.revisionQA?.por ? `Revisado por: ${e.revisionQA.por}` : '',
+        e.repeticiones && !e.revisionQA ? `Repeticiones: ${e.repeticiones}` : '',
+        e.juez && !e.revisionQA ? `Resumen del juez: ${e.juez}` : '',
+        e.estado !== 'PASADO' && !e.revisionQA && e.errores?.length ? `Motivo: ${e.errores.slice(0, 3).join(' · ').slice(0, 900)}` : '',
         lineaEstado,
         '',
         `[^${nombre}]`
@@ -222,6 +235,18 @@ async function comentar(clave: string, e: Entrada, nombre: string, lineaEstado =
         body: JSON.stringify({ body: lineas.join('\n') })
     })
     if (!r.ok) throw new Error(`se subió el PDF a ${clave}, pero no se pudo comentar (${r.status} ${await r.text()})`)
+}
+
+// Una corrección de QA que se sube a Jira desde aquí queda marcada en historial.json (revisionQA.jira):
+// así el panel ya no ofrece «Deshacer» (solo se deshace antes de subirla a Jira).
+function marcarCorreccionEnJira(e: Entrada, clave: string, adjunto: string, camino: string[]) {
+    try {
+        const todos: any[] = JSON.parse(fs.readFileSync(historialRuta, 'utf8'))
+        const h = todos.find((x) => x.id === e.id && x.fecha === e.fecha)
+        if (!h?.revisionQA) return
+        h.revisionQA.jira = { subtest: clave, camino, adjunto, comentario: true, error: '', fecha: new Date().toISOString(), via: 'evidencia' }
+        fs.writeFileSync(historialRuta, JSON.stringify(todos, null, 2))
+    } catch (error) { console.log(`  ⚠️  ${e.id}: no se pudo anotar en el historial que la corrección de QA ya está en Jira (${(error as Error).message})`) }
 }
 
 // ---------- Recorrido ----------
@@ -249,9 +274,11 @@ for (const { e, clave, pdf, nombre } of pendientes) {
         else if (subir) { console.log(`  ⏭️  ${etiqueta}: ya tiene «${nombre}», no se repite`); saltados++ }
         // El estado se cambia después de subir la evidencia (si la subida falló, no se llega aquí).
         let lineaEstado = ''
+        let caminoQA: string[] = []
         if (pasar) {
             try {
                 const camino = await pasarA(clave, ESTADO_DESTINO)
+                caminoQA = camino
                 lineaEstado = camino.length > 1 ? `Estado del Sub Test: ${camino.join(' → ')} (cambio confirmado por quien ejecutó)` : `Estado del Sub Test: ya estaba en ${ESTADO_DESTINO}`
                 if (camino.length > 1) cambiados++; else sinCambio++
                 console.log(`  🔁 ${etiqueta}: ${camino.join(' → ')}`)
@@ -265,9 +292,11 @@ for (const { e, clave, pdf, nombre } of pendientes) {
             await comentar(clave, e, nombre, lineaEstado)
             console.log(`  ✅ ${etiqueta}: PDF adjunto y comentario agregado`)
             hechos++
+            if (e.revisionQA) marcarCorreccionEnJira(e, clave, nombre, caminoQA)
         } else if (pasar && lineaEstado) {
             // Sin evidencia nueva: un comentario corto deja constancia del cambio de estado y de su evidencia.
             await comentar(clave, e, nombre, lineaEstado, 'Cambio de estado por ejecución automatizada')
+            if (e.revisionQA) marcarCorreccionEnJira(e, clave, nombre, caminoQA)
         }
     } catch (error) {
         console.log(`  ❌ ${etiqueta}: ${(error as Error).message}${pasar ? ' · el estado no se cambió' : ''}`)

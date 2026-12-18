@@ -446,9 +446,50 @@
       <span class="sub" id="res-conteo"></span>
     </div>
     <div class="tabla"><table>
-      <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th><th>Revisión de QA</th></tr></thead>
+      <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th><th>Bug</th><th>Revisión de QA</th></tr></thead>
       <tbody id="filas-resultados"></tbody>
     </table></div>
+
+    <!-- BUG PARA JIRA (redactar con Claude/Groq contra la ficha, vista previa y confirmación) -->
+    <div id="bug-caja" hidden style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--borde,#E2E6EE);padding-top:16px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div><h2>Bug para Jira · <span id="bug-titulo-caso"></span></h2>
+          <span class="sub">Se compara la respuesta del agente con el resultado esperado del Sub Test y la ficha del agente, y se redacta el bug. Revise y edite el texto: en Jira no se crea nada hasta que usted confirme.</span></div>
+        <div style="display:flex;gap:8px"><button type="button" class="btn" id="bug-reanalizar">Volver a analizar</button><button type="button" class="btn" id="bug-cerrar">Cerrar</button></div>
+      </div>
+      <div id="bug-cargando" class="aviso info" hidden></div>
+      <div id="bug-resultado" hidden style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span id="bug-veredicto" class="chip"></span><b id="bug-caso"></b><span class="sub" id="bug-origen"></span></div>
+        <div id="bug-existentes" class="aviso info" hidden></div>
+        <div class="dos">
+          <div><b style="font-size:13px">Lo que coincide</b><ul id="bug-ok" style="margin:4px 0 0;padding-left:18px;line-height:1.6"></ul></div>
+          <div><b style="font-size:13px">Lo que no coincide</b><ul id="bug-ko" style="margin:4px 0 0;padding-left:18px;line-height:1.6"></ul></div>
+        </div>
+        <div id="bug-obs-caja"><b style="font-size:13px">Observaciones</b><ul id="bug-obs" style="margin:4px 0 0;padding-left:18px;line-height:1.6"></ul></div>
+        <div id="bug-sinbug" class="aviso info" hidden>El análisis no encontró un error del agente contra la ficha. Si el juez se equivocó, use «Corregir resultado». Si igual quiere reportarlo, escriba el bug abajo.</div>
+        <div class="editor">
+          <label class="campo">Título<input id="bug-titulo" maxlength="250"></label>
+          <label class="campo">Descripción<textarea id="bug-desc" rows="8"></textarea></label>
+          <label class="campo">Resultado esperado<textarea id="bug-esperado" rows="2"></textarea></label>
+          <div class="dos">
+            <label class="campo">Asignado<select id="bug-asignado"><option value="">Cargando personas de Jira…</option></select></label>
+            <label class="campo">QA Assignee<select id="bug-qa"><option value="">Cargando personas de Jira…</option></select></label>
+          </div>
+          <span class="sub" id="bug-personas-aviso"></span>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+            <label class="campo">Prioridad<select id="bug-prioridad"><option>Highest</option><option>High</option><option selected>Medium</option><option>Low</option></select></label>
+            <button type="button" class="btn" id="bug-copiar">Copiar bug</button>
+            <button type="button" class="btn prim" id="bug-vista">Vista previa: crear bug en Jira</button>
+          </div>
+        </div>
+        <div id="bug-confirmacion" class="resumen" hidden>
+          <b>Se creará este bug en Jira:</b>
+          <ul id="bug-conf-lista" style="margin:0;padding-left:18px;line-height:1.7"></ul>
+          <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn prim" id="bug-crear">Confirmar: crear bug en Jira</button><button type="button" class="btn" id="bug-cancelar">Cancelar</button></div>
+        </div>
+        <div id="bug-hecho" class="aviso info" hidden></div>
+      </div>
+    </div>
 
     <div id="jira-caja" hidden style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--borde,#E2E6EE);padding-top:16px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
@@ -493,10 +534,10 @@
     </table></div>
   </section>
 
-  <!-- REVISIÓN DE QA (solo local y equipo: no se envía a Jira) -->
+  <!-- REVISIÓN DE QA (equipo; las correcciones a «Pasa» confirmadas también actualizan Jira) -->
   <section id="tab-revision" class="tarjeta" hidden>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div><h2 class="grande">Revisión de QA · correcciones al juez</h2><span class="sub" id="rev-detalle">Resultados del juez que una persona corrigió. Es un registro interno del equipo: no se envía a Jira (en Jira se evalúa al agente, no al juez).</span></div>
+      <div><h2 class="grande">Revisión de QA · correcciones al juez</h2><span class="sub" id="rev-detalle">Resultados del juez que una persona corrigió. Si QA lo corrigió a «Pasa» y lo confirmó, el Sub Test se pasó a PASADO en Jira con el comentario de QA y el PDF de la revisión.</span></div>
       <div style="display:flex;gap:8px"><button type="button" class="btn" id="rev-csv">Descargar lista (CSV)</button><button type="button" class="btn" id="rev-actualizar">Actualizar</button></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
@@ -515,7 +556,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-17h';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-18k';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -893,8 +934,9 @@ async function causasQA() { if (!RQ.causas) { const r = await api('/api/revision
 const RES = { ultimos: [], todos: [], corrida: null };
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function cargarResultados() {
-  const [ultimos, todos, corrida] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => []), api('/api/corrida').catch(() => null)]);
+  const [ultimos, todos, corrida, creados] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => []), api('/api/corrida').catch(() => null), api('/api/bugs-creados').catch(() => null)]);
   RES.ultimos = ultimos; RES.todos = todos; RES.corrida = corrida;
+  if (creados) { BQ.creados = creados.bugs || []; BQ.jira = creados.jira || BQ.jira; }
   $('#res-casos').replaceChildren(...todos.map((f) => el('option', { value: f.id, textContent: `${f.jira ? f.jira + ' · ' : ''}${f.titulo || ''} · ${f.agente || ''}` })));
   await causasQA();
   pintarResultados();
@@ -912,7 +954,7 @@ function pintarResultados() {
   const c = RES.corrida;
   $('#res-detalle').textContent = verTodos ? 'Todos los casos: el último resultado de cada uno, en todo el historial' : c ? `${c.titulo} · ${hora(c.inicio)} · ejecutado por ${c.usuario}` : 'Últimos casos registrados';
   const tb = $('#filas-resultados');
-  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados registrados.' }))); return; }
+  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados registrados.' }))); return; }
   const corriendo = !!S.estado?.ejecucion?.corriendo;
   tb.replaceChildren(...filas.flatMap((f) => {
     const ev = el('td', { className: 'nw' });
@@ -923,12 +965,33 @@ function pintarResultados() {
       celdaQA.append(el('span', { className: 'chip LISTA', textContent: 'Corregido por QA', title: `${textoCausasQA(q.causa)}${q.motivo ? `\n${q.motivo}` : ''}\n${q.por} · ${hora(q.fecha)}` }),
         el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: `Juez: ${RQ.nombres[q.estadoJuez] || q.estadoJuez} → QA: ${RQ.nombres[q.resultado] || q.resultado}` }));
       if (q.archivo) celdaQA.append(el('div', { style: 'font-size:12px' }, el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.pdf'), target: '_blank', textContent: 'Revisión PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.docx'), textContent: 'Word' })));
-      const deshacer = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:4px', textContent: 'Deshacer', disabled: corriendo, title: 'Vuelve al resultado del juez y borra el Word/PDF de la revisión.' });
-      deshacer.addEventListener('click', async () => {
-        try { await api('/api/revision-qa/deshacer', { id: f.id, fecha: f.fecha }); avisar(`${f.id}: vuelve al resultado del juez (${RQ.nombres[q.estadoJuez] || q.estadoJuez}).`, 'info'); cargarResultados(); }
-        catch (e) { avisar(e.message); }
-      });
-      celdaQA.append(deshacer);
+      if (q.jira) celdaQA.append(el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', title: q.jira.error || '', textContent: q.jira.comentario ? `Jira: ${q.jira.subtest} → ${(q.jira.camino || []).slice(-1)[0] || 'PASADO'}${q.jira.error ? ' ⚠' : ''}` : 'Jira: no se actualizó ⚠' }));
+      // Corrección a «Pasa» que todavía no está en Jira (no se marcó o falló): se puede llevar ahora (dos clics).
+      if (q.resultado === 'PASADO' && f.jira && !q.jira?.comentario) {
+        const bj = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:4px;display:block', textContent: 'Actualizar en Jira', disabled: corriendo,
+          title: `Pasa ${f.jira} a PASADO, adjunta el PDF de la revisión y agrega el comentario de QA.` });
+        bj.addEventListener('click', async () => {
+          if (bj.dataset.listo !== '1') { bj.dataset.listo = '1'; bj.textContent = `¿Confirmar? ${f.jira} → PASADO`; bj.classList.add('prim'); return; }
+          bj.disabled = true; bj.textContent = 'Actualizando Jira…';
+          try { const r = await api('/api/revision-qa/jira', { id: f.id, fecha: f.fecha, confirmar: true }); avisar(`${f.id}: en Jira, ${r.jira.subtest} ${r.jira.camino?.length > 1 ? r.jira.camino.join(' → ') : 'ya estaba en PASADO'}, comentario de QA${r.jira.adjunto ? ' y PDF de la revisión' : ''}.${r.jira.error ? ' ⚠ ' + r.jira.error : ''}`, r.jira.error ? 'error' : 'info'); }
+          catch (e) { avisar(e.message); }
+          cargarResultados();
+        });
+        celdaQA.append(bj);
+      }
+      // «Deshacer» está mientras la corrección no se ha subido a Jira. Una vez en Jira ya no se deshace.
+      if (q.jira?.comentario) celdaQA.append(el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: 'Ya está en Jira: no se puede deshacer.' }));
+      else {
+        const deshacer = el('button', { type: 'button', className: 'btn', style: 'font-size:11px;padding:2px 8px;margin-top:4px', textContent: 'Deshacer', disabled: corriendo,
+          title: corriendo ? 'Espere a que termine la ejecución.' : 'Vuelve al resultado del juez y borra el Word/PDF de la revisión. Solo se puede antes de subir la corrección a Jira.' });
+        deshacer.addEventListener('click', async () => {
+          deshacer.disabled = true; deshacer.textContent = 'Deshaciendo…';
+          try { await api('/api/revision-qa/deshacer', { id: f.id, fecha: f.fecha }); avisar(`${f.id}: vuelve al resultado del juez (${RQ.nombres[q.estadoJuez] || q.estadoJuez}).`, 'info'); }
+          catch (e) { avisar(e.message); }
+          cargarResultados();
+        });
+        celdaQA.append(deshacer);
+      }
     } else if (f.estado !== 'PASADO') {
       const b = el('button', { type: 'button', className: 'btn', style: 'font-size:12px;padding:3px 10px', textContent: 'Corregir resultado', disabled: corriendo, title: corriendo ? 'Espere a que termine la ejecución.' : 'Si el juez se equivocó, ponga el resultado correcto y el motivo.' });
       b.addEventListener('click', () => { RQ.abierto = RQ.abierto === claveRes(f) ? '' : claveRes(f); pintarResultados(); });
@@ -936,7 +999,7 @@ function pintarResultados() {
     } else celdaQA.append(el('span', { className: 'sub', textContent: '—' }));
     const fila = el('tr', { className: RQ.abierto === claveRes(f) ? 'sel' : '' }, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.jira || '—' }), el('td', {}, chip(f.estado)),
       el('td', { className: 'nw', textContent: f.nota ? f.nota + '/5' : '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
-      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaQA);
+      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaBug(f, corriendo), celdaQA);
     if (RQ.abierto !== claveRes(f) || q) return [fila];
     return [fila, formularioQA(f)];
   }));
@@ -944,45 +1007,221 @@ function pintarResultados() {
 function formularioQA(f) {
   const opciones = ['PASADO', 'CON ERROR', 'NO EVALUADO'].filter((x) => x !== f.estado);
   const resultado = el('select', {}, ...opciones.map((x) => el('option', { value: x, textContent: RQ.nombres[x] })));
-  // Opciones que se marcan con un clic (se pueden marcar varias).
-  const marcadas = new Set();
+  // «Otro motivo» va siempre marcado (su comentario es el motivo de QA, obligatorio y va a Jira);
+  // las demás opciones se pueden marcar además, una o varias.
+  const marcadas = new Set(['otro']);
   const opcionesCausa = el('div', { className: 'opciones-qa', role: 'group', ariaLabel: '¿Por qué se equivocó el juez?' },
     ...Object.entries(RQ.causas).map(([k, t]) => {
-      const b = el('button', { type: 'button', className: 'opcion-qa', textContent: t });
-      b.setAttribute('aria-pressed', 'false');
+      const fijo = k === 'otro';
+      const b = el('button', { type: 'button', className: 'opcion-qa', textContent: fijo ? t + ' (obligatorio)' : t, disabled: fijo, title: fijo ? 'Siempre va: escriba el motivo en el comentario.' : '' });
+      b.setAttribute('aria-pressed', String(marcadas.has(k)));
+      if (fijo) b.style.opacity = '1';
       b.addEventListener('click', () => {
+        if (fijo) return;
         if (marcadas.has(k)) marcadas.delete(k); else marcadas.add(k);
         b.setAttribute('aria-pressed', String(marcadas.has(k)));
-        etiquetaMotivo.textContent = marcadas.has('otro') ? 'Comentario (obligatorio porque marcó «Otro motivo»)' : 'Comentario (opcional: complemente con sus palabras)';
       });
       return b;
     }));
-  const etiquetaMotivo = el('span', { textContent: 'Comentario (opcional: complemente con sus palabras)' });
-  const motivo = el('textarea', { rows: 3, placeholder: 'Ej.: El agente pidió primero la plaza, una pregunta a la vez, como dice la ficha (T-03). La segunda pregunta llega en el turno siguiente.' });
-  const guardar = el('button', { type: 'button', className: 'btn prim', textContent: 'Guardar corrección' });
+  const motivo = el('textarea', { rows: 3, placeholder: 'Ej.: El agente reconoce el límite de edad y deriva a Empleabilidad como pide la ficha; el juez lo marcó por la letra.' });
+  // Jira: solo cuando QA corrige a «Pasa» y el caso tiene Sub Test.
+  const jiraCheck = el('input', { type: 'checkbox', checked: true });
+  const jiraTexto = el('span', {});
+  const cajaJira = el('label', { style: 'display:flex;gap:8px;align-items:flex-start;font-size:13px' }, jiraCheck, jiraTexto);
+  const confirmar = el('div', { className: 'resumen', hidden: true });
+  const guardar = el('button', { type: 'button', className: 'btn prim' });
   const cancelar = el('button', { type: 'button', className: 'btn', textContent: 'Cancelar' });
+  const conJira = () => resultado.value === 'PASADO' && !!f.jira && jiraCheck.checked;
+  const pintar = () => {
+    const pasa = resultado.value === 'PASADO';
+    cajaJira.hidden = !pasa || !f.jira;
+    jiraTexto.textContent = `Actualizar en Jira: pasar ${f.jira} a PASADO, adjuntar el PDF de la revisión (con la evidencia) y agregar el comentario de QA con el motivo.`;
+    guardar.textContent = conJira() ? 'Guardar corrección y actualizar Jira' : 'Guardar corrección';
+    confirmar.hidden = true;
+  };
+  resultado.addEventListener('change', pintar); jiraCheck.addEventListener('change', pintar); motivo.addEventListener('input', () => { confirmar.hidden = true; });
   cancelar.addEventListener('click', () => { RQ.abierto = ''; pintarResultados(); });
-  guardar.addEventListener('click', async () => {
-    if (!marcadas.size) { avisar('Marque al menos una opción de por qué se equivocó el juez.'); return; }
-    if (marcadas.has('otro') && motivo.value.trim().length < 10) { avisar('Marcó «Otro motivo»: explíquelo en el comentario (al menos 10 caracteres).'); return; }
-    guardar.disabled = true; guardar.textContent = 'Guardando y creando el Word/PDF…';
+  const enviar = async (boton) => {
+    boton.disabled = true; boton.textContent = conJira() ? 'Guardando, creando el Word/PDF y actualizando Jira…' : 'Guardando y creando el Word/PDF…';
     try {
-      const r = await api('/api/revision-qa', { id: f.id, fecha: f.fecha, resultado: resultado.value, causa: [...marcadas].join(','), motivo: motivo.value.trim() });
+      const r = await api('/api/revision-qa', { id: f.id, fecha: f.fecha, resultado: resultado.value, causa: [...marcadas].join(','), motivo: motivo.value.trim(), jira: conJira(), confirmarJira: conJira() });
       RQ.abierto = '';
-      avisar(`${f.id}: corregido a «${RQ.nombres[resultado.value]}». Se creó la revisión (${(r.archivos || []).map((a) => a.split('/').pop()).join(', ') || 'sin archivos'})${(r.avisos || []).length ? ' · ' + r.avisos.join(' · ') : ''}. Queda en la pestaña «Revisión de QA» (no se envía a Jira).`, 'info');
+      const j = r.jira;
+      const enJira = j ? (j.comentario ? ` En Jira: ${j.subtest} ${j.camino?.length > 1 ? j.camino.join(' → ') : 'ya estaba en PASADO'}, comentario de QA${j.adjunto ? ' y PDF de la revisión' : ''}.` : ' No se pudo actualizar Jira.') : ' Jira no se modificó.';
+      avisar(`${f.id}: corregido a «${RQ.nombres[resultado.value]}». Se creó la revisión con la evidencia (${(r.archivos || []).map((a) => a.split('/').pop()).join(', ') || 'sin archivos'}).${enJira}${(r.avisos || []).length ? ' · ⚠ ' + r.avisos.join(' · ') : ''}`, (r.avisos || []).length ? 'error' : 'info');
       cargarResultados();
-    } catch (e) { avisar(e.message); guardar.disabled = false; guardar.textContent = 'Guardar corrección'; }
+    } catch (e) { avisar(e.message); boton.disabled = false; pintar(); }
+  };
+  guardar.addEventListener('click', () => {
+    if (motivo.value.trim().length < 10) { avisar('Escriba el comentario de QA con el motivo (al menos 10 caracteres): es obligatorio.'); motivo.focus(); return; }
+    if (!conJira()) { enviar(guardar); return; }
+    // Con Jira: confirmación explícita antes de cambiar el estado del Sub Test.
+    const otras = [...marcadas].filter((k) => k !== 'otro').map((k) => RQ.causas[k]);
+    const si = el('button', { type: 'button', className: 'btn prim', textContent: 'Sí, guardar y actualizar Jira' });
+    const no = el('button', { type: 'button', className: 'btn', textContent: 'No' });
+    si.addEventListener('click', () => enviar(si));
+    no.addEventListener('click', () => { confirmar.hidden = true; });
+    confirmar.replaceChildren(el('b', { textContent: `¿Confirmar? En Jira, ${f.jira} (${f.id}):` }),
+      el('ul', { style: 'margin:0;padding-left:18px;line-height:1.7' },
+        el('li', { textContent: 'Estado: pasa a PASADO (si está en FALLIDO, primero pasa por EN PROCESO).' }),
+        el('li', { textContent: `Comentario de QA: «${motivo.value.trim()}»${otras.length ? ` · Causas: ${otras.join('; ')}` : ''}` }),
+        el('li', { textContent: 'Adjunto: PDF «Revisión de QA» (el reporte de la ejecución validado por QA, sin comentarios del juez, con el motivo de QA).' }),
+        el('li', { textContent: 'Después de subirla a Jira, la corrección ya no se puede deshacer.' })),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, si, no));
+    confirmar.hidden = false;
   });
+  pintar();
   const caja = el('div', { style: 'display:flex;flex-direction:column;gap:8px;padding:6px 0' },
     el('b', { textContent: `Corregir el resultado del juez · ${f.id} (el juez dio: ${RQ.nombres[f.estado] || f.estado}${f.nota ? `, ${f.nota}/5` : ''})` }),
     f.juez ? el('span', { className: 'sub', textContent: `Juez: ${f.juez}` }) : '',
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' }, el('label', { className: 'campo' }, 'Resultado correcto', resultado)),
-    el('div', { className: 'campo', style: 'display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--gris)' }, '¿Por qué se equivocó el juez? (haga clic en una o varias)', opcionesCausa),
-    el('label', { className: 'campo' }, etiquetaMotivo, motivo),
-    el('span', { className: 'sub', textContent: 'El reporte original del juez no se modifica: al lado se crea «Revisión de QA» (Word con la plantilla GOES y PDF). Queda registrado con su nombre y lo ve el equipo en la pestaña «Revisión de QA». No se envía a Jira.' }),
-    el('div', { style: 'display:flex;gap:8px' }, guardar, cancelar));
-  return el('tr', {}, el('td', { colSpan: 8, style: 'background:#F5F8FD' }, caja));
+    el('div', { className: 'campo', style: 'display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--gris)' }, '¿Por qué se equivocó el juez? «Otro motivo» va siempre; puede marcar además cualquiera de las otras', opcionesCausa),
+    el('label', { className: 'campo' }, 'Comentario de QA: motivo por el que pasó el escenario (obligatorio; es el comentario que va a Jira)', motivo),
+    cajaJira,
+    el('span', { className: 'sub', textContent: 'El reporte original del juez no se modifica: al lado se crea «<caso> · Revisión de QA» (Word y PDF), que es el mismo reporte de la ejecución con el apartado «Revisión de QA» al inicio, sin ningún comentario del juez y con los estados en el resultado de QA (CON ERROR → PASADO). Conserva la Repetición 1, el estado por repetición, las reglas fijas, los criterios y las capturas.' }),
+    el('div', { style: 'display:flex;gap:8px' }, guardar, cancelar), confirmar);
+  return el('tr', {}, el('td', { colSpan: 9, style: 'background:#F5F8FD' }, caja));
 }
+// ---------- Bug para Jira desde Resultados ----------
+// «Redactar bug» (solo casos CON ERROR): el servidor compara la ejecución con el resultado esperado y la
+// ficha del agente (Claude o Groq, según «Juez» en Ejecutar) y devuelve el bug redactado. La persona lo
+// edita, ve la vista previa y confirma: recién ahí se crea en Jira, enlazado al Sub Test y con el PDF.
+const BQ = { creados: [], jira: 'https://goes-org.atlassian.net', f: null, datos: null, cargando: false, personas: new Map() };
+// Asignado y QA Assignee: listas desplegables con las personas que Jira deja asignar en el proyecto
+// (se leen una vez y el servidor las guarda 30 min). Por defecto, quien crea el bug.
+const etiquetaPersona = (p) => p.correo ? `${p.nombre} · ${p.correo}` : p.nombre;
+function personaElegida(sel) { return BQ.personas.get($(sel).value) || null; }
+let cargandoPersonas = null;
+function cargarPersonas() {
+  cargandoPersonas ??= api('/api/jira/personas').then((lista) => { lista.forEach((p) => BQ.personas.set(p.accountId, p)); $('#bug-personas-aviso').textContent = ''; })
+    .catch((e) => { $('#bug-personas-aviso').textContent = 'No se pudo leer la lista de personas de Jira (' + e.message + '): solo aparece usted. Cierre y vuelva a abrir el bug para reintentar.'; cargandoPersonas = null; });
+  return cargandoPersonas;
+}
+function llenarPersonas(yo) {
+  if (yo?.accountId) BQ.personas.set(yo.accountId, yo);
+  const lista = [...BQ.personas.values()].sort((a, b) => (a.accountId === yo?.accountId ? -1 : b.accountId === yo?.accountId ? 1 : a.nombre.localeCompare(b.nombre, 'es')));
+  for (const sel of ['#bug-asignado', '#bug-qa']) {
+    const antes = $(sel).value;
+    $(sel).replaceChildren(...lista.map((p) => el('option', { value: p.accountId, textContent: etiquetaPersona(p) + (p.accountId === yo?.accountId ? ' (usted)' : '') })));
+    $(sel).value = antes && BQ.personas.has(antes) ? antes : (yo?.accountId || lista[0]?.accountId || '');
+  }
+}
+['#bug-asignado', '#bug-qa'].forEach((sel) => $(sel).addEventListener('change', () => { $('#bug-confirmacion').hidden = true; }));
+const claveRes2 = (f) => f ? f.id + '|' + f.fecha : '';
+function bugsDelCaso(f) {
+  // Los creados desde el panel (todo el equipo) y los vinculados al Sub Test en Jira (columna de Ejecutar).
+  const lista = BQ.creados.filter((b) => b.id === f.id).map((b) => ({ clave: b.bug, estado: 'creado ' + hora(b.creado) + ' por ' + b.por }));
+  for (const b of (f.jira && BUGS_DE.mapa.get(f.jira)) || []) if (!lista.some((x) => x.clave === b.clave)) lista.push({ clave: b.clave, estado: NOMBRE_BUG[b.estado] || b.estado });
+  return lista;
+}
+function celdaBug(f, corriendo) {
+  const td = el('td', { style: 'min-width:120px' });
+  const lista = bugsDelCaso(f);
+  lista.forEach((b, i) => td.append(i ? ' ' : '', el('a', { href: `${BQ.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave, title: b.estado })));
+  if (f.estado === 'CON ERROR') {
+    const abierto = claveRes2(BQ.f) === claveRes2(f);
+    const b = el('button', { type: 'button', className: 'btn', style: 'font-size:12px;padding:3px 10px' + (lista.length ? ';margin-top:4px;display:block' : ''),
+      textContent: abierto ? 'Abierto abajo' : lista.length ? 'Otro bug' : 'Redactar bug', disabled: BQ.cargando || abierto,
+      title: 'Compara la respuesta con la ficha y redacta el bug (no crea nada en Jira hasta que confirme).' });
+    b.addEventListener('click', () => redactarBug(f));
+    td.append(b);
+  } else if (!lista.length) td.append(el('span', { className: 'sub', textContent: '—' }));
+  return td;
+}
+function quienRedacta() {
+  const jz = S.estado?.juez, p = S.juez || jz?.predeterminado || 'auto';
+  if (p === 'claude' || p === 'groq') return p;
+  return jz?.claude?.listo ? 'claude' : 'groq';
+}
+async function redactarBug(f) {
+  if (claveRes2(BQ.f) !== claveRes2(f)) { $('#bug-asignado').value = ''; $('#bug-qa').value = ''; }   // otro caso: vuelve a «usted»
+  BQ.f = f; BQ.datos = null; BQ.cargando = true;
+  const quien = quienRedacta();
+  $('#bug-caja').hidden = false; $('#bug-resultado').hidden = true;
+  $('#bug-titulo-caso').textContent = `${f.id}${f.jira ? ' · ' + f.jira : ''}`;
+  $('#bug-cargando').hidden = false; $('#bug-cargando').className = 'aviso info';
+  $('#bug-cargando').textContent = `Analizando ${f.id} con ${quien === 'claude' ? 'Claude' : 'Groq'} contra la ficha… puede tardar un minuto.`;
+  pintarResultados();
+  $('#bug-caja').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    BQ.datos = await api('/api/bug/redactar', { id: f.id, fecha: f.fecha, quien });
+    $('#bug-cargando').hidden = true;
+    dibujarBug();
+  } catch (e) { $('#bug-cargando').className = 'aviso error'; $('#bug-cargando').textContent = e.message; }
+  BQ.cargando = false; pintarResultados();
+}
+function dibujarBug() {
+  const d = BQ.datos; if (!d) return;
+  $('#bug-resultado').hidden = false; $('#bug-confirmacion').hidden = true; $('#bug-hecho').hidden = true;
+  const v = String(d.veredicto || '');
+  $('#bug-veredicto').textContent = v || 'sin veredicto';
+  $('#bug-veredicto').className = 'chip ' + (/^pasa/i.test(v) ? 'PASADO' : /leve/i.test(v) ? 'NO-EVALUADO' : 'CON-ERROR');
+  $('#bug-caso').textContent = d.caso || d.id;
+  $('#bug-origen').textContent = `${d.proveedor === 'claude' ? 'Claude' : 'Groq'} · ${d.origen === 'json' ? 'texto de la ejecución' : d.origen === 'pdf' ? 'texto leído del PDF de la ejecución' : 'sin evidencia: solo la pregunta'}${d.fuente === 'ficha' ? ' · ' + (d.fichaVersion || 'ficha guardada') : d.fuente === 'funcion' ? ' · sin ficha guardada: se usó «Qué hace el agente» (analice la ficha en «Generar casos» para un análisis completo)' : ' · sin ficha guardada: solo el resultado esperado (analice la ficha en «Generar casos»)'}`;
+  const lista = (sel, items) => $(sel).replaceChildren(...(items.length ? items.map((t) => el('li', { textContent: t })) : [el('li', { className: 'sub', textContent: '—' })]));
+  lista('#bug-ok', d.coincide || []); lista('#bug-ko', d.noCoincide || []); lista('#bug-obs', d.observaciones || []);
+  $('#bug-obs-caja').hidden = !(d.observaciones || []).length;
+  const ex = d.existentes || {}, vinc = ex.vinculados || [], hechos = d.creados || [];
+  const partes = [];
+  if (vinc.length) partes.push(`Este Sub Test ya tiene bug/s vinculado/s: ${vinc.map((b) => `${b.clave} (${b.estado})`).join(', ')}. Revise que no sea el mismo antes de crear otro.`);
+  if (hechos.length) partes.push(`Desde el panel ya se creó: ${hechos.map((b) => `${b.bug} (${b.por})`).join(', ')}.`);
+  if (ex.aviso) partes.push(ex.aviso);
+  $('#bug-existentes').hidden = !partes.length; $('#bug-existentes').textContent = partes.join(' ');
+  $('#bug-sinbug').hidden = !!d.bug;
+  $('#bug-titulo').value = d.bug?.titulo || ''; $('#bug-desc').value = d.bug?.descripcion || ''; $('#bug-esperado').value = d.bug?.esperado || '';
+  $('#bug-prioridad').value = d.prioridad || 'Medium';
+  // Por defecto, quien crea el bug (se puede cambiar). Si ya había elegido a alguien en este bug, se respeta.
+  const yo = d.previa?.yo;
+  llenarPersonas(yo);
+  cargarPersonas().then(() => llenarPersonas(yo));
+  $('#bug-qa').disabled = d.previa?.qaAssignee === false;
+}
+const textoBug = () => `Título: ${$('#bug-titulo').value}\n\nDescripción:\n${$('#bug-desc').value}\n\nResultado esperado: ${$('#bug-esperado').value}`;
+$('#bug-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(textoBug()); $('#bug-copiar').textContent = 'Copiado'; } catch (e) { $('#bug-copiar').textContent = 'No se pudo copiar'; } setTimeout(() => { $('#bug-copiar').textContent = 'Copiar bug'; }, 1800); });
+$('#bug-cerrar').addEventListener('click', () => { BQ.f = null; BQ.datos = null; $('#bug-caja').hidden = true; pintarResultados(); });
+$('#bug-reanalizar').addEventListener('click', () => { if (BQ.f && !BQ.cargando) redactarBug(BQ.f); });
+['#bug-titulo', '#bug-desc', '#bug-esperado', '#bug-prioridad'].forEach((s) => $(s).addEventListener('input', () => { $('#bug-confirmacion').hidden = true; }));
+$('#bug-vista').addEventListener('click', () => {
+  const d = BQ.datos; if (!d) return;
+  if ($('#bug-titulo').value.trim().length < 8) { avisar('Escriba el título del bug.'); return; }
+  if ($('#bug-desc').value.trim().length < 20) { avisar('Escriba la descripción del bug.'); return; }
+  if ($('#bug-esperado').value.trim().length < 10) { avisar('Escriba el resultado esperado.'); return; }
+  const p = d.previa || {};
+  const asignado = personaElegida('#bug-asignado'), qa = personaElegida('#bug-qa');
+  if (!asignado) { avisar('Elija la persona en «Asignado».'); return; }
+  if (!qa && !$('#bug-qa').disabled) { avisar('Elija la persona en «QA Assignee».'); return; }
+  const esYo = (x) => x && p.yo && x.accountId === p.yo.accountId ? ' (usted)' : '';
+  const items = [
+    ['Título', $('#bug-titulo').value.trim()],
+    ['Proyecto y tipo', p.error ? `No se pudo leer el formulario de Jira (${p.error})` : `${p.proyecto} · ${p.tipo}`],
+    ['Prioridad', $('#bug-prioridad').value],
+    ['Padre', p.padre || 'sin padre'],
+    ['Sprint', p.sprint === false ? 'sin sprint (backlog)' : 'sprint activo'],
+    ['Ambiente / categoría', `${p.ambiente || '—'} · ${p.categoria || '—'}`],
+    ['Asignado', etiquetaPersona(asignado) + esYo(asignado)],
+    ['QA Assignee', $('#bug-qa').disabled ? 'el tipo de issue no tiene ese campo' : etiquetaPersona(qa) + esYo(qa)],
+    ['Enlace', d.subtest ? `«Relates» con el Sub Test ${d.subtest} (${d.id})` : 'sin Sub Test: no se enlaza'],
+    ['Adjunto', d.pdf ? `PDF de evidencia: ${d.pdf}` : 'no se encontró el PDF de esta ejecución']
+  ];
+  $('#bug-conf-lista').replaceChildren(...items.map(([k, t]) => el('li', {}, el('b', { textContent: k + ': ' }), t)));
+  $('#bug-confirmacion').hidden = false;
+  $('#bug-crear').disabled = false; $('#bug-crear').textContent = 'Confirmar: crear bug en Jira';
+});
+$('#bug-cancelar').addEventListener('click', () => { $('#bug-confirmacion').hidden = true; });
+$('#bug-crear').addEventListener('click', async () => {
+  const d = BQ.datos; if (!d) return;
+  $('#bug-crear').disabled = true; $('#bug-crear').textContent = 'Creando el bug en Jira…';
+  try {
+    const r = await api('/api/bug/crear', { id: d.id, fecha: d.fecha, titulo: $('#bug-titulo').value, descripcion: $('#bug-desc').value, esperado: $('#bug-esperado').value, prioridad: $('#bug-prioridad').value, asignado: personaElegida('#bug-asignado')?.accountId || '', qa: personaElegida('#bug-qa')?.accountId || '', confirmar: true, otroMas: (d.creados || []).length > 0 });
+    $('#bug-confirmacion').hidden = true;
+    const hecho = $('#bug-hecho');
+    hecho.className = 'aviso info'; hecho.hidden = false;
+    hecho.replaceChildren('Creado: ', el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.clave }), d.subtest ? ` · enlazado con ${d.subtest}` : '', r.asignado ? ` · asignado a ${r.asignado}` : '', r.qa ? ` · QA: ${r.qa}` : '', (r.avisos || []).length ? ' · ⚠ ' + r.avisos.join(' · ') : '');
+    BQ.datos.creados = [...(d.creados || []), { bug: r.clave, por: 'usted' }];
+    $('#bug-vista').disabled = false;
+    cargarResultados();
+  } catch (e) { avisar(e.message); $('#bug-crear').disabled = false; $('#bug-crear').textContent = 'Confirmar: crear bug en Jira'; }
+});
 $('#excel-ahora').addEventListener('click', async () => { try { if (!S.agente) throw new Error('Elija primero un agente en «Ejecutar».'); await api('/api/excel', { agente: S.agente }); abrir('curso'); } catch (e) { avisar(e.message); } });
 // Las casillas de «al terminar» recuerdan la última elección en esta computadora.
 ['excel', 'publicar', 'jira'].forEach((id) => {
@@ -1059,7 +1298,7 @@ function dibujarConfirmacion() {
   $('#jira-conf-titulo').textContent = aSubir.length
     ? `Se subirá el PDF y se agregará un comentario en ${aSubir.length} Sub Test${aSubir.length === 1 ? '' : 's'}:`
     : 'No hay evidencia nueva para subir (ya está en Jira).';
-  $('#jira-conf-lista').replaceChildren(...aSubir.map((f) => el('li', {}, el('b', { textContent: `${f.jira} · ${f.id}` }), ` (${f.resultado}) ← ${f.pdf}`)));
+  $('#jira-conf-lista').replaceChildren(...aSubir.map((f) => el('li', {}, el('b', { textContent: `${f.jira} · ${f.id}` }), ` (${f.resultado}) ← ${f.pdf}`, f.revisionQA ? el('span', { className: 'sub', textContent: ' · corrección de QA: después de subirla ya no se puede deshacer' }) : '')));
   $('#jira-estado-pregunta').hidden = !aCambiar.length;
   $('#jira-estado-titulo').textContent = `¿Desea actualizar también el estado de ${aCambiar.length === 1 ? 'este Sub Test' : `estos ${aCambiar.length} Sub Tests`} en Jira?`;
   $('#jira-estado-lista').replaceChildren(...aCambiar.map((f) => el('li', {}, el('b', { textContent: `${f.jira} · ${f.id}` }), ` · ${f.estadoJira} → ${f.estadoPropuesto}`)));

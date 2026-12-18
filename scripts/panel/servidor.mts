@@ -7,7 +7,9 @@ import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { migrarOpiniones } from '../lib/migrar-opiniones.mts'
-import { CAUSAS, NOMBRE_RESULTADO, deshacerRevision, registrarRevision, resumenRevisiones, clavesCausa, explicacionQA } from '../lib/revision-qa.mts'
+import { CAUSAS, NOMBRE_RESULTADO, anotarJiraRevision, deshacerRevision, registrarRevision, resumenRevisiones, clavesCausa, explicacionQA } from '../lib/revision-qa.mts'
+import { actualizarJiraPorRevision } from '../lib/jira-revision.mts'
+import { buscarPersonas, crearBug, datosEjecucion, previaCrear, redactarBug } from '../lib/bugs-qa.mts'
 
 // Panel de ejecución (npm run panel)
 //
@@ -239,6 +241,36 @@ function historialEquipo() {
     if (!fs.existsSync(REGISTRO)) return []
     return fs.readdirSync(REGISTRO).filter(f => /^panel-ejecuciones-.+\.json$/.test(f))
         .flatMap(f => leerJson(path.join(REGISTRO, f), [])).sort((a: any, b: any) => String(b.inicio).localeCompare(a.inicio)).slice(0, 200)
+}
+
+// ---------- Bugs desde «Resultados» (redactar con Claude/Groq y crear en Jira) ----------
+// Borrador por ejecución («<caso>|<fecha>»): solo se crea en Jira un bug que pasó por «Redactar bug».
+// Los bugs creados quedan en la carpeta del equipo (un archivo por persona, como el historial):
+// así el panel de todos muestra qué caso ya tiene bug y no se crea dos veces.
+const borradoresBug = new Map<string, { hora: number }>()
+const redactando = new Set<string>()
+const archivoBugs = () => path.join(REGISTRO, `panel-bugs-${USUARIO.replace(/[^\w.@-]/g, '_')}.json`)
+function bugsCreados() {
+    if (!fs.existsSync(REGISTRO)) return []
+    return fs.readdirSync(REGISTRO).filter(f => /^panel-bugs-.+\.json$/.test(f)).flatMap(f => leerJson(path.join(REGISTRO, f), []))
+        .sort((a: any, b: any) => String(b.creado).localeCompare(String(a.creado)))
+}
+// Agente de una ejecución: por su nombre o, si cambió de nombre, por el archivo de casos que tiene ese ID.
+// Sirve para todos los agentes: los de agents.config.ts, los agregados con «Agregar agente» y los del portal.
+function agenteDeEntrada(h: any): any {
+    const porNombre = agentes().find(a => a.nombre === h.agente)
+    if (porNombre) return porNombre
+    for (const f of fs.existsSync(CARPETA_JIRA) ? fs.readdirSync(CARPETA_JIRA).filter(f => /^casos-jira-.+\.json$/.test(f)) : []) {
+        if ((leerJson(path.join(CARPETA_JIRA, f), {}).casos ?? []).some((c: any) => c.id === h.id)) {
+            const clave = f.replace(/^casos-jira-|\.json$/g, '')
+            return agentes().find(a => a.clave === clave) ?? { clave, nombre: h.agente }
+        }
+    }
+    return null
+}
+function entradaHistorial(id: string, fecha: string) {
+    const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
+    return historial.find(h => h.id === id && h.fecha === fecha)
 }
 
 // ---------- comandos permitidos ----------
@@ -520,7 +552,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-17h'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-18k'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -550,6 +582,12 @@ const servidor = http.createServer(async (req, res) => {
                 a.corregidas++; for (const c of clavesCausa(r.causa)) a.causas[c] = (a.causas[c] ?? 0) + 1
             }
             return responder(res, 200, { causas: CAUSAS, nombres: NOMBRE_RESULTADO, equipo: equipo.slice(0, 300), porAgente, local: resumenRevisiones(RESULTADOS), registro: REGISTRO })
+        }
+        if (url.pathname === '/api/bugs-creados') return responder(res, 200, { jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), bugs: bugsCreados() })
+        if (url.pathname === '/api/jira/personas') {
+            // Búsqueda de personas para «Asignado» y «QA Assignee» del bug (Jira solo se lee).
+            try { return responder(res, 200, await buscarPersonas(url.searchParams.get('q') || '', url.searchParams.has('refrescar'))) }
+            catch (e: any) { return responder(res, 502, { error: e.message }) }
         }
         if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
         if (url.pathname === '/api/corrida') return responder(res, 200, corridaDePruebas())
@@ -661,11 +699,92 @@ const servidor = http.createServer(async (req, res) => {
 
         const d = await leerCuerpo(req)
 
+        if (url.pathname === '/api/bug/redactar') {
+            // Analiza UNA ejecución CON ERROR contra la ficha y redacta el bug. Jira solo se lee.
+            const h = entradaHistorial(String(d.id), String(d.fecha))
+            if (!h) return responder(res, 404, { error: 'No encuentro esa ejecución en el historial: actualice Resultados.' })
+            if (h.estado !== 'CON ERROR') return responder(res, 400, { error: `${h.id} no está CON ERROR${h.revisionQA ? ' (QA corrigió el resultado del juez)' : ''}: no se redacta bug.` })
+            const agente = agenteDeEntrada(h)
+            if (!agente) return responder(res, 400, { error: `No encuentro el agente «${h.agente}».` })
+            const clave = `${h.id}|${h.fecha}`
+            if (redactando.has(clave)) return responder(res, 409, { error: `Ya se está redactando el bug de ${h.id}.` })
+            const jz = juezActual()
+            const quien = ['claude', 'groq'].includes(d.quien) ? d.quien : jz.claude.listo ? 'claude' : 'groq'
+            if (quien === 'claude' && !jz.claude.listo) return responder(res, 400, { error: `Claude no está disponible: ${jz.claude.motivo} Elija «Groq» en «Juez».` })
+            if (quien === 'groq' && !jz.groq.listo) return responder(res, 400, { error: 'Falta GROQ_API_KEY en .env.local: elija «Claude» en «Juez».' })
+            redactando.add(clave)
+            try {
+                console.log(`🐞 Redactando el bug de ${h.id} con ${quien === 'claude' ? 'Claude' : 'Groq'}…`)
+                const datos = await datosEjecucion({ resultados: RESULTADOS, raiz: RAIZ, entrada: h, clave: agente.clave })
+                const r = await redactarBug(datos, { raiz: RAIZ, proveedor: quien })
+                const previa = await previaCrear().catch((e: any) => ({ error: e.message }))
+                borradoresBug.set(clave, { hora: Date.now() })
+                console.log(`🐞 ${h.id}: ${r.veredicto}${r.bug ? ` · «${r.bug.titulo}»` : ' · sin bug'}`)
+                return responder(res, 200, { ...r, id: h.id, fecha: h.fecha, subtest: datos.jira, agente: h.agente, pdf: datos.pdf ? path.basename(datos.pdf) : '', previa, creados: bugsCreados().filter((b: any) => b.id === h.id) })
+            } catch (e: any) { return responder(res, 502, { error: e?.message ?? String(e) }) }
+            finally { redactando.delete(clave) }
+        }
+
+        if (url.pathname === '/api/bug/crear') {
+            // Solo después de «Vista previa: crear bug» y «Confirmar» en el panel.
+            if (d.confirmar !== true) return responder(res, 400, { error: 'Falta la confirmación.' })
+            const h = entradaHistorial(String(d.id), String(d.fecha))
+            if (!h) return responder(res, 404, { error: 'No encuentro esa ejecución en el historial.' })
+            if (h.estado !== 'CON ERROR') return responder(res, 400, { error: `${h.id} ya no está CON ERROR: no se crea el bug.` })
+            const clave = `${h.id}|${h.fecha}`
+            if (!borradoresBug.has(clave)) return responder(res, 409, { error: 'Primero pulse «Redactar bug» para esta ejecución.' })
+            const titulo = String(d.titulo || '').replace(/\s+/g, ' ').trim()
+            const descripcion = String(d.descripcion || '').trim(), esperado = String(d.esperado || '').trim()
+            if (titulo.length < 8 || titulo.length > 250) return responder(res, 400, { error: 'Escriba el título del bug (8 a 250 caracteres).' })
+            if (descripcion.length < 20) return responder(res, 400, { error: 'Escriba la descripción del bug.' })
+            if (esperado.length < 10) return responder(res, 400, { error: 'Escriba el resultado esperado.' })
+            const prioridad = ['Highest', 'High', 'Medium', 'Low'].includes(d.prioridad) ? d.prioridad : 'Medium'
+            const repetido = bugsCreados().find((b: any) => b.id === h.id && b.ejecucion === h.fecha)
+            if (repetido && d.otroMas !== true) return responder(res, 409, { error: `Ya se creó ${repetido.bug} para esta misma ejecución de ${h.id}.` })
+            const agente = agenteDeEntrada(h)
+            const datos = await datosEjecucion({ resultados: RESULTADOS, raiz: RAIZ, entrada: h, clave: agente?.clave ?? '' })
+            try {
+                const cuenta = (v: any) => /^[\w:-]{10,128}$/.test(String(v ?? '')) ? String(v) : ''
+                if ((d.asignado && !cuenta(d.asignado)) || (d.qa && !cuenta(d.qa))) return responder(res, 400, { error: 'La persona elegida para Asignado o QA Assignee no es válida: elíjala de la lista.' })
+                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, caso: h.id, asignado: cuenta(d.asignado), qa: cuenta(d.qa) })
+                borradoresBug.delete(clave)
+                try {
+                    fs.mkdirSync(REGISTRO, { recursive: true })
+                    const propios = leerJson(archivoBugs(), [])
+                    propios.push({ id: h.id, agente: h.agente, subtest: datos.jira, ejecucion: h.fecha, bug: r.clave, titulo, prioridad, asignado: r.asignado, qa: r.qa, por: USUARIO, creado: new Date().toISOString() })
+                    fs.writeFileSync(archivoBugs(), JSON.stringify(propios.slice(-2000), null, 2))
+                } catch (e) { r.avisos.push('El bug se creó, pero no se pudo guardar en el registro del equipo.') }
+                console.log(`🐞 Bug creado: ${r.clave} (${h.id} · ${datos.jira})${r.avisos.length ? ` · ⚠️ ${r.avisos.join(' · ')}` : ''}`)
+                return responder(res, 200, r)
+            } catch (e: any) { return responder(res, 502, { error: `No se creó el bug: ${e?.message ?? e}. Revise en Jira antes de intentar de nuevo.` }) }
+        }
+
+        if (url.pathname === '/api/revision-qa/jira') {
+            // Reintento (o primera vez) de llevar a Jira una corrección a «Pasa» que todavía no está ahí.
+            if (d.confirmar !== true) return responder(res, 400, { error: 'Falta la confirmación.' })
+            const h = entradaHistorial(String(d.id), String(d.fecha))
+            if (h?.revisionQA?.resultado !== 'PASADO') return responder(res, 400, { error: 'Solo se lleva a Jira una corrección a «Pasa».' })
+            if (h.revisionQA.jira?.comentario) return responder(res, 409, { error: `Ya se actualizó Jira (${h.revisionQA.jira.subtest}).` })
+            const subtest = (h.refSuite ?? '').match(/[A-Z][A-Z0-9]*-\d+/)?.[0] ?? ''
+            if (!subtest) return responder(res, 400, { error: 'Este caso no tiene Sub Test de Jira.' })
+            const pdfRevision = h.revisionQA.archivo ? path.join(RESULTADOS, ...`${h.revisionQA.archivo}.pdf`.split('/')) : ''
+            let jira: any
+            try { jira = await actualizarJiraPorRevision({ subtest, entrada: h, pdf: pdfRevision }) }
+            catch (e: any) { jira = { subtest, camino: [], adjunto: '', comentario: false, error: `No se pudo actualizar Jira: ${e?.message ?? e}`, fecha: new Date().toISOString() } }
+            anotarJiraRevision(RESULTADOS, h.id, h.fecha, jira)
+            console.log(`🔗 ${h.id} → ${subtest}: ${jira.camino.length ? jira.camino.join(' → ') : 'sin cambio de estado'}${jira.comentario ? ' · comentario de QA' : ''}${jira.error ? ` · ⚠️ ${jira.error}` : ''}`)
+            return responder(res, jira.comentario ? 200 : 502, jira.comentario ? { ok: true, jira } : { error: jira.error })
+        }
+
         if (url.pathname === '/api/revision-qa' || url.pathname === '/api/revision-qa/deshacer') {
             // QA corrige (o deshace la corrección de) el resultado que dio el juez en una ejecución.
             if (proceso) return responder(res, 409, { error: 'Hay una ejecución en curso: espere a que termine para corregir resultados (el reporte escribe el mismo historial).' })
             try {
                 if (url.pathname.endsWith('/deshacer')) {
+                    // «Deshacer» solo mientras la corrección NO se ha subido a Jira (decisión de QA, 18 dic 2026):
+                    // una vez en Jira, el Sub Test y su comentario son el registro oficial y no se revierten.
+                    const jiraAntes = entradaHistorial(String(d.id), String(d.fecha))?.revisionQA?.jira
+                    if (jiraAntes?.comentario) return responder(res, 409, { error: `Esta corrección ya se subió a Jira (${jiraAntes.subtest}): ya no se puede deshacer.` })
                     const entrada = deshacerRevision(RESULTADOS, String(d.id), String(d.fecha), USUARIO)
                     guardarRevisionEquipo({ accion: 'deshacer', id: entrada.id, agente: entrada.agente, ejecucion: entrada.fecha, por: USUARIO, fecha: new Date().toISOString() })
                     cacheCasos = null
@@ -676,11 +795,30 @@ const servidor = http.createServer(async (req, res) => {
                     carpeta: RESULTADOS, id: String(d.id), fecha: String(d.fecha), resultado: d.resultado, causa: String(d.causa ?? ''), motivo: String(d.motivo ?? ''),
                     por: USUARIO, plantilla: process.env.PLANTILLA_REPORTE, elaboradoPor: process.env.QA_NOMBRE, pie: process.env.PIE_REPORTE
                 })
+                // Jira: solo si QA corrigió a «Pasa», el caso tiene Sub Test y la persona lo confirmó en el panel.
+                let jira: any = null
+                const subtest = (r.entrada.refSuite ?? '').match(/[A-Z][A-Z0-9]*-\d+/)?.[0] ?? ''
+                if (r.entrada.revisionQA && d.resultado === 'PASADO' && d.jira === true && d.confirmarJira === true) {
+                    if (!subtest) r.avisos.push('Este caso no tiene Sub Test de Jira: no se actualizó Jira.')
+                    else {
+                        const pdfRevision = r.entrada.revisionQA.archivo ? path.join(RESULTADOS, ...`${r.entrada.revisionQA.archivo}.pdf`.split('/')) : ''
+                        try {
+                            jira = await actualizarJiraPorRevision({ subtest, entrada: r.entrada, pdf: pdfRevision })
+                            if (!jira.adjunto) r.avisos.push('No se encontró el PDF de la revisión: en Jira no se adjuntó.')
+                            if (jira.error) r.avisos.push(jira.error)
+                        } catch (e: any) {
+                            jira = { subtest, camino: [], adjunto: '', comentario: false, error: `No se pudo actualizar Jira: ${e?.message ?? e}`, fecha: new Date().toISOString() }
+                            r.avisos.push(jira.error)
+                        }
+                        r.entrada = anotarJiraRevision(RESULTADOS, r.entrada.id, r.entrada.fecha, jira) ?? r.entrada
+                        console.log(`🔗 ${r.entrada.id} → ${subtest}: ${jira.camino.length ? jira.camino.join(' → ') : 'sin cambio de estado'}${jira.comentario ? ' · comentario de QA' : ''}${jira.adjunto ? ' · PDF' : ''}${jira.error ? ` · ⚠️ ${jira.error}` : ''}`)
+                    }
+                }
                 const q = r.entrada.revisionQA
-                if (q) guardarRevisionEquipo({ accion: 'corregir', id: r.entrada.id, titulo: r.entrada.titulo, agente: r.entrada.agente, jira: (r.entrada.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', ejecucion: r.entrada.fecha, nota: r.entrada.nota ?? null, juez: r.entrada.juez ?? '', estadoJuez: q.estadoJuez, resultado: q.resultado, causa: q.causa, causaTexto: q.causaTexto, motivo: q.motivo, explicacion: explicacionQA(q), archivo: q.archivo ?? '', evidencia: r.entrada.archivo ?? '', por: q.por, fecha: q.fecha })
+                if (q) guardarRevisionEquipo({ accion: 'corregir', id: r.entrada.id, titulo: r.entrada.titulo, agente: r.entrada.agente, jira: (r.entrada.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', ejecucion: r.entrada.fecha, nota: r.entrada.nota ?? null, juez: r.entrada.juez ?? '', estadoJuez: q.estadoJuez, resultado: q.resultado, causa: q.causa, causaTexto: q.causaTexto, motivo: q.motivo, explicacion: explicacionQA(q), archivo: q.archivo ?? '', evidencia: r.entrada.archivo ?? '', por: q.por, fecha: q.fecha, ...(jira ? { jira } : {}) })
                 cacheCasos = null
                 console.log(`✍️  ${r.entrada.id}: QA corrigió el resultado del juez (${NOMBRE_RESULTADO[q?.estadoJuez] ?? q?.estadoJuez} → ${NOMBRE_RESULTADO[q?.resultado] ?? q?.resultado}). ${r.archivos.map(a => path.basename(a)).join(', ')}${r.avisos.length ? ` · ⚠️ ${r.avisos.join(' · ')}` : ''}`)
-                return responder(res, 200, { ok: true, entrada: r.entrada, archivos: r.archivos.map(a => path.relative(RESULTADOS, a).split(path.sep).join('/')), avisos: r.avisos })
+                return responder(res, 200, { ok: true, entrada: r.entrada, jira, archivos: r.archivos.map(a => path.relative(RESULTADOS, a).split(path.sep).join('/')), avisos: r.avisos })
             } catch (e: any) { return responder(res, 400, { error: e?.message ?? String(e) }) }
         }
 
@@ -1005,6 +1143,8 @@ const servidor = http.createServer(async (req, res) => {
     }
 })
 
+// «Redactar bug» con Claude puede tardar varios minutos (reintentos incluidos): no cortar la petición.
+servidor.requestTimeout = 15 * 60_000
 servidor.on('error', (e: any) => {
     if (e?.code === 'EADDRINUSE') {
         console.log(`\n❌ Ya hay un panel abierto en el puerto ${PUERTO} (quizá el que arranca solo al iniciar Windows).`)

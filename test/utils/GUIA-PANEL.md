@@ -1,0 +1,130 @@
+# Panel de ejecución QA · guía para el equipo
+
+El panel es una página en su navegador para ejecutar los casos de prueba de los
+agentes sin escribir comandos. Corre en **su** computadora y usa **su** cuenta
+institucional de Gemini Enterprise.
+
+## Instalación (una sola vez)
+
+> Después de copiar esta versión ejecute `npm install` una vez (agrega la librería que lee PDF).
+
+
+1. Instale **Node.js 24** (https://nodejs.org) y **Google Chrome**.
+2. Copie la carpeta `geminis-qa` en su computadora (por ejemplo, en el Escritorio).
+3. Abra **PowerShell** en esa carpeta y ejecute:
+
+       npm install
+       npx playwright install chromium
+
+4. Copie `.env.example` como `.env.local` y complete **sus** datos:
+   - `QA_USUARIO` = su correo @goes.gob.sv
+   - `GROQ_API_KEY` = su clave de Groq (https://console.groq.com/keys)
+   - `JIRA_EMAIL` y `JIRA_API_TOKEN` = su usuario y token de Jira
+     (https://id.atlassian.com/manage-profile/security/api-tokens)
+   - `PANEL_REGISTRO` = la carpeta compartida del equipo (opcional, para el historial)
+   Nunca comparta este archivo: tiene sus claves.
+5. Guarde su sesión de Gemini Enterprise:
+
+       npm run sesion
+
+   Se abre Chrome: inicie sesión con su cuenta institucional y siga las indicaciones.
+   Repítalo cuando la sesión venza.
+
+## Uso diario
+
+    npm run panel
+
+Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras lo usa.
+
+- **Ejecutar**: elija el agente, qué ejecutar (un caso, varios, un bloque de 5,
+  todos o el smoke), las repeticiones y contra qué compara el juez. Pulse Ejecutar.
+- **Inicio de sesión** (tarjeta en «1. Agente»): pruebas de pantalla del login del
+  portal (HU GOOG-406, Test Execution GOOG-434, casos PORTAL-LOGIN-01 a 15). No usan
+  el juez ni repeticiones. Usan la cuenta de GOOGLE_EMAIL; para no bloquearla,
+  LOGIN-09 a LOGIN-13 quedan NO EVALUADO (manuales) y LOGIN-07 solo corre con
+  PORTAL_PERMITIR_FALLO=1. Desde PowerShell: `npm run login` o `npm run caso PORTAL-LOGIN-01`.
+- **Re-test de bugs** (en «Ejecutar», paso 2): lista los bugs de Jira en el estado
+  elegido (por defecto «Lista para QA»; también Rechazado QA, En curso, Por hacer,
+  Finalizada) con el Sub Test vinculado. Al marcar un bug se ejecuta su caso con las
+  opciones de siempre. Jira solo se lee: el panel no cambia el estado del bug ni del
+  Sub Test. Un bug sin Sub Test vinculado, o cuyo Sub Test no está en los casos del
+  panel, aparece abajo como «Sin caso en el panel».
+- **Generar casos**: lea un PDF o Word (de cualquier carpeta, también de Google
+  Drive para escritorio) y el panel propone casos nuevos comparándolos con los Sub
+  Tests que ya están en Jira (solo lectura). También avisa de casos existentes que
+  el documento pudo haber cambiado (esos no se tocan: se revisan en Jira).
+  Revise y edite cada caso, pulse «Vista previa» y luego «Confirmar creación en Jira».
+  Solo se crean Sub Tests nuevos en el Test Execution del agente; no cambia estados
+  ni edita casos existentes. Los creados aparecen de inmediato en «Ejecutar».
+  Usa Groq: un documento largo gasta parte de la cuota diaria. Un Google Docs se
+  descarga antes como PDF o Word (Archivo › Descargar).
+  Desde PowerShell: `npm run generar -- --agente finanzas --documento "ruta.pdf"`.
+  - **Agente sin Test Execution** (p. ej. Trámites con mi DUI): se puede analizar la ficha y
+    descargar el borrador, pero no crear casos en Jira. En «1. Agente» aparece «Crear Test
+    Execution»: escriba el nombre (por defecto «GOOG-486 | Ejecución de Prueba QA»), confirme y
+    el panel lo crea en Jira (tipo Test Execution, en la épica de la historia del agente y
+    vinculado a ella). Queda guardado en `agentes-te.json`: súbalo a git para el equipo.
+  - **Limpiar** quita el documento y la propuesta del agente; **Marcar todos / Desmarcar todos**
+    y el paginado de 10 están en «3. Revise la propuesta».
+  - **Desde mi Excel** (tercera opción en «2. Origen de los casos»): cargue sus propios casos
+    con la plantilla Excel.
+    1. «Descargar plantilla vacía», o «Descargar Excel del agente (con sus casos)» para
+       partir de los que ya tiene. Un caso por fila: obligatorio *Mensaje del usuario* y
+       *Resultado esperado*; opcional Código (si va vacío se asigna el siguiente C-NN),
+       Grupo, Criterios del juez (uno por línea), Precondición, Fuente, Crítico y el Sub Test
+       si el caso ya existe en Jira. La hoja «Instrucciones» lo explica con un ejemplo.
+    2. Guarde y cierre el Excel, elíjalo y pulse «Revisar Excel». Cada fila queda como
+       *Nuevo*, *Ya existe* (mismo código, Sub Test o mensaje: no se cambia),
+       *En el sistema, sin Jira* o *Con error* (dice qué falta).
+    3. Marque los casos y elija:
+       - **Cargar al sistema**: aparecen en «Ejecutar» y se pueden correr ya. Jira no se toca.
+       - **Crear en Jira**: vista previa y confirmación; crea Sub Tests nuevos en el Test
+         Execution del agente (requiere Test Execution). No cambia estados ni casos existentes.
+    «Descargar borrador (Excel)» de la propuesta también sale en este formato: se edita y se
+    vuelve a cargar por aquí.
+  - **Excel de cada agente**: el mismo archivo de la plantilla sirve para «Actualizar Excel»
+    (columnas Estado, Observación y Fecha). Póngalo en `.env.local` como `EXCEL_CASOS_<AGENTE>`
+    (`EXCEL_CASOS_DUI`, `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_OPINIONES`…). Para crearlo desde
+    PowerShell: `npm run plantilla -- --agente dui --carpeta "C:\...\Insumos para pruebas"`.
+- **En curso**: avance, contadores y consola en vivo. Puede detener la ejecución.
+- **Consola**: cualquier comando del proyecto (`npm run …`), con la salida en vivo.
+- **Resultados**: estado de cada caso con su PDF y Word (plantilla GOES), publicar
+  en el dashboard y subir la evidencia PASADO a Jira (primero la vista previa,
+  luego «Confirmar subida»).
+  - Columna **Bug**: en los casos *Con error*, **Redactar bug** compara la respuesta del agente
+    con el resultado esperado del Sub Test y la ficha del agente (Claude o Groq, según «Juez»)
+    y redacta el bug. Edite el texto, pulse **Vista previa: crear bug en Jira** y luego
+    **Confirmar**: se crea el bug en GOOG (padre `BUG_PADRE`, sprint activo; *Asignado* y *QA Assignee*
+    se eligen en listas desplegables, por defecto usted),
+    enlazado con «Relates» al Sub Test y con el PDF adjunto. La columna muestra los bugs ya
+    creados o vinculados a ese Sub Test para no duplicarlos.
+    Sirve para todos los agentes, también los que se agreguen después: usa la ficha guardada
+    del agente («Generar casos») o, si aún no tiene, el campo «Qué hace el agente».
+  - **Corregir resultado** (cuando el juez se equivocó): elija el resultado correcto, escriba el
+    comentario de QA (obligatorio; «Otro motivo» va siempre y puede marcar además las otras causas).
+    Se crea «Revisión de QA» (Word GOES + PDF) que conserva la evidencia de la ejecución
+    (conversación y capturas). Si lo corrige a **Pasa** y deja marcada «Actualizar en Jira», tras
+    confirmar: el Sub Test pasa a PASADO (FALLIDO → EN PROCESO → PASADO), se adjunta el PDF de la
+    revisión y se agrega el comentario de QA con el motivo. «Deshacer» está disponible
+    mientras la corrección no se ha subido a Jira (desde «Corregir resultado», «Actualizar en Jira» o
+    «Enviar a Jira»); después ya no se puede deshacer.
+- **Al terminar** (casillas en Ejecutar; recuerdan su última elección):
+  - *Actualizar el Excel de casos*: corre `npm run excel` con el Excel del agente
+    (`EXCEL_CASOS_SAS`, `EXCEL_CASOS_FINANZAS`, `EXCEL_CASOS_NEXTGEN`, `EXCEL_CASOS_DUI`,
+    `EXCEL_CASOS_CONSUMIDOR`, `EXCEL_CASOS_OPINIONES` en `.env.local`).
+    El Excel debe estar cerrado; se guarda una copia de respaldo.
+  - *Publicar en el dashboard*: corre `npm run dashboard`. Necesita `DASHBOARD_CARPETA`
+    (carpeta de Google Drive para escritorio). Espere a que Drive sincronice y pulse
+    «Actualizar» en el dashboard.
+  - Ambas cosas también están como botones en **Resultados**.
+- **Historial**: ejecuciones de todo el equipo (si usan la misma `PANEL_REGISTRO`).
+- **Agregar agente**: nombre, ID del agente en Gemini, Test Execution de Jira,
+  prefijo y ficha. Sus casos se traen de los Sub Tests (Jira solo se lee).
+
+## Seguridad
+
+- El panel solo se abre en su computadora (127.0.0.1); nadie de la red puede entrar.
+- La consola solo acepta comandos del proyecto (`npm run …`), no comandos de Windows.
+- Jira solo se lee; únicamente «Confirmar subida» agrega un comentario con el PDF
+  a los Sub Tests PASADO, y nunca cambia estados.
+- Una ejecución a la vez por computadora.
