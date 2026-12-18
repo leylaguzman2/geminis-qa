@@ -93,6 +93,14 @@
   label.campo textarea { font-family: inherit; resize: vertical; }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { header, main { padding-left: 14px; padding-right: 14px; } }
+  .bug-vista { border:1px solid #D7DEE9; border-radius:8px; background:#fff; padding:12px 16px; font-size:13px; line-height:1.55; max-height:360px; overflow:auto; }
+  .bug-vista h4 { margin:10px 0 6px; font-size:14px; color:#1B365D; border-bottom:1px solid #E5E9F0; padding-bottom:3px; }
+  .bug-vista h4:first-child { margin-top:0; }
+  .bug-vista ol, .bug-vista ul { margin:0 0 6px; padding-left:22px; }
+  .bug-vista li { margin:2px 0; }
+  .bug-captura { width:260px; border:1px solid #D7DEE9; border-radius:8px; overflow:hidden; background:#fff; font-size:12px; }
+  .bug-captura img { width:100%; display:block; cursor:zoom-in; }
+  .bug-captura div { padding:5px 8px; font-weight:600; color:#1B365D; }
 </style>
 </head>
 <body>
@@ -469,8 +477,15 @@
         <div id="bug-sinbug" class="aviso info" hidden>El análisis no encontró un error del agente contra la ficha. Si el juez se equivocó, use «Corregir resultado». Si igual quiere reportarlo, escriba el bug abajo.</div>
         <div class="editor">
           <label class="campo">Título<input id="bug-titulo" maxlength="250"></label>
-          <label class="campo">Descripción<textarea id="bug-desc" rows="8"></textarea></label>
+          <div class="dos" style="align-items:start">
+            <label class="campo">Descripción (edítela aquí: «PASOS PARA REPRODUCIR» y «RESULTADO ACTUAL»)<textarea id="bug-desc" rows="14" style="font-family:Consolas,'Courier New',monospace;font-size:12.5px;line-height:1.55"></textarea></label>
+            <div class="campo">Así se verá en Jira<div id="bug-vista-jira" class="bug-vista"></div></div>
+          </div>
           <label class="campo">Resultado esperado<textarea id="bug-esperado" rows="2"></textarea></label>
+          <div class="campo"><b style="font-size:13px;letter-spacing:.04em">EVIDENCIA</b>
+            <span class="sub" id="bug-evidencia-nota"></span>
+            <div id="bug-evidencia" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px"></div>
+          </div>
           <div class="dos">
             <label class="campo">Asignado<select id="bug-asignado"><option value="">Cargando personas de Jira…</option></select></label>
             <label class="campo">QA Assignee<select id="bug-qa"><option value="">Cargando personas de Jira…</option></select></label>
@@ -556,7 +571,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-18k';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-18l';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -1168,7 +1183,17 @@ function dibujarBug() {
   if (ex.aviso) partes.push(ex.aviso);
   $('#bug-existentes').hidden = !partes.length; $('#bug-existentes').textContent = partes.join(' ');
   $('#bug-sinbug').hidden = !!d.bug;
-  $('#bug-titulo').value = d.bug?.titulo || ''; $('#bug-desc').value = d.bug?.descripcion || ''; $('#bug-esperado').value = d.bug?.esperado || '';
+  $('#bug-titulo').value = d.bug?.titulo || ''; $('#bug-desc').value = d.bug?.descripcion || d.plantillaVacia || ''; $('#bug-esperado').value = d.bug?.esperado || '';
+  vistaJira();
+  // EVIDENCIA: capturas de la ejecución (Repetición 1) que se adjuntan y se muestran en el bug.
+  const caps = d.capturas || [];
+  $('#bug-evidencia-nota').textContent = caps.length ? ` · ${caps.length} captura/s de la ejecución + el PDF del reporte. Se adjuntan al bug y se muestran en la descripción.` : ' · No se encontraron capturas de esta ejecución (solo se adjunta el PDF, si existe).';
+  $('#bug-evidencia').replaceChildren(...caps.map((c, n) => {
+    const src = `/api/bug/captura?id=${encodeURIComponent(d.id)}&fecha=${encodeURIComponent(d.fecha)}&n=${n}`;
+    const img = el('img', { src, alt: c.etiqueta, loading: 'lazy' });
+    img.addEventListener('click', () => window.open(src, '_blank'));
+    return el('div', { className: 'bug-captura' }, img, el('div', { textContent: c.etiqueta }));
+  }));
   $('#bug-prioridad').value = d.prioridad || 'Medium';
   // Por defecto, quien crea el bug (se puede cambiar). Si ya había elegido a alguien en este bug, se respeta.
   const yo = d.previa?.yo;
@@ -1176,6 +1201,30 @@ function dibujarBug() {
   cargarPersonas().then(() => llenarPersonas(yo));
   $('#bug-qa').disabled = d.previa?.qaAssignee === false;
 }
+// Vista previa de la descripción como se verá en Jira (títulos, pasos numerados y viñetas).
+function vistaJira() {
+  const caja = $('#bug-vista-jira'); if (!caja) return;
+  const negrita = (t) => { const s = el('span'); const m = t.match(/^([^:]{2,40}):\s(.*)$/s); if (m) s.append(el('b', { textContent: m[1] + ': ' }), m[2]); else s.append(t); return s; };
+  const nodos = []; let lista = null;
+  for (const linea of $('#bug-desc').value.split('\n')) {
+    const t = linea.trim();
+    if (!t) { lista = null; continue; }
+    if (/^(PASOS PARA REPRODUCIR|RESULTADO ACTUAL)$/.test(t)) { lista = null; nodos.push(el('h4', { textContent: t.charAt(0) + t.slice(1).toLowerCase() })); continue; }
+    const num = t.match(/^\d+[.)]\s+(.*)$/), vin = t.match(/^[•*-]\s+(.*)$/);
+    if (num || vin) {
+      const tipo = num ? 'ol' : 'ul';
+      if (!lista || lista.tagName.toLowerCase() !== tipo) { lista = el(tipo); nodos.push(lista); }
+      lista.append(el('li', {}, negrita((num || vin)[1].replace(/\*\*/g, ''))));
+      continue;
+    }
+    lista = null; nodos.push(el('p', { style: 'margin:4px 0', textContent: t.replace(/\*\*/g, '') }));
+  }
+  if ($('#bug-esperado').value.trim()) nodos.push(el('h4', { textContent: 'Resultado esperado' }), el('p', { style: 'margin:4px 0', textContent: $('#bug-esperado').value.trim() }));
+  nodos.push(el('h4', { textContent: 'Datos del caso' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `Agente, caso, Sub Test (${BQ.datos?.subtest || '—'}), ejecución y ambiente.` }));
+  nodos.push(el('h4', { textContent: 'EVIDENCIA' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `${(BQ.datos?.capturas || []).length} captura/s y el PDF del reporte.` }));
+  caja.replaceChildren(...nodos);
+}
+['#bug-desc', '#bug-esperado'].forEach((sel) => $(sel).addEventListener('input', vistaJira));
 const textoBug = () => `Título: ${$('#bug-titulo').value}\n\nDescripción:\n${$('#bug-desc').value}\n\nResultado esperado: ${$('#bug-esperado').value}`;
 $('#bug-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(textoBug()); $('#bug-copiar').textContent = 'Copiado'; } catch (e) { $('#bug-copiar').textContent = 'No se pudo copiar'; } setTimeout(() => { $('#bug-copiar').textContent = 'Copiar bug'; }, 1800); });
 $('#bug-cerrar').addEventListener('click', () => { BQ.f = null; BQ.datos = null; $('#bug-caja').hidden = true; pintarResultados(); });
@@ -1201,7 +1250,7 @@ $('#bug-vista').addEventListener('click', () => {
     ['Asignado', etiquetaPersona(asignado) + esYo(asignado)],
     ['QA Assignee', $('#bug-qa').disabled ? 'el tipo de issue no tiene ese campo' : etiquetaPersona(qa) + esYo(qa)],
     ['Enlace', d.subtest ? `«Relates» con el Sub Test ${d.subtest} (${d.id})` : 'sin Sub Test: no se enlaza'],
-    ['Adjunto', d.pdf ? `PDF de evidencia: ${d.pdf}` : 'no se encontró el PDF de esta ejecución']
+    ['EVIDENCIA', `${(d.capturas || []).length ? `${d.capturas.length} captura/s (se muestran en la descripción)` : 'sin capturas'}${d.pdf ? ` + PDF ${d.pdf}` : ''}`]
   ];
   $('#bug-conf-lista').replaceChildren(...items.map(([k, t]) => el('li', {}, el('b', { textContent: k + ': ' }), t)));
   $('#bug-confirmacion').hidden = false;

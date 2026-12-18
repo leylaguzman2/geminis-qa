@@ -81,7 +81,8 @@ async function textoDelPdf(ruta: string): Promise<string> {
 export interface DatosEjecucion {
     id: string, agente: string, clave: string, titulo: string, jira: string, grupo: string, estado: string, fecha: string,
     esperado: string, motivo: string, juez: string, nota: number | null,
-    conversacion: string, origen: 'json' | 'pdf' | 'caso', pdf: string
+    conversacion: string, origen: 'json' | 'pdf' | 'caso', pdf: string, docx: string,
+    mensajes: string[]   // lo que escribió la persona, turno por turno (para «Pasos para reproducir»)
 }
 
 export async function datosEjecucion(opciones: { resultados: string, raiz: string, entrada: any, clave: string }): Promise<DatosEjecucion> {
@@ -91,6 +92,8 @@ export async function datosEjecucion(opciones: { resultados: string, raiz: strin
     const caso = casoDelProyecto(raiz, clave, h.id)
     let conversacion = '', origen: DatosEjecucion['origen'] = 'caso', esperado = String(caso.esperado ?? '')
     const r = json && fs.existsSync(json) ? leerJson(json, null) : null
+    const mensajes: string[] = r?.turnos?.length ? r.turnos.map((t: any) => String(t.mensaje ?? '')) : caso.turnos?.length ? caso.turnos.map(String) : [String(caso.mensaje ?? h.titulo ?? '')]
+    const docx = h.archivo ? path.join(resultados, ...`${h.archivo}.docx`.split('/')) : ''
     if (r?.turnos?.length) {
         conversacion = r.turnos.map((t: any, i: number) => `Turno ${i + 1}\nPersona: ${t.mensaje}\nAgente: ${t.respuesta}`).join('\n\n')
         esperado = r.esperado || esperado
@@ -105,8 +108,59 @@ export async function datosEjecucion(opciones: { resultados: string, raiz: strin
     return {
         id: h.id, agente: h.agente, clave, titulo: h.titulo, jira: (h.refSuite ?? '').match(/[A-Z]+-\d+/)?.[0] ?? caso.jira ?? '',
         grupo: h.grupo ?? caso.grupo ?? '', estado: h.estado, fecha: h.fecha, esperado: esperado.replace(/\nCategoría de prueba:.*$/s, '').trim(),
-        motivo: (h.errores ?? []).join(' | '), juez: h.juez ?? '', nota: h.nota ?? null, conversacion, origen, pdf: pdf && fs.existsSync(pdf) ? pdf : ''
+        motivo: (h.errores ?? []).join(' | '), juez: h.juez ?? '', nota: h.nota ?? null, conversacion, origen, pdf: pdf && fs.existsSync(pdf) ? pdf : '',
+        docx: docx && fs.existsSync(docx) ? docx : '', mensajes: mensajes.filter(Boolean)
     }
+}
+
+// ---------- EVIDENCIA: capturas de la ejecución ----------
+// Se toman del Word del reporte (las imágenes se llaman «<ID> repeticion N turno M»): las de la
+// Repetición 1, hasta 5 (si hay más, las últimas 5, que es donde suele estar el error).
+export async function capturasEjecucion(docx: string, id: string): Promise<{ nombre: string, etiqueta: string, datos: Buffer }[]> {
+    if (!docx || !fs.existsSync(docx)) return []
+    try {
+        const JSZip: any = (await import('jszip')).default
+        const zip = await JSZip.loadAsync(fs.readFileSync(docx))
+        const rels = String(await zip.file('word/_rels/document.xml.rels')?.async('string') ?? '')
+        const doc = String(await zip.file('word/document.xml')?.async('string') ?? '')
+        const destino = new Map([...rels.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)].map(m => [m[1], m[2]]))
+        const todas = [...doc.matchAll(/<wp:docPr [^>]*name="([^"]*)"[\s\S]*?r:embed="([^"]+)"/g)].map(m => ({ nombre: m[1], rid: m[2] }))
+        const lista = todas.filter(x => new RegExp(`repeticion 1 turno \\d+$`).test(x.nombre))
+        const elegidas = (lista.length ? lista : todas.slice(0, 1)).slice(-5)
+        const salida: { nombre: string, etiqueta: string, datos: Buffer }[] = []
+        for (const [i, x] of elegidas.entries()) {
+            const t = destino.get(x.rid)
+            if (!t || !/\.jpe?g$/i.test(t)) continue
+            const datos: Buffer = await zip.file(`word/${t.replace(/^\/?word\//, '').replace(/^\//, '')}`)?.async('nodebuffer')
+            if (!datos) continue
+            const turno = x.nombre.match(/turno (\d+)$/)?.[1]
+            salida.push({ nombre: `EVIDENCIA-${id}-${i + 1}.jpg`, etiqueta: turno ? `EVIDENCIA · turno ${turno}` : 'EVIDENCIA', datos })
+        }
+        return salida
+    } catch { return [] }
+}
+
+// ---------- Descripción ordenada ----------
+// El texto que se edita en el panel tiene secciones fijas; en Jira se convierte a formato wiki
+// (títulos, listas numeradas, viñetas, tabla de datos y las capturas de EVIDENCIA).
+export const SECCIONES_BUG = ['PASOS PARA REPRODUCIR', 'RESULTADO ACTUAL']
+export function armarDescripcion(agente: string, mensajes: string[], hallazgos: { etiqueta: string, texto: string, referencia?: string }[]): string {
+    const pasos = [`Abrir el agente ${agente} en el portal de QA y empezar una conversación nueva.`, ...mensajes.map(m => `Enviar: «${m.replace(/\s+/g, ' ').trim()}»`)]
+    return [
+        'PASOS PARA REPRODUCIR', ...pasos.map((p, i) => `${i + 1}. ${p}`), '',
+        'RESULTADO ACTUAL', ...hallazgos.map(h => `• ${h.etiqueta.replace(/:$/, '')}: ${h.texto.trim()}${h.referencia ? ` (${h.referencia.replace(/^\(|\)$/g, '')})` : ''}`)
+    ].join('\n')
+}
+function aWiki(texto: string): string {
+    return texto.split('\n').map(l => {
+        const t = l.trim()
+        if (SECCIONES_BUG.includes(t.toUpperCase()) && t === t.toUpperCase()) return `h3. ${t.charAt(0)}${t.slice(1).toLowerCase()}`
+        const num = t.match(/^\d+[.)]\s+(.*)$/); if (num) return `# ${num[1]}`
+        const vin = t.match(/^[•*-]\s+(.*)$/)
+        const conEtiqueta = (x: string) => x.replace(/\*\*([^*]+)\*\*/g, '*$1*').replace(/^([^:*]{2,40}):\s/, '*$1:* ')
+        if (vin) return `* ${conEtiqueta(vin[1])}`
+        return t.replace(/\*\*([^*]+)\*\*/g, '*$1*')
+    }).join('\n')
 }
 
 // Caso del proyecto (casos importados de Jira o módulos del portal), para cualquier agente:
@@ -238,11 +292,11 @@ Brevedad (obligatorio):
 
 Formato del bug:
 - titulo: «<Agente> <qué hace mal> al responder <tema>», máximo 12 palabras.
-- descripcion: empieza con «Pregunta enviada: «<pregunta>». El agente responde:» y luego de 2 a 4 viñetas que empiezan con «- ». Cada viñeta abre con una etiqueta corta en negrita markdown («**Qué hace:**», «**Qué falta:**», «**Dato inventado:**»…) y en una o dos frases explica lo que hizo o dejó de hacer el agente, por qué está mal y qué pide la ficha, con su referencia.
+- hallazgos: de 2 a 4 puntos del resultado actual. Cada uno con «etiqueta» corta («Qué hace mal», «Qué falta», «Dato inventado», «Trato», «Derivación»…), «texto» de una o dos frases claras (qué hizo o dejó de hacer el agente, en qué turno y por qué está mal, sin copiar la respuesta completa) y «referencia» a la ficha o al resultado esperado («ficha, sección F, caso C-40», «resultado esperado del Sub Test»). Los pasos para reproducir los arma el panel: no los escribas.
 - resultado_esperado: una sola frase (máximo 25 palabras) que empieza con «Que …» y termina con «según la Ficha del agente <Agente>.»
 
 Responde SOLO con JSON válido, sin texto fuera del JSON:
-{"veredicto":"pasa"|"falla leve"|"falla"|"falla crítica","caso":"<ID> · <Grupo> · <T-xx o tema>","coincide":["..."],"no_coincide":["..."],"observaciones":["..."],"prioridad":"Highest"|"High"|"Medium"|"Low","bug":{"titulo":"...","descripcion":"...","resultado_esperado":"..."}|null}`
+{"veredicto":"pasa"|"falla leve"|"falla"|"falla crítica","caso":"<ID> · <Grupo> · <T-xx o tema>","coincide":["..."],"no_coincide":["..."],"observaciones":["..."],"prioridad":"Highest"|"High"|"Medium"|"Low","bug":{"titulo":"...","hallazgos":[{"etiqueta":"...","texto":"...","referencia":"..."}],"resultado_esperado":"..."}|null}`
 
 async function preguntarAGroq(prompt: string): Promise<string> {
     const clave = (process.env.GROQ_API_KEY || '').trim()
@@ -286,36 +340,24 @@ export async function redactarBug(datos: DatosEjecucion, opciones: { raiz: strin
     let d: any
     try { d = JSON.parse(m[0]) } catch { throw new Error('La respuesta trajo un JSON inválido. Vuelva a intentarlo.') }
     const lista3 = (v: any, n: number) => (Array.isArray(v) ? v : []).map((x: any) => String(x)).filter(Boolean).slice(0, n)
+    const hallazgos = (Array.isArray(d.bug?.hallazgos) ? d.bug.hallazgos : []).slice(0, 4)
+        .map((h: any) => ({ etiqueta: String(h?.etiqueta ?? 'Qué hace mal').trim(), texto: String(h?.texto ?? '').trim(), referencia: String(h?.referencia ?? '').trim() })).filter((h: any) => h.texto)
     const bug = d.bug && typeof d.bug === 'object' ? {
-        titulo: String(d.bug.titulo ?? '').trim().slice(0, 250), descripcion: String(d.bug.descripcion ?? '').trim().slice(0, 6000),
+        titulo: String(d.bug.titulo ?? '').trim().slice(0, 250),
+        descripcion: (hallazgos.length ? armarDescripcion(datos.agente, datos.mensajes, hallazgos) : String(d.bug.descripcion ?? '')).trim().slice(0, 6000),
         esperado: String(d.bug.resultado_esperado ?? '').trim().slice(0, 1000)
     } : null
+    const capturas = await capturasEjecucion(datos.docx, datos.id)
     return {
         veredicto: String(d.veredicto ?? ''), caso: String(d.caso ?? datos.id), coincide: lista3(d.coincide, 3), noCoincide: lista3(d.no_coincide, 3),
         observaciones: lista3(d.observaciones, 2), prioridad: ['Highest', 'High', 'Medium', 'Low'].includes(d.prioridad) ? d.prioridad : 'Medium', bug,
-        existentes, fichaVersion: ficha.version, fuente: ficha.tipo, origen: datos.origen, proveedor: opciones.proveedor
+        existentes, fichaVersion: ficha.version, fuente: ficha.tipo, origen: datos.origen, proveedor: opciones.proveedor,
+        capturas: capturas.map(c => ({ nombre: c.nombre, etiqueta: c.etiqueta })),
+        plantillaVacia: armarDescripcion(datos.agente, datos.mensajes, [{ etiqueta: 'Qué hace mal', texto: '' }])
     }
 }
 
 // ---------- Crear en Jira ----------
-// Descripción: texto con viñetas «- » y **negrita** → documento de Atlassian (ADF).
-function adf(texto: string) {
-    const inline = (linea: string) => linea.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(p => /^\*\*[^*]+\*\*$/.test(p)
-        ? { type: 'text', text: p.slice(2, -2), marks: [{ type: 'strong' }] } : { type: 'text', text: p })
-    const contenido: any[] = []
-    let vinetas: any[] = []
-    const cerrar = () => { if (vinetas.length) contenido.push({ type: 'bulletList', content: vinetas }); vinetas = [] }
-    for (const bruto of texto.split('\n')) {
-        const linea = bruto.trim()
-        if (!linea) { cerrar(); continue }
-        const v = linea.match(/^[-•*]\s+(.*)$/)
-        if (v) vinetas.push({ type: 'listItem', content: [{ type: 'paragraph', content: inline(v[1]) }] })
-        else { cerrar(); contenido.push({ type: 'paragraph', content: inline(linea) }) }
-    }
-    cerrar()
-    return { type: 'doc', version: 1, content: contenido.length ? contenido : [{ type: 'paragraph', content: [{ type: 'text', text: '—' }] }] }
-}
-
 let cacheMeta: { hora: number, tipo: { id: string, nombre: string }, campos: any[], yo: string, yoNombre: string, yoCorreo: string } | null = null
 async function metadatos() {
     if (cacheMeta && Date.now() - cacheMeta.hora < 30 * 60_000) return cacheMeta
@@ -386,16 +428,29 @@ async function personaAsignable(accountId: string) {
     return { accountId: u.accountId, nombre: u.displayName ?? '' }
 }
 
-export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, caso: string, asignado?: string, qa?: string }) {
+export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, docx?: string, caso: string, agente?: string, ejecucion?: string, asignado?: string, qa?: string }) {
     const c = configBug()
     const m = await metadatos()
     const avisos: string[] = []
     // Asignado y QA Assignee: los que eligió la persona en el panel o, si no eligió, quien crea el bug.
     const asignado = o.asignado && o.asignado !== m.yo ? await personaAsignable(o.asignado) : { accountId: m.yo, nombre: m.yoNombre }
     const qaPersona = o.qa && o.qa !== m.yo ? await personaAsignable(o.qa) : { accountId: m.yo, nombre: m.yoNombre }
-    const descripcion = `${o.descripcion.trim()}\n\n**Resultado esperado:** ${o.esperado.trim()}\n\nCaso ${o.caso}${o.subtest ? ` · Sub Test ${o.subtest}` : ''} · creado desde el panel Geminis QA.`
+    const capturas = await capturasEjecucion(o.docx ?? '', o.caso)
+    const pdfNombre = o.pdf && fs.existsSync(o.pdf) ? path.basename(o.pdf) : ''
+    // Descripción en formato wiki de Jira (API v2): secciones, datos del caso y EVIDENCIA.
+    const descripcionWiki = (conImagenes: boolean) => [
+        aWiki(o.descripcion.trim()), '',
+        'h3. Resultado esperado', o.esperado.trim(), '',
+        'h3. Datos del caso',
+        `||Agente|${o.agente || '—'}|`, `||Caso|${o.caso}|`, `||Sub Test|${o.subtest || '—'}|`,
+        ...(o.ejecucion ? [`||Ejecución|${o.ejecucion}|`] : []), `||Ambiente|${c.ambiente || '—'}|`, '',
+        'h3. EVIDENCIA',
+        ...(capturas.length ? capturas.map(x => conImagenes ? `*${x.etiqueta}*\n!${x.nombre}|width=720!` : `*${x.etiqueta}*: ${x.nombre}`) : ['(sin capturas)']),
+        pdfNombre ? `Reporte completo de la ejecución: [^${pdfNombre}]` : '',
+        '', '_Creado desde el panel Geminis QA._'
+    ].filter(x => x !== null).join('\n')
     const base: any = {
-        project: { key: PROYECTO() }, issuetype: { id: m.tipo.id }, summary: o.titulo.trim(), description: adf(descripcion),
+        project: { key: PROYECTO() }, issuetype: { id: m.tipo.id }, summary: o.titulo.trim(), description: descripcionWiki(false),
         assignee: { accountId: asignado.accountId }
     }
     if (campoPorNombre(m.campos, 'Priority', 'Prioridad')) base.priority = { name: o.prioridad }
@@ -415,24 +470,37 @@ export async function crearBug(o: { titulo: string, descripcion: string, esperad
         else avisos.push('No se encontró un sprint activo: el bug quedó en el backlog.')
     }
     let creado: any
-    try { creado = await jira('/rest/api/3/issue', { cuerpo: { fields: { ...base, ...extra } } }) }
+    try { creado = await jira('/rest/api/2/issue', { cuerpo: { fields: { ...base, ...extra } } }) }
     catch (e: any) {
         // Si Jira rechaza un campo propio, se reintenta sin ellos (el bug igual se crea) y se avisa.
         if (e.status !== 400 || !Object.keys(extra).length) throw e
         avisos.push(`Jira no aceptó algunos campos (${e.message.replace(/^Jira respondió 400: /, '')}); el bug se creó sin ellos: complételos a mano.`)
-        creado = await jira('/rest/api/3/issue', { cuerpo: { fields: base } })
+        creado = await jira('/rest/api/2/issue', { cuerpo: { fields: base } })
     }
     const clave = creado.key as string
     if (o.subtest) {
         try { await jira('/rest/api/3/issueLink', { cuerpo: { type: { name: 'Relates' }, inwardIssue: { key: clave }, outwardIssue: { key: o.subtest } } }) }
         catch (e: any) { avisos.push(`No se pudo enlazar con ${o.subtest} (${e.message}): enlácelo a mano.`) }
     }
-    if (o.pdf && fs.existsSync(o.pdf)) {
-        try {
-            const form = new FormData()
-            form.append('file', new Blob([fs.readFileSync(o.pdf)], { type: 'application/pdf' }), path.basename(o.pdf))
-            await jira(`/rest/api/3/issue/${clave}/attachments`, { form })
-        } catch (e: any) { avisos.push(`No se pudo adjuntar el PDF (${e.message}): adjúntelo a mano.`) }
-    } else avisos.push('No se encontró el PDF de evidencia de esta ejecución: no se adjuntó nada.')
+    // EVIDENCIA: capturas (JPG) y PDF del reporte; después la descripción muestra las capturas.
+    const adjuntar = async (nombre: string, datos: Buffer, tipo: string) => {
+        const form = new FormData()
+        form.append('file', new Blob([datos], { type: tipo }), nombre)
+        await jira(`/rest/api/3/issue/${clave}/attachments`, { form })
+    }
+    let subidas = 0
+    for (const x of capturas) {
+        try { await adjuntar(x.nombre, x.datos, 'image/jpeg'); subidas++ }
+        catch (e: any) { avisos.push(`No se pudo adjuntar ${x.nombre} (${e.message}).`) }
+    }
+    if (!capturas.length) avisos.push('No se encontraron capturas de esta ejecución: el bug va sin imágenes de EVIDENCIA.')
+    if (pdfNombre) {
+        try { await adjuntar(pdfNombre, fs.readFileSync(o.pdf), 'application/pdf') }
+        catch (e: any) { avisos.push(`No se pudo adjuntar el PDF (${e.message}): adjúntelo a mano.`) }
+    } else avisos.push('No se encontró el PDF de evidencia de esta ejecución: no se adjuntó.')
+    if (subidas) {
+        try { await jira(`/rest/api/2/issue/${clave}`, { metodo: 'PUT', cuerpo: { fields: { description: descripcionWiki(true) } } }) }
+        catch (e: any) { avisos.push(`Las capturas se adjuntaron, pero no se pudieron mostrar en la descripción (${e.message}).`) }
+    }
     return { clave, url: `${JIRA_URL()}/browse/${clave}`, avisos, asignado: asignado.nombre, qa: qaPersona.nombre }
 }

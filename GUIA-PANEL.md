@@ -97,7 +97,9 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
     **Confirmar**: se crea el bug en GOOG (padre `BUG_PADRE`, sprint activo; *Asignado* y *QA Assignee*
     se eligen en listas desplegables, por defecto usted),
     enlazado con «Relates» al Sub Test y con el PDF adjunto. La columna muestra los bugs ya
-    creados o vinculados a ese Sub Test para no duplicarlos.
+    creados o vinculados a ese Sub Test para no duplicarlos. La descripción va ordenada en
+    «Pasos para reproducir» y «Resultado actual» (con vista previa de cómo se verá en Jira), y el
+    bug lleva la sección **EVIDENCIA** con las capturas de la ejecución y el PDF del reporte.
     Sirve para todos los agentes, también los que se agreguen después: usa la ficha guardada
     del agente («Generar casos») o, si aún no tiene, el campo «Qué hace el agente».
   - **Corregir resultado** (cuando el juez se equivocó): elija el resultado correcto, escriba el

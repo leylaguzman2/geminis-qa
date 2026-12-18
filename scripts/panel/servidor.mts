@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url'
 import { migrarOpiniones } from '../lib/migrar-opiniones.mts'
 import { CAUSAS, NOMBRE_RESULTADO, anotarJiraRevision, deshacerRevision, registrarRevision, resumenRevisiones, clavesCausa, explicacionQA } from '../lib/revision-qa.mts'
 import { actualizarJiraPorRevision } from '../lib/jira-revision.mts'
-import { buscarPersonas, crearBug, datosEjecucion, previaCrear, redactarBug } from '../lib/bugs-qa.mts'
+import { buscarPersonas, capturasEjecucion, crearBug, datosEjecucion, previaCrear, redactarBug } from '../lib/bugs-qa.mts'
 
 // Panel de ejecución (npm run panel)
 //
@@ -552,7 +552,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-18k'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-18l'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -584,6 +584,16 @@ const servidor = http.createServer(async (req, res) => {
             return responder(res, 200, { causas: CAUSAS, nombres: NOMBRE_RESULTADO, equipo: equipo.slice(0, 300), porAgente, local: resumenRevisiones(RESULTADOS), registro: REGISTRO })
         }
         if (url.pathname === '/api/bugs-creados') return responder(res, 200, { jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), bugs: bugsCreados() })
+        if (url.pathname === '/api/bug/captura') {
+            // Captura de EVIDENCIA de una ejecución (para verla en el bloque del bug antes de crearlo).
+            const h = entradaHistorial(String(url.searchParams.get('id')), String(url.searchParams.get('fecha')))
+            if (!h?.archivo) return responder(res, 404, { error: 'Ejecución no encontrada.' })
+            const docx = path.join(RESULTADOS, ...`${h.archivo}.docx`.split('/'))
+            const c = (await capturasEjecucion(docx, h.id))[Number(url.searchParams.get('n') || 0)]
+            if (!c) return responder(res, 404, { error: 'Captura no encontrada.' })
+            res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' })
+            return res.end(c.datos)
+        }
         if (url.pathname === '/api/jira/personas') {
             // Búsqueda de personas para «Asignado» y «QA Assignee» del bug (Jira solo se lee).
             try { return responder(res, 200, await buscarPersonas(url.searchParams.get('q') || '', url.searchParams.has('refrescar'))) }
@@ -746,7 +756,8 @@ const servidor = http.createServer(async (req, res) => {
             try {
                 const cuenta = (v: any) => /^[\w:-]{10,128}$/.test(String(v ?? '')) ? String(v) : ''
                 if ((d.asignado && !cuenta(d.asignado)) || (d.qa && !cuenta(d.qa))) return responder(res, 400, { error: 'La persona elegida para Asignado o QA Assignee no es válida: elíjala de la lista.' })
-                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, caso: h.id, asignado: cuenta(d.asignado), qa: cuenta(d.qa) })
+                const fechaEjec = new Date(h.fecha).toLocaleString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, docx: datos.docx, caso: h.id, agente: h.agente, ejecucion: fechaEjec, asignado: cuenta(d.asignado), qa: cuenta(d.qa) })
                 borradoresBug.delete(clave)
                 try {
                     fs.mkdirSync(REGISTRO, { recursive: true })
