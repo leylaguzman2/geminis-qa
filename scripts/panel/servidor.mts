@@ -552,7 +552,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-18l'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-18m'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {

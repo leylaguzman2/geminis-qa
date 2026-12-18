@@ -571,7 +571,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-18l';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-18m';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -1220,7 +1220,6 @@ function vistaJira() {
     lista = null; nodos.push(el('p', { style: 'margin:4px 0', textContent: t.replace(/\*\*/g, '') }));
   }
   if ($('#bug-esperado').value.trim()) nodos.push(el('h4', { textContent: 'Resultado esperado' }), el('p', { style: 'margin:4px 0', textContent: $('#bug-esperado').value.trim() }));
-  nodos.push(el('h4', { textContent: 'Datos del caso' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `Agente, caso, Sub Test (${BQ.datos?.subtest || '—'}), ejecución y ambiente.` }));
   nodos.push(el('h4', { textContent: 'EVIDENCIA' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `${(BQ.datos?.capturas || []).length} captura/s y el PDF del reporte.` }));
   caja.replaceChildren(...nodos);
 }

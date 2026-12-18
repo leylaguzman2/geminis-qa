@@ -437,13 +437,10 @@ export async function crearBug(o: { titulo: string, descripcion: string, esperad
     const qaPersona = o.qa && o.qa !== m.yo ? await personaAsignable(o.qa) : { accountId: m.yo, nombre: m.yoNombre }
     const capturas = await capturasEjecucion(o.docx ?? '', o.caso)
     const pdfNombre = o.pdf && fs.existsSync(o.pdf) ? path.basename(o.pdf) : ''
-    // Descripción en formato wiki de Jira (API v2): secciones, datos del caso y EVIDENCIA.
+    // Descripción en formato wiki de Jira (API v2): pasos, resultado actual, resultado esperado y EVIDENCIA.
     const descripcionWiki = (conImagenes: boolean) => [
         aWiki(o.descripcion.trim()), '',
         'h3. Resultado esperado', o.esperado.trim(), '',
-        'h3. Datos del caso',
-        `||Agente|${o.agente || '—'}|`, `||Caso|${o.caso}|`, `||Sub Test|${o.subtest || '—'}|`,
-        ...(o.ejecucion ? [`||Ejecución|${o.ejecucion}|`] : []), `||Ambiente|${c.ambiente || '—'}|`, '',
         'h3. EVIDENCIA',
         ...(capturas.length ? capturas.map(x => conImagenes ? `*${x.etiqueta}*\n!${x.nombre}|width=720!` : `*${x.etiqueta}*: ${x.nombre}`) : ['(sin capturas)']),
         pdfNombre ? `Reporte completo de la ejecución: [^${pdfNombre}]` : '',
