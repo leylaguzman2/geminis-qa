@@ -230,7 +230,7 @@
         <span class="sub">El juez revisa que los datos del agente (montos, plazos, teléfonos) sean correctos. Elija con qué documento lo comprueba.</span>
         <button type="button" class="radio" data-fuente="caso" aria-pressed="true"><i></i><span><b>Ficha oficial · solo el tema del caso (recomendado)</b><span>Usa la parte de la ficha del agente que trata el tema de la pregunta. Preciso y gasta pocos tokens.</span></span></button>
         <button type="button" class="radio" data-fuente="agente"><i></i><span><b>Ficha oficial completa</b><span>Usa toda la ficha del agente. Más contexto, más tokens.</span></span></button>
-        <button type="button" class="radio" data-fuente="no"><i></i><span><b>Solo el resultado esperado del caso</b><span>Como antes. Un dato que no esté en el caso se anota, pero no reprueba.</span></span></button>
+        <button type="button" class="radio" data-fuente="no"><i></i><span><b>Sin ficha: solo compara con el resultado esperado del Sub Test</b></span></button>
       </fieldset>
       <label class="campo" style="font-size:13px;color:var(--texto);font-weight:500">Razonamiento del juez
         <select id="razonamiento"><option value="medium">Medio (recomendado)</option><option value="low">Bajo · gasta menos tokens</option><option value="high">Alto · más tokens</option></select>
@@ -493,6 +493,7 @@
           <span class="sub" id="bug-personas-aviso"></span>
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
             <label class="campo">Prioridad<select id="bug-prioridad"><option>Highest</option><option>High</option><option selected>Medium</option><option>Low</option></select></label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="bug-fallido" checked> Pasar el Sub Test a FALLIDO</label>
             <button type="button" class="btn" id="bug-copiar">Copiar bug</button>
             <button type="button" class="btn prim" id="bug-vista">Vista previa: crear bug en Jira</button>
           </div>
@@ -571,7 +572,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-18m';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-18p';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -706,8 +707,16 @@ function celdaBug(c) {
   const td = el('td', { className: 'nw' });
   const bs = bugsDe(c);
   if (!BUGS_DE.cargado) { td.append(el('span', { className: 'sub', textContent: '…' })); return td; }
-  if (BUGS_DE.error) { td.append(el('span', { className: 'sub', textContent: '—', title: BUGS_DE.error })); return td; }
-  if (!bs.length) { td.append(el('span', { className: 'sub', textContent: 'Sin bug' })); return td; }
+  if (BUGS_DE.error && c.estado !== 'CON ERROR') { td.append(el('span', { className: 'sub', textContent: '—', title: BUGS_DE.error })); return td; }
+  if (!bs.length) {
+    // Caso CON ERROR sin bug: «Redactar bug» lleva a Resultados y abre el bug de su última ejecución.
+    if (c.estado === 'CON ERROR') {
+      const b = el('button', { type: 'button', className: 'btn', style: 'font-size:12px;padding:3px 10px', textContent: 'Redactar bug', title: 'Abre Resultados con la última ejecución de este caso para redactar el bug.' });
+      b.addEventListener('click', () => irARedactarBug(c.id));
+      td.append(b);
+    } else td.append(el('span', { className: 'sub', textContent: 'Sin bug' }));
+    return td;
+  }
   bs.forEach((b, i) => {
     if (i) td.append(el('br'));
     td.append(el('a', { href: `${BUGS_DE.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave }), ' ',
@@ -1014,7 +1023,7 @@ function pintarResultados() {
     } else celdaQA.append(el('span', { className: 'sub', textContent: '—' }));
     const fila = el('tr', { className: RQ.abierto === claveRes(f) ? 'sel' : '' }, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.jira || '—' }), el('td', {}, chip(f.estado)),
       el('td', { className: 'nw', textContent: f.nota ? f.nota + '/5' : '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
-      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaBug(f, corriendo), celdaQA);
+      el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaBugRes(f, corriendo), celdaQA);
     if (RQ.abierto !== claveRes(f) || q) return [fila];
     return [fila, formularioQA(f)];
   }));
@@ -1080,7 +1089,7 @@ function formularioQA(f) {
       el('ul', { style: 'margin:0;padding-left:18px;line-height:1.7' },
         el('li', { textContent: 'Estado: pasa a PASADO (si está en FALLIDO, primero pasa por EN PROCESO).' }),
         el('li', { textContent: `Comentario de QA: «${motivo.value.trim()}»${otras.length ? ` · Causas: ${otras.join('; ')}` : ''}` }),
-        el('li', { textContent: 'Adjunto: PDF «Revisión de QA» (el reporte de la ejecución validado por QA, sin comentarios del juez, con el motivo de QA).' }),
+        el('li', { textContent: 'Adjunto: PDF «Revisión de QA» (el reporte de la ejecución validado por QA, sin comentarios del juez).' }),
         el('li', { textContent: 'Después de subirla a Jira, la corrección ya no se puede deshacer.' })),
       el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, si, no));
     confirmar.hidden = false;
@@ -1129,7 +1138,7 @@ function bugsDelCaso(f) {
   for (const b of (f.jira && BUGS_DE.mapa.get(f.jira)) || []) if (!lista.some((x) => x.clave === b.clave)) lista.push({ clave: b.clave, estado: NOMBRE_BUG[b.estado] || b.estado });
   return lista;
 }
-function celdaBug(f, corriendo) {
+function celdaBugRes(f, corriendo) {
   const td = el('td', { style: 'min-width:120px' });
   const lista = bugsDelCaso(f);
   lista.forEach((b, i) => td.append(i ? ' ' : '', el('a', { href: `${BQ.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave, title: b.estado })));
@@ -1142,6 +1151,17 @@ function celdaBug(f, corriendo) {
     td.append(b);
   } else if (!lista.length) td.append(el('span', { className: 'sub', textContent: '—' }));
   return td;
+}
+// Desde Ejecutar: cambia a Resultados, busca la última ejecución del caso y abre «Bug para Jira».
+async function irARedactarBug(id) {
+  $$('#pestanas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === 'resultados')));
+  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision'].forEach((t) => { $('#tab-' + t).hidden = t !== 'resultados'; });
+  $('#res-buscar').value = id; $('#res-estado').value = '';
+  await cargarResultados();
+  const f = RES.todos.find((x) => x.id === id);
+  if (!f) { avisar(`No encuentro ejecuciones de ${id} en Resultados.`); return; }
+  if (f.estado !== 'CON ERROR') { avisar(`La última ejecución de ${id} no está «Con error» (${RQ.nombres[f.estado] || f.estado}): no se redacta bug.`, 'info'); return; }
+  redactarBug(f);
 }
 function quienRedacta() {
   const jz = S.estado?.juez, p = S.juez || jz?.predeterminado || 'auto';
@@ -1228,7 +1248,7 @@ const textoBug = () => `Título: ${$('#bug-titulo').value}\n\nDescripción:\n${$
 $('#bug-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(textoBug()); $('#bug-copiar').textContent = 'Copiado'; } catch (e) { $('#bug-copiar').textContent = 'No se pudo copiar'; } setTimeout(() => { $('#bug-copiar').textContent = 'Copiar bug'; }, 1800); });
 $('#bug-cerrar').addEventListener('click', () => { BQ.f = null; BQ.datos = null; $('#bug-caja').hidden = true; pintarResultados(); });
 $('#bug-reanalizar').addEventListener('click', () => { if (BQ.f && !BQ.cargando) redactarBug(BQ.f); });
-['#bug-titulo', '#bug-desc', '#bug-esperado', '#bug-prioridad'].forEach((s) => $(s).addEventListener('input', () => { $('#bug-confirmacion').hidden = true; }));
+['#bug-titulo', '#bug-desc', '#bug-esperado', '#bug-prioridad', '#bug-fallido'].forEach((s) => $(s).addEventListener('input', () => { $('#bug-confirmacion').hidden = true; }));
 $('#bug-vista').addEventListener('click', () => {
   const d = BQ.datos; if (!d) return;
   if ($('#bug-titulo').value.trim().length < 8) { avisar('Escriba el título del bug.'); return; }
@@ -1249,6 +1269,7 @@ $('#bug-vista').addEventListener('click', () => {
     ['Asignado', etiquetaPersona(asignado) + esYo(asignado)],
     ['QA Assignee', $('#bug-qa').disabled ? 'el tipo de issue no tiene ese campo' : etiquetaPersona(qa) + esYo(qa)],
     ['Enlace', d.subtest ? `«Relates» con el Sub Test ${d.subtest} (${d.id})` : 'sin Sub Test: no se enlaza'],
+    ['Sub Test', d.subtest ? ($('#bug-fallido').checked ? `${d.subtest} pasa a FALLIDO (si está en NO EJECUTADO, pasa por EN PROCESO) y recibe un comentario con el bug` : `${d.subtest} no cambia de estado`) : '—'],
     ['EVIDENCIA', `${(d.capturas || []).length ? `${d.capturas.length} captura/s (se muestran en la descripción)` : 'sin capturas'}${d.pdf ? ` + PDF ${d.pdf}` : ''}`]
   ];
   $('#bug-conf-lista').replaceChildren(...items.map(([k, t]) => el('li', {}, el('b', { textContent: k + ': ' }), t)));
@@ -1260,13 +1281,10 @@ $('#bug-crear').addEventListener('click', async () => {
   const d = BQ.datos; if (!d) return;
   $('#bug-crear').disabled = true; $('#bug-crear').textContent = 'Creando el bug en Jira…';
   try {
-    const r = await api('/api/bug/crear', { id: d.id, fecha: d.fecha, titulo: $('#bug-titulo').value, descripcion: $('#bug-desc').value, esperado: $('#bug-esperado').value, prioridad: $('#bug-prioridad').value, asignado: personaElegida('#bug-asignado')?.accountId || '', qa: personaElegida('#bug-qa')?.accountId || '', confirmar: true, otroMas: (d.creados || []).length > 0 });
-    $('#bug-confirmacion').hidden = true;
-    const hecho = $('#bug-hecho');
-    hecho.className = 'aviso info'; hecho.hidden = false;
-    hecho.replaceChildren('Creado: ', el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.clave }), d.subtest ? ` · enlazado con ${d.subtest}` : '', r.asignado ? ` · asignado a ${r.asignado}` : '', r.qa ? ` · QA: ${r.qa}` : '', (r.avisos || []).length ? ' · ⚠ ' + r.avisos.join(' · ') : '');
-    BQ.datos.creados = [...(d.creados || []), { bug: r.clave, por: 'usted' }];
-    $('#bug-vista').disabled = false;
+    const r = await api('/api/bug/crear', { id: d.id, fecha: d.fecha, titulo: $('#bug-titulo').value, descripcion: $('#bug-desc').value, esperado: $('#bug-esperado').value, prioridad: $('#bug-prioridad').value, asignado: personaElegida('#bug-asignado')?.accountId || '', qa: personaElegida('#bug-qa')?.accountId || '', fallido: $('#bug-fallido').checked, confirmar: true, otroMas: (d.creados || []).length > 0 });
+    // Creado: se cierra el bloque y la tabla muestra el número del bug en la columna «Bug».
+    BQ.f = null; BQ.datos = null; $('#bug-caja').hidden = true;
+    avisar(`Bug creado: ${r.clave} (${d.id}${d.subtest ? ' · ' + d.subtest : ''})${r.asignado ? ` · asignado a ${r.asignado}` : ''}${(r.subtestEstado || []).length ? ` · ${d.subtest}: ${r.subtestEstado.join(' → ')}` : ''}${(r.avisos || []).length ? ' · ⚠ ' + r.avisos.join(' · ') : ''}`, (r.avisos || []).length ? 'error' : 'info');
     cargarResultados();
   } catch (e) { avisar(e.message); $('#bug-crear').disabled = false; $('#bug-crear').textContent = 'Confirmar: crear bug en Jira'; }
 });

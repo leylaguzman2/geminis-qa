@@ -552,7 +552,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-18m'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-18p'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -757,7 +757,7 @@ const servidor = http.createServer(async (req, res) => {
                 const cuenta = (v: any) => /^[\w:-]{10,128}$/.test(String(v ?? '')) ? String(v) : ''
                 if ((d.asignado && !cuenta(d.asignado)) || (d.qa && !cuenta(d.qa))) return responder(res, 400, { error: 'La persona elegida para Asignado o QA Assignee no es válida: elíjala de la lista.' })
                 const fechaEjec = new Date(h.fecha).toLocaleString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, docx: datos.docx, caso: h.id, agente: h.agente, ejecucion: fechaEjec, asignado: cuenta(d.asignado), qa: cuenta(d.qa) })
+                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, docx: datos.docx, caso: h.id, agente: h.agente, ejecucion: fechaEjec, asignado: cuenta(d.asignado), qa: cuenta(d.qa), fallido: d.fallido !== false })
                 borradoresBug.delete(clave)
                 try {
                     fs.mkdirSync(REGISTRO, { recursive: true })

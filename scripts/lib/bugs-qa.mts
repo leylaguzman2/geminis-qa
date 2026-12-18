@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { preguntarAClaude } from './claude-cliente.mts'
+import { pasarA, pedir } from './jira-revision.mts'
 
 // Bugs desde «Resultados» del panel (adaptado de la herramienta «Bugs NextGen»).
 //
@@ -428,7 +429,7 @@ async function personaAsignable(accountId: string) {
     return { accountId: u.accountId, nombre: u.displayName ?? '' }
 }
 
-export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, docx?: string, caso: string, agente?: string, ejecucion?: string, asignado?: string, qa?: string }) {
+export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, docx?: string, caso: string, agente?: string, ejecucion?: string, asignado?: string, qa?: string, fallido?: boolean }) {
     const c = configBug()
     const m = await metadatos()
     const avisos: string[] = []
@@ -460,6 +461,13 @@ export async function crearBug(o: { titulo: string, descripcion: string, esperad
     if (categoria && c.categoria) extra[categoria.key ?? categoria.fieldId] = categoria.schema?.type === 'array' ? [{ value: c.categoria }] : { value: c.categoria }
     const qa = campoPorNombre(m.campos, 'QA Assignee')
     if (qa) extra[qa.key ?? qa.fieldId] = { accountId: qaPersona.accountId }
+    // «Fecha de inicio»: el día en que se crea el bug (hora local de la computadora).
+    const inicio = campoPorNombre(m.campos, 'Fecha de inicio', 'Start date')
+    if (inicio) {
+        const hoy = new Date(), dos = (n: number) => String(n).padStart(2, '0')
+        const fecha = `${hoy.getFullYear()}-${dos(hoy.getMonth() + 1)}-${dos(hoy.getDate())}`
+        extra[inicio.key ?? inicio.fieldId] = inicio.schema?.type === 'datetime' ? hoy.toISOString().replace('Z', '+0000') : fecha
+    } else avisos.push('El formulario de Jira no tiene el campo «Fecha de inicio»: no se llenó.')
     const sprint = campoPorNombre(m.campos, 'Sprint')
     if (sprint && c.sprint) {
         const id = await sprintActivo().catch(() => null)
@@ -499,5 +507,18 @@ export async function crearBug(o: { titulo: string, descripcion: string, esperad
         try { await jira(`/rest/api/2/issue/${clave}`, { metodo: 'PUT', cuerpo: { fields: { description: descripcionWiki(true) } } }) }
         catch (e: any) { avisos.push(`Las capturas se adjuntaron, pero no se pudieron mostrar en la descripción (${e.message}).`) }
     }
-    return { clave, url: `${JIRA_URL()}/browse/${clave}`, avisos, asignado: asignado.nombre, qa: qaPersona.nombre }
+    // El Sub Test del caso pasa a FALLIDO (NO EJECUTADO → EN PROCESO → FALLIDO) y se le deja un
+    // comentario con el bug. En el flujo de Sub Test Execution no existe «Rechazado»: el estado de
+    // un escenario con bug es FALLIDO.
+    let caminoSubTest: string[] = []
+    if (o.subtest && o.fallido !== false) {
+        try { caminoSubTest = await pasarA(o.subtest, 'FALLIDO') }
+        catch (e: any) { avisos.push(`No se pudo pasar ${o.subtest} a FALLIDO (${e.message}): cámbielo a mano.`) }
+        try {
+            const lineas = [`*Bug creado desde el panel:* [${clave}|${JIRA_URL()}/browse/${clave}] · ${o.titulo.trim()}`,
+                caminoSubTest.length > 1 ? `Estado del Sub Test: ${caminoSubTest.join(' → ')}` : caminoSubTest.length ? `Estado del Sub Test: ya estaba en ${caminoSubTest[0]}` : '']
+            await pedir(`/rest/api/2/issue/${o.subtest}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: lineas.filter(Boolean).join('\n') }) })
+        } catch (e: any) { avisos.push(`No se pudo comentar en ${o.subtest} (${e.message}).`) }
+    }
+    return { clave, url: `${JIRA_URL()}/browse/${clave}`, avisos, subtestEstado: caminoSubTest, asignado: asignado.nombre, qa: qaPersona.nombre }
 }

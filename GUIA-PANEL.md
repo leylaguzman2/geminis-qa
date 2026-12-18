@@ -100,6 +100,11 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
     creados o vinculados a ese Sub Test para no duplicarlos. La descripción va ordenada en
     «Pasos para reproducir» y «Resultado actual» (con vista previa de cómo se verá en Jira), y el
     bug lleva la sección **EVIDENCIA** con las capturas de la ejecución y el PDF del reporte.
+    Al crearlo, el Sub Test del caso pasa a **FALLIDO** (casilla «Pasar el Sub Test a FALLIDO»,
+    marcada por defecto) y recibe un comentario con el enlace al bug.
+    El bug lleva «Fecha de inicio» = el día en que se crea. Al crearlo, el bloque se cierra y la
+    columna «Bug» muestra su número. En «Ejecutar», «Redactar bug» de un caso Con error lleva a
+    Resultados y abre el bug de su última ejecución.
     Sirve para todos los agentes, también los que se agreguen después: usa la ficha guardada
     del agente («Generar casos») o, si aún no tiene, el campo «Qué hace el agente».
   - **Corregir resultado** (cuando el juez se equivocó): elija el resultado correcto, escriba el

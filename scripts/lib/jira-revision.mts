@@ -18,7 +18,7 @@ const auth = () => {
     if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) throw new Error('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
     return `Basic ${Buffer.from(`${process.env.JIRA_EMAIL}:${process.env.JIRA_API_TOKEN}`).toString('base64')}`
 }
-async function pedir(ruta: string, opciones: RequestInit = {}) {
+export async function pedir(ruta: string, opciones: RequestInit = {}) {
     const r = await fetch(`${JIRA_URL()}${ruta}`, { ...opciones, headers: { Authorization: auth(), Accept: 'application/json', ...(opciones.headers as any ?? {}) } })
         .catch((e: any) => { throw new Error(`No se pudo conectar con Jira (${e?.cause?.code ?? e?.message ?? e}).`) })
     if (r.status === 401) throw new Error('Jira rechazó las credenciales (JIRA_EMAIL / JIRA_API_TOKEN).')
@@ -34,7 +34,7 @@ async function leerSubTest(clave: string) {
 }
 
 // Igual que en adjuntar-evidencia-jira.mts: transición directa o, si no hay, pasando por EN PROCESO.
-async function pasarA(clave: string, destino: string): Promise<string[]> {
+export async function pasarA(clave: string, destino: string): Promise<string[]> {
     const camino = [(await leerSubTest(clave)).estado]
     for (let paso = 0; paso < 4; paso++) {
         const actual = camino[camino.length - 1]

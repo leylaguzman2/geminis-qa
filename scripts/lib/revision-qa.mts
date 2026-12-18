@@ -138,7 +138,7 @@ export function resumenRevisiones(carpeta: string): { agente: string, calificada
 // ---------- Documento de la corrección (18 dic 2026) ----------
 // Ya no se crea la hoja «Revisión de QA» aparte: el documento es el MISMO reporte de evidencia de la
 // ejecución (su Word con la plantilla GOES), editado así:
-//   - al inicio, el apartado «Revisión de QA» (resultado final de QA, motivo, quién y cuándo);
+//   - al inicio, el apartado «Revisión de QA» (resultado final de QA, quién y cuándo; el motivo queda en el panel);
 //   - sin comentarios del juez: fuera «Resumen», nota/alucinación/repeticiones de la ficha, «Motivo: Juez…»,
 //     columnas de nota, criterios, métricas y explicación del juez; los estados CON ERROR pasan al resultado
 //     de QA (PASADO), porque ya está el visto bueno de QA;
@@ -306,7 +306,7 @@ async function documentoRevision(carpeta: string, e: any, o: OpcionesRevision): 
     // 4. Apartado «Revisión de QA» al inicio (antes de «Datos de la ejecución»), con los estilos de la plantilla.
     const filas: [string, Celda][] = [
         ['Resultado final (QA)', { texto: qaNombre, negrita: true, relleno: qaColor }],
-        ['Motivo de QA', r.motivo || '—'],
+        // El motivo de QA no va en el documento: queda en la pestaña «Revisión de QA» del panel (y en Jira).
         ['Revisado por', r.por],
         ['Fecha de la revisión', `${fechaHora(r.fecha)} (hora local)`]
     ]
