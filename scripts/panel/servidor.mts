@@ -133,6 +133,10 @@ interface Ejecucion {
 }
 let ejecucion: Ejecucion | null = null
 let proceso: ChildProcess | null = null
+// Última corrida de PRUEBAS (casos o smoke). Otras tareas del panel (subir evidencia a Jira,
+// actualizar Excel, dashboard, consola) no la reemplazan: Resultados siempre muestra esta.
+const esCorridaDePruebas = (comando: string) => /playwright test|test:smoke/.test(comando ?? '')
+let ultimaCorrida: { inicio: string, fin?: string, titulo: string, usuario: string, agente?: string } | null = null
 const oyentes = new Set<http.ServerResponse>()
 const emitir = (tipo: string, datos: any) => { for (const r of oyentes) r.write(`event: ${tipo}\ndata: ${JSON.stringify(datos)}\n\n`) }
 const resumen = () => ejecucion && { ...ejecucion, lineas: undefined, corriendo: !!proceso }
@@ -143,6 +147,7 @@ function iniciar(titulo: string, comando: string, env: Record<string, string>, t
         id: new Date().toISOString(), inicio: new Date().toISOString(), usuario: USUARIO, titulo, comando, agente,
         total, hechos: 0, actual: '', conteo: { PASADO: 0, 'CON ERROR': 0, 'NO EVALUADO': 0, 'NO REPRODUCIDO': 0 }, lineas: [], despues
     }
+    if (esCorridaDePruebas(comando)) ultimaCorrida = ejecucion   // misma referencia: recibe «fin» al terminar
     correr(comando, env)
     emitir('estado', resumen())
     return ''
@@ -191,6 +196,14 @@ function detener() {
     ejecucion.detenida = true
     if (WIN) spawnSync(`taskkill /pid ${proceso.pid} /T /F`, { shell: true })
     else try { process.kill(-proceso.pid, 'SIGTERM') } catch { proceso.kill('SIGTERM') }
+}
+
+// Al abrir el panel (o después de otras tareas) la última corrida de pruebas sale del registro propio.
+function corridaDePruebas() {
+    if (ultimaCorrida) return ultimaCorrida
+    const propios: any[] = leerJson(archivoRegistro(), [])
+    const u = [...propios].reverse().find(e => esCorridaDePruebas(e.comando))
+    return u ? { inicio: u.inicio, fin: u.fin, titulo: u.titulo, usuario: u.usuario, agente: u.agente } : null
 }
 
 // Historial del equipo: un archivo por persona (sin choques al escribir en Drive).
@@ -507,7 +520,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-17g'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-17h'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -539,11 +552,14 @@ const servidor = http.createServer(async (req, res) => {
             return responder(res, 200, { causas: CAUSAS, nombres: NOMBRE_RESULTADO, equipo: equipo.slice(0, 300), porAgente, local: resumenRevisiones(RESULTADOS), registro: REGISTRO })
         }
         if (url.pathname === '/api/lineas') return responder(res, 200, ejecucion?.lineas ?? [])
+        if (url.pathname === '/api/corrida') return responder(res, 200, corridaDePruebas())
         if (url.pathname === '/api/resultados') {
-            // Lo que dejó en el historial la última ejecución (o los últimos 30 casos).
+            // Lo que dejó en el historial la última corrida de pruebas (o los últimos 30 casos).
             const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
-            const desde = ejecucion?.inicio ?? ''
-            let filas = (desde ? historial.filter(h => h.fecha >= desde) : historial.slice(-30)).reverse()
+            const desde = corridaDePruebas()?.inicio ?? ''
+            let filas = historial.filter(h => desde && h.fecha >= desde)
+            if (!filas.length) filas = historial.slice(-30)
+            filas = filas.reverse()
             // ?todos: la última ejecución de cada caso en todo el historial (para la búsqueda).
             if (url.searchParams.has('todos')) {
                 const ultimo = new Map<string, any>()

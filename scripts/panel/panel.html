@@ -428,7 +428,7 @@
   <!-- RESULTADOS -->
   <section id="tab-resultados" class="tarjeta" hidden>
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
-      <div><h2 class="grande">Resultados de la última ejecución</h2><span class="sub" id="res-detalle"></span></div>
+      <div><h2 class="grande">Resultados</h2><span class="sub" id="res-detalle"></span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn" id="abrir-carpeta">Abrir carpeta de evidencia</button>
         <button type="button" class="btn" id="excel-ahora">Actualizar Excel</button>
@@ -440,6 +440,7 @@
       <label class="campo" style="flex:1 1 360px">Buscar caso (ID, Sub Test, título, agente o motivo; busca en todas las ejecuciones)
         <input type="search" id="res-buscar" list="res-casos" placeholder="Ej.: NG-C-52, GOOG-753, entrevista…" autocomplete="off"></label>
       <datalist id="res-casos"></datalist>
+      <label class="campo">Ver<select id="res-ver"><option value="ultima">Última corrida</option><option value="todos">Todos los casos (último resultado de cada uno)</option></select></label>
       <label class="campo">Resultado<select id="res-estado"><option value="">Todos</option><option value="PASADO">Pasa</option><option value="CON ERROR">Con error</option><option value="NO EVALUADO">No evaluado</option><option value="NO REPRODUCIDO">No reproducido</option><option value="QA">Corregidos por QA</option></select></label>
       <button type="button" class="btn" id="res-limpiar">Limpiar</button>
       <span class="sub" id="res-conteo"></span>
@@ -514,7 +515,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-17g';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-17h';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -866,7 +867,7 @@ function agregarLinea(texto) {
 }
 function conectar() {
   const fuente = new EventSource('/api/eventos');
-  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (antes?.corriendo && e && !e.corriendo) { api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) { cargarPropuesta(); for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); } if (/^Quitar criterios/.test(e.titulo || '')) for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); if (/^Leer casos de Jira/.test(e.titulo || '')) cargarJira(true, /· (.+)$/.test(e.titulo) ? (S.agentes.find((a) => a.nombre === e.titulo.split('· ').pop())?.clave || G.agente) : G.agente); if (/^Analizar documento/.test(e.titulo || '')) cargarJira(true); } });
+  fuente.addEventListener('estado', (m) => { const e = JSON.parse(m.data); const antes = S.estado?.ejecucion; pintarEstado(e); if (e?.corriendo && e.hechos !== antes?.hechos && !$('#tab-resultados').hidden) cargarResultados(); if (antes?.corriendo && e && !e.corriendo) { cargarResultados(); api('/api/casos?refrescar=1').then((c) => { S.casos = c; dibujarTodo(); dibujarGenerar(); }); if (/^Analizar documento/.test(e.titulo || '')) cargarPropuesta(); if (/^Crear Test Execution/.test(e.titulo || '')) cargarEstado().then(cargarPropuesta); if (/^Crear \d+ caso/.test(e.titulo || '')) cargarPropuesta(); if (/^Actualizar \d+ caso/.test(e.titulo || '')) { cargarPropuesta(); for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); } if (/^Quitar criterios/.test(e.titulo || '')) for (const k of Object.keys(G.jiraPor)) cargarJira(true, k); if (/^Leer casos de Jira/.test(e.titulo || '')) cargarJira(true, /· (.+)$/.test(e.titulo) ? (S.agentes.find((a) => a.nombre === e.titulo.split('· ').pop())?.clave || G.agente) : G.agente); if (/^Analizar documento/.test(e.titulo || '')) cargarJira(true); } });
   fuente.addEventListener('linea', (m) => agregarLinea(JSON.parse(m.data)));
   fuente.onerror = () => { $('#usuario').textContent = 'Panel desconectado: ¿se cerró la ventana de PowerShell?'; };
 }
@@ -889,27 +890,29 @@ const claveRes = (f) => `${f.id}|${f.fecha}`;
 const textoCausasQA = (causa) => String(causa || '').split(',').filter(Boolean).map((c) => (RQ.causas || {})[c] || c).join('; ');
 async function causasQA() { if (!RQ.causas) { const r = await api('/api/revisiones').catch(() => null); RQ.causas = r?.causas || { otro: 'Otro motivo' }; } return RQ.causas; }
 // Búsqueda: sin filtro muestra la última ejecución; con filtro busca en la última ejecución de cada caso.
-const RES = { ultimos: [], todos: [] };
+const RES = { ultimos: [], todos: [], corrida: null };
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function cargarResultados() {
-  const [ultimos, todos] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => [])]);
-  RES.ultimos = ultimos; RES.todos = todos;
+  const [ultimos, todos, corrida] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => []), api('/api/corrida').catch(() => null)]);
+  RES.ultimos = ultimos; RES.todos = todos; RES.corrida = corrida;
   $('#res-casos').replaceChildren(...todos.map((f) => el('option', { value: f.id, textContent: `${f.jira ? f.jira + ' · ' : ''}${f.titulo || ''} · ${f.agente || ''}` })));
   await causasQA();
   pintarResultados();
 }
-['#res-buscar', '#res-estado'].forEach((s) => $(s).addEventListener('input', () => pintarResultados()));
-$('#res-limpiar').addEventListener('click', () => { $('#res-buscar').value = ''; $('#res-estado').value = ''; pintarResultados(); });
+['#res-buscar', '#res-estado', '#res-ver'].forEach((s) => $(s).addEventListener('input', () => pintarResultados()));
+$('#res-limpiar').addEventListener('click', () => { $('#res-buscar').value = ''; $('#res-estado').value = ''; $('#res-ver').value = 'ultima'; pintarResultados(); });
 function pintarResultados() {
   const texto = sinTildes($('#res-buscar').value.trim()), estado = $('#res-estado').value;
-  const filtrando = !!(texto || estado);
+  const verTodos = $('#res-ver').value === 'todos';
+  const filtrando = !!(texto || estado) || verTodos;
   const filas = (filtrando ? RES.todos : RES.ultimos).filter((f) =>
     (!texto || sinTildes([f.id, f.jira, f.titulo, f.agente, f.motivo, f.juez].join(' ')).includes(texto)) &&
     (!estado || (estado === 'QA' ? !!f.revisionQA : f.estado === estado)));
-  $('#res-conteo').textContent = filtrando ? `${filas.length} caso/s encontrados (última ejecución de cada caso)` : '';
-  $('#res-detalle').textContent = S.estado?.ejecucion ? `${S.estado.ejecucion.titulo} · ${hora(S.estado.ejecucion.inicio)} · ejecutado por ${S.estado.ejecucion.usuario}` : 'Últimos casos registrados';
+  $('#res-conteo').textContent = filtrando ? `${filas.length} caso/s${verTodos && !texto && !estado ? '' : ' encontrados'} (último resultado de cada caso)` : `${filas.length} caso/s de la última corrida`;
+  const c = RES.corrida;
+  $('#res-detalle').textContent = verTodos ? 'Todos los casos: el último resultado de cada uno, en todo el historial' : c ? `${c.titulo} · ${hora(c.inicio)} · ejecutado por ${c.usuario}` : 'Últimos casos registrados';
   const tb = $('#filas-resultados');
-  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados de esta ejecución.' }))); return; }
+  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 8, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados registrados.' }))); return; }
   const corriendo = !!S.estado?.ejecucion?.corriendo;
   tb.replaceChildren(...filas.flatMap((f) => {
     const ev = el('td', { className: 'nw' });
