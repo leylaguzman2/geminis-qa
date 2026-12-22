@@ -137,6 +137,9 @@ export interface TurnoEjecutado {
     respuesta: string
     segundos: number
     captura: string
+    // Si la respuesta no cabe en la pantalla: capturas siguientes, desplazando el chat hacia abajo
+    // hasta que se ve toda la respuesta (la primera es «captura»).
+    capturasExtra?: string[]
     verificaciones: Verificacion[]
     // Enlaces que el agente puso en su respuesta (sus «fuentes»). El juez consulta los
     // oficiales (.gob.sv) para comprobar lo que el agente dice con ellos.

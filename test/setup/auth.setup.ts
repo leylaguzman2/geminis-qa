@@ -12,9 +12,15 @@ import { ARCHIVO_INFO_SESION, ARCHIVO_SESION, CID_APP, ENTRADA, HOST_APP, URL_AG
 // Corre antes de las pruebas de los agentes (dependencia en playwright.config.ts):
 //   - Si la sesión guardada sigue vigente, entra directo y no pide nada.
 //   - Si expiró, escribe correo y contraseña de .env.local (GOOGLE_EMAIL / GOOGLE_PASSWORD).
+//   - Si el login de QA (Keycloak) rechaza los datos, se piden de nuevo en la ventana: la persona
+//     los escribe a mano. Máximo INTENTOS_LOGIN intentos (2); si el último también falla, se detiene
+//     la ejecución (Keycloak bloquea la cuenta 15 min tras 5 fallos seguidos).
 // Correr solo el login con: npm run auth
 const EMAIL = process.env.GOOGLE_EMAIL || ''
 const PASSWORD = process.env.GOOGLE_PASSWORD || ''
+const INTENTOS_LOGIN = 2
+// Mensaje de error de Keycloak (mismos selectores que test/pageobjects/login-portal.page.ts).
+const ERROR_KC = '#input-error, #input-error-username, #input-error-password, #input-error-container-username, #input-error-container-password, .pf-v5-c-alert.pf-m-danger, .pf-v5-c-alert.pf-m-warning, .alert-error, .kc-feedback-text'
 
 test('Iniciar sesión y guardar la sesión', async ({ page, context }) => {
     await page.goto(URL_AGENTES)
@@ -66,6 +72,17 @@ async function completarLogin(context: BrowserContext) {
         await accion()
     }
     const limite = Date.now() + 540_000
+    // Cada vez que se envía el formulario de Keycloak (la prueba o la persona) es un intento. Se cuenta
+    // cuando ya cargó la página de respuesta, para no confundir el error del intento anterior.
+    let intentos = 0, fallos = 0
+    const escuchadas = new WeakSet<Page>()
+    const escuchar = (p: Page) => {
+        if (escuchadas.has(p)) return
+        escuchadas.add(p)
+        let enviado = false
+        p.on('request', r => { if (r.method() === 'POST' && r.isNavigationRequest() && /login-actions\/authenticate/.test(r.url())) enviado = true })
+        p.on('load', () => { if (enviado) { enviado = false; intentos++ } })
+    }
 
     while (Date.now() < limite) {
         // El login de la app puede abrir una ventana emergente de Google: se revisan todas.
@@ -121,13 +138,24 @@ async function completarLogin(context: BrowserContext) {
                 // Keycloak (piloto-qa): "Correo institucional" + "Contraseña" + "Iniciar sesión".
                 const usuario = p.locator('#kc-form-login #username')
                 const clave = p.locator('#kc-form-login #password')
-                const errorKc = p.locator('#input-error-container-username, #input-error-container-password, .pf-v5-c-alert.pf-m-danger, .pf-v5-c-alert.pf-m-warning')
+                const errorKc = p.locator(ERROR_KC).filter({ hasText: /\S/ }).first()
                 const boton = p.frameLocator('iframe').first().getByRole('button').first()
+                escuchar(p)
 
                 if (await usuario.isVisible().catch(() => false)) {
-                    if (await errorKc.filter({ hasText: /\S/ }).first().isVisible().catch(() => false)) {
-                        const texto = (await errorKc.filter({ hasText: /\S/ }).first().innerText().catch(() => '')).trim()
-                        throw new Error(`❌ El login de QA rechazó los datos: "${texto}". Revisa GOOGLE_EMAIL / GOOGLE_PASSWORD en .env.local`)
+                    // Un error nuevo (de un intento que aún no se contó) = un intento fallido.
+                    if (intentos > fallos && await errorKc.isVisible().catch(() => false)) {
+                        fallos = intentos
+                        const texto = (await errorKc.innerText().catch(() => '')).trim()
+                        if (fallos >= INTENTOS_LOGIN) {
+                            throw new Error(`❌ El login de QA rechazó los datos ${fallos} veces ("${texto}"). Se detiene la ejecución para no bloquear la cuenta (Keycloak la bloquea 15 min tras 5 fallos seguidos). Revise GOOGLE_EMAIL / GOOGLE_PASSWORD en .env.local y vuelva a ejecutar.`)
+                        }
+                        console.log(`  ❌ Datos de ingreso incorrectos ("${texto}"), intento ${fallos} de ${INTENTOS_LOGIN}.`)
+                        console.log(`  ✍️  Escriba su correo y contraseña en la ventana del navegador y presione «Iniciar sesión» (último intento).`)
+                        await avisoEnLaVentana(p, `Datos de ingreso incorrectos (intento ${fallos} de ${INTENTOS_LOGIN}). Escriba su correo y contraseña y presione «Iniciar sesión». Si se equivoca otra vez, la ejecución se detiene.`)
+                        await clave.fill('').catch(() => {})
+                        await (await usuario.inputValue().catch(() => '') ? clave : usuario).focus().catch(() => {})
+                        continue
                     }
                     if (!EMAIL || !PASSWORD) {
                         await una('kc-manual', async () => console.log('  ✍️  Falta GOOGLE_EMAIL o GOOGLE_PASSWORD en .env.local: escribe correo y contraseña en la ventana.'))
@@ -152,4 +180,18 @@ async function completarLogin(context: BrowserContext) {
         await context.pages()[0].waitForTimeout(1_000)
     }
     throw new Error('❌ No se completó el inicio de sesión en 9 minutos (¿se aprobó el aviso en el celular?)')
+}
+
+// Franja roja arriba del formulario de Keycloak para que la persona vea que debe escribir sus datos.
+// Al enviar el formulario la página se recarga y la franja desaparece.
+async function avisoEnLaVentana(p: Page, texto: string) {
+    await p.bringToFront().catch(() => {})
+    await p.evaluate((t) => {
+        document.getElementById('qa-aviso-login')?.remove()
+        const d = document.createElement('div')
+        d.id = 'qa-aviso-login'
+        d.textContent = t
+        d.setAttribute('style', 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#c00000;color:#fff;font:600 15px/1.4 Arial,sans-serif;padding:10px 16px;text-align:center')
+        document.body.appendChild(d)
+    }, texto).catch(() => {})
 }

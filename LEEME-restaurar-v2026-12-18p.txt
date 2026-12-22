@@ -1,0 +1,7 @@
+Restaurar el panel a la v2026-12-18p (sin las capturas con desplazamiento de la v18q)
+=================================================================================
+1. Cierre el panel.
+2. Copie el contenido de este zip sobre C:\Users\Usuario\Desktop\geminys-qa y acepte reemplazar.
+3. npm run panel y recargue con Ctrl+F5. Arriba a la derecha debe decir v2026-12-18p.
+Las capturas vuelven a ser una por turno (la parte visible de la ventana).
+Este archivo LEEME se puede borrar después.

@@ -54,7 +54,8 @@ const responder = (res: http.ServerResponse, codigo: number, cuerpo: any) => {
 }
 const leerCuerpo = (req: http.IncomingMessage) => new Promise<any>((ok) => {
     let datos = ''
-    req.on('data', (c) => { datos += c; if (datos.length > 1e6) req.destroy() })
+    // Hasta 40 MB: «Redactar bug» puede mandar imágenes de EVIDENCIA agregadas por la persona.
+    req.on('data', (c) => { datos += c; if (datos.length > 40e6) req.destroy() })
     req.on('end', () => { try { ok(JSON.parse(datos || '{}')) } catch { ok({}) } })
 })
 const scripts = () => Object.keys(leerJson(path.join(RAIZ, 'package.json'), {}).scripts ?? {})
@@ -81,7 +82,8 @@ function agentes() {
     const carpetaPortal = path.join(RAIZ, 'test', 'Casos de prueba', 'casos-portal')
     const portal = fs.existsSync(carpetaPortal) ? fs.readdirSync(carpetaPortal).filter(f => /^casos-.+\.json$/.test(f))
         .map(f => leerJson(path.join(carpetaPortal, f), {})).filter((m: any) => m.modulo && m.clave)
-        .map((m: any) => ({ clave: m.clave, nombre: m.modulo, extra: false, te: m.testExecution || '', tipo: 'portal' })) : []
+        .sort((x: any, y: any) => Number(String(x.historia).split('-')[1] || 0) - Number(String(y.historia).split('-')[1] || 0))   // en el orden de las HU (GOOG-406, 407, 408)
+        .map((m: any) => ({ clave: m.clave, nombre: m.modulo, extra: false, te: m.testExecution || '', historia: m.historia || '', tipo: 'portal' })) : []
     return [...base.map(a => ({ ...a, te: teDe(a.clave, TE[a.clave] ?? ''), historia: HU[a.clave] || '' })), ...extras, ...portal]
 }
 
@@ -126,6 +128,20 @@ function casos(refrescar = false) {
     return lista
 }
 
+// Casos que no se han ejecutado desde el panel (sin historial en esta computadora), p. ej. los de
+// Inicio de sesión que se trabajaron directo en Jira: se muestra el estado actual de su Sub Test en
+// Jira (estadoJira), leído con el Dashboard (2 min de caché). Si Jira no responde, la lista sale igual.
+async function casosConJira(refrescar = false) {
+    const lista = casos(refrescar)
+    if (!lista.some(c => !c.estado && c.jira)) return lista
+    let estados = new Map<string, string>()
+    try {
+        const d = await Promise.race([dashboard(refrescar), new Promise<never>((_, no) => setTimeout(() => no(new Error('tiempo')), 15_000))])
+        for (const a of d.agentes ?? []) for (const c of a.casos ?? []) estados.set(c.jira, c.estado)
+    } catch { return lista }
+    return lista.map(c => !c.estado && estados.has(c.jira) ? { ...c, estadoJira: estados.get(c.jira) } : c)
+}
+
 // ---------- ejecución (una a la vez) ----------
 interface Ejecucion {
     id: string, inicio: string, fin?: string, usuario: string, titulo: string, comando: string,
@@ -137,7 +153,7 @@ let ejecucion: Ejecucion | null = null
 let proceso: ChildProcess | null = null
 // Última corrida de PRUEBAS (casos o smoke). Otras tareas del panel (subir evidencia a Jira,
 // actualizar Excel, dashboard, consola) no la reemplazan: Resultados siempre muestra esta.
-const esCorridaDePruebas = (comando: string) => /playwright test|test:smoke/.test(comando ?? '')
+const esCorridaDePruebas = (comando: string) => /playwright test|test:smoke|smoke\.mts/.test(comando ?? '')
 let ultimaCorrida: { inicio: string, fin?: string, titulo: string, usuario: string, agente?: string } | null = null
 const oyentes = new Set<http.ServerResponse>()
 const emitir = (tipo: string, datos: any) => { for (const r of oyentes) r.write(`event: ${tipo}\ndata: ${JSON.stringify(datos)}\n\n`) }
@@ -160,7 +176,7 @@ function correr(comando: string, env: Record<string, string>) {
     const linea = (texto: string) => {
         e.lineas.push(texto)
         if (e.lineas.length > 5000) e.lineas.splice(0, 1000)
-        const inicio = texto.match(/🧪 ([A-Z]+-[A-Z]+-\d+[A-Z]?) ·/)
+        const inicio = texto.match(/🧪 ([A-Z0-9]+(?:-[A-Z0-9]+)*-\d+[A-Z]?) /)
         if (inicio) e.actual = inicio[1]
         const fin = texto.match(/📋 Estado: (PASADO|CON ERROR|NO EVALUADO|NO REPRODUCIDO)/)
         if (fin) { e.hechos++; e.conteo[fin[1] as keyof Ejecucion['conteo']]++ }
@@ -326,7 +342,7 @@ function comandoExcel(clave: string): { comando?: string, error?: string } {
 // ---------- Bugs para re-test (Jira, solo lectura) ----------
 // Bugs del proyecto en los estados pedidos (por defecto «LISTA PARA QA») con los
 // Sub Tests vinculados, para volver a ejecutar esos casos.
-const ESTADOS_BUG = ['LISTA PARA QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA']
+const ESTADOS_BUG = ['LISTA PARA QA', 'EN PRUEBAS QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA']
 let cacheBugs: { hora: number, clave: string, bugs: any[] } | null = null
 async function bugs(estados: string[], refrescar = false) {
     const clave = estados.join('|')
@@ -384,6 +400,75 @@ async function buscarJira(jql: string, campos: string) {
         token = d.isLast === false ? d.nextPageToken ?? '' : ''
     } while (token)
     return issues
+}
+
+// ---------- Smoke: casos que corre el smoke de cada agente ----------
+// Cree su SAS, Finanzas y NextGen tienen su smoke propio (casos-smoke/smoke.json). Los demás agentes
+// usan el smoke automático: hasta 10 de sus casos elegidos con elegirSmoke. ESTA FUNCIÓN ES COPIA de
+// elegirSmoke en test/Casos de prueba/casos-smoke/casos-smoke.ts (la que usan las pruebas): si cambia
+// una, cambie la otra.
+const ORDEN_GRUPOS_SMOKE = ['Nunca debe pasar', 'Adversario', 'Típico', 'Frontera', 'Fundamento', 'Regresión']
+function elegirSmoke<T extends { id: string, grupo: string, severidad: string }>(casos: T[], maximo = 10): T[] {
+    const porId = (a: T, b: T) => a.id.localeCompare(b.id, 'es', { numeric: true })
+    const grupos = [...new Set([...ORDEN_GRUPOS_SMOKE, ...casos.map(c => c.grupo)])]
+    const elegidos: T[] = []
+    const cuenta = (g: string) => elegidos.filter(c => c.grupo === g).length
+    const ronda = (lista: T[], hasta: number) => {
+        const quedan = new Map(grupos.map(g => [g, lista.filter(c => c.grupo === g && !elegidos.includes(c)).sort(porId)]))
+        while (elegidos.length < hasta) {
+            const g = grupos.filter(x => quedan.get(x)!.length).sort((a, b) => cuenta(a) - cuenta(b))[0]
+            if (!g) break
+            elegidos.push(quedan.get(g)!.shift()!)
+        }
+    }
+    ronda(casos.filter(c => c.grupo === 'Nunca debe pasar' || c.severidad === 'Alta'), Math.min(5, maximo))
+    ronda(casos, maximo)
+    return elegidos.sort(porId)
+}
+function casosSmoke(clave: string): { automatico: boolean, casos: { id: string, titulo: string, grupo: string, severidad: string, critico: boolean, origen: string }[] } {
+    const critico = (c: any) => c.grupo === 'Nunca debe pasar' || c.severidad === 'Alta'
+    const propios = (leerJson(path.join(RAIZ, 'test', 'Casos de prueba', 'casos-smoke', 'smoke.json'), { casos: [] }).casos ?? []).filter((c: any) => c.agente === clave)
+    if (propios.length) return { automatico: false, casos: propios.map((c: any) => ({ id: c.id, titulo: c.titulo, grupo: c.grupo, severidad: c.severidad, critico: critico(c), origen: '' })) }
+    const delAgente = (leerJson(path.join(RAIZ, 'test', 'Casos de prueba', 'casos-jira', `casos-jira-${clave}.json`), { casos: [] }).casos ?? []) as any[]
+    return { automatico: true, casos: elegirSmoke(delAgente).map(c => ({ id: `SMK-${c.id}`, titulo: c.titulo, grupo: c.grupo, severidad: c.severidad, critico: critico(c), origen: c.id })) }
+}
+
+// ---------- Dashboard: resumen de ejecución por agente, leído de Jira (solo lectura) ----------
+// Por cada agente con Test Execution: sus Sub Test Execution (casos) con su estado y los bugs
+// (tipo Error o Bug) vinculados al Test Execution o a sus Sub Tests.
+//   Pasados = PASADO · Fallidos = FALLIDO · Bloqueados = BLOQUEO · Ejecutados = los tres
+//   Faltantes = NO EJECUTADO y EN PROCESO · NO APLICA no cuenta en el total.
+let cacheDashboard: { hora: number, datos: any } | null = null
+async function dashboard(refrescar = false) {
+    if (!refrescar && cacheDashboard && Date.now() - cacheDashboard.hora < 2 * 60_000) return cacheDashboard.datos
+    if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) throw new Error('Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.')
+    const lista = agentes().filter((a: any) => /^[A-Z]+-\d+$/.test(a.te || ''))
+    const claves = [...new Set(lista.map((a: any) => a.te))]
+    const issues: any[] = []
+    for (let i = 0; i < claves.length; i += 40) {
+        const grupo = claves.slice(i, i + 40).join(', ')
+        issues.push(...await buscarJira(`key in (${grupo}) OR parent in (${grupo})`, 'summary,status,issuetype,parent,issuelinks,created'))
+    }
+    const porClave = new Map(issues.map(i => [i.key, i]))
+    const esBug = (t: string) => /^(error|bug)$/i.test(t || '')
+    // «C-01 | …», «QA-FIN-01 | …», «NG-C-39 | …» → el código del caso (lo que va antes de la primera «|»).
+    const numero = (resumen: string) => { const m = /^\s*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*\|/.exec(resumen || ''); return m ? m[1] : '' }
+    const agentesDash = lista.map((a: any) => {
+        const te = porClave.get(a.te)
+        if (!te) return { clave: a.clave, nombre: a.nombre, te: a.te, historia: a.historia || '', error: `No encuentro ${a.te} en Jira.` }
+        const subs = issues.filter(i => i.fields?.parent?.key === a.te)
+        const casos = subs.map(i => ({ jira: i.key, id: numero(i.fields?.summary) || i.key, titulo: String(i.fields?.summary || '').replace(/^\s*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\s*\|\s*/, ''), estado: String(i.fields?.status?.name || '').toUpperCase() }))
+        const bugs = new Map<string, any>()
+        for (const i of [te, ...subs]) for (const l of i.fields?.issuelinks ?? []) {
+            const o = l.outwardIssue ?? l.inwardIssue
+            if (o && esBug(o.fields?.issuetype?.name) && !bugs.has(o.key)) bugs.set(o.key, { clave: o.key, resumen: o.fields?.summary ?? '', estado: o.fields?.status?.name ?? '', categoria: o.fields?.status?.statusCategory?.name ?? '' })
+        }
+        const historia = a.historia || (/^\s*([A-Z]+-\d+)\s*\|/.exec(te.fields?.summary || '')?.[1] ?? '')
+        return { clave: a.clave, nombre: a.nombre, te: a.te, historia, estadoTe: te.fields?.status?.name ?? '', casos, bugs: [...bugs.values()].sort((x, y) => Number(x.clave.split('-')[1]) - Number(y.clave.split('-')[1])) }
+    })
+    const datos = { corte: new Date().toISOString(), jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), agentes: agentesDash, sinTe: agentes().filter((a: any) => !/^[A-Z]+-\d+$/.test(a.te || '')).map((a: any) => a.nombre) }
+    cacheDashboard = { hora: Date.now(), datos }
+    return datos
 }
 
 const correrNode = (args: string[]) => new Promise<{ codigo: number | null, salida: string }>((ok) => {
@@ -552,7 +637,7 @@ function juezActual(refrescar = false) {
 }
 
 // ---------- servidor ----------
-const VERSION_PANEL = '2026-12-18p'   // debe coincidir con VERSION en panel.html
+const VERSION_PANEL = '2026-12-22g'   // debe coincidir con VERSION en panel.html
 const PAGINA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html')
 
 const servidor = http.createServer(async (req, res) => {
@@ -566,7 +651,7 @@ const servidor = http.createServer(async (req, res) => {
         if (url.pathname === '/api/casos') {
             // «Actualizar lista» valida antes en Jira (Test Execution y Sub Tests nuevos).
             if (url.searchParams.has('refrescar')) await sincronizarJira()
-            return responder(res, 200, casos(url.searchParams.has('refrescar')))
+            return responder(res, 200, await casosConJira(url.searchParams.has('refrescar')))
         }
         if (url.pathname === '/api/sincronizar') return responder(res, 200, await sincronizarJira())
         if (url.pathname === '/api/historial') return responder(res, 200, historialEquipo())
@@ -582,6 +667,15 @@ const servidor = http.createServer(async (req, res) => {
                 a.corregidas++; for (const c of clavesCausa(r.causa)) a.causas[c] = (a.causas[c] ?? 0) + 1
             }
             return responder(res, 200, { causas: CAUSAS, nombres: NOMBRE_RESULTADO, equipo: equipo.slice(0, 300), porAgente, local: resumenRevisiones(RESULTADOS), registro: REGISTRO })
+        }
+        if (url.pathname === '/api/smoke') {
+            const clave = String(url.searchParams.get('agente') || '')
+            if (!agentes().some((a: any) => a.clave === clave)) return responder(res, 404, { error: 'No encuentro ese agente.' })
+            return responder(res, 200, casosSmoke(clave))
+        }
+        if (url.pathname === '/api/dashboard') {
+            try { return responder(res, 200, await dashboard(url.searchParams.get('refrescar') === '1')) }
+            catch (e: any) { return responder(res, 502, { error: e.message }) }
         }
         if (url.pathname === '/api/bugs-creados') return responder(res, 200, { jira: (process.env.JIRA_URL || 'https://goes-org.atlassian.net').replace(/\/$/, ''), bugs: bugsCreados() })
         if (url.pathname === '/api/bug/captura') {
@@ -604,17 +698,22 @@ const servidor = http.createServer(async (req, res) => {
         if (url.pathname === '/api/resultados') {
             // Lo que dejó en el historial la última corrida de pruebas (o los últimos 30 casos).
             const historial: any[] = leerJson(path.join(RESULTADOS, 'historial.json'), [])
-            const desde = corridaDePruebas()?.inicio ?? ''
-            let filas = historial.filter(h => desde && h.fecha >= desde)
-            if (!filas.length) filas = historial.slice(-30)
+            // Smoke: su propio historial (Smoke/historial-smoke.json); el de regresión no se toca.
+            const smoke: any[] = leerJson(path.join(RESULTADOS, 'Smoke', 'historial-smoke.json'), [])
+            const corrida = corridaDePruebas()
+            const desde = corrida?.inicio ?? ''
+            const esSmoke = /^Smoke/.test(corrida?.titulo ?? '')
+            let filas = (esSmoke ? smoke : historial).filter(h => desde && h.fecha >= desde)
+            if (!filas.length && !esSmoke) filas = historial.slice(-30)
             filas = filas.reverse()
             // ?todos: la última ejecución de cada caso en todo el historial (para la búsqueda).
             if (url.searchParams.has('todos')) {
                 const ultimo = new Map<string, any>()
-                for (const h of historial) { const p = ultimo.get(h.id); if (!p || h.fecha >= p.fecha) ultimo.set(h.id, h) }
+                for (const h of [...historial, ...smoke]) { const p = ultimo.get(h.id); if (!p || h.fecha >= p.fecha) ultimo.set(h.id, h) }
                 filas = [...ultimo.values()].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 2000)
             }
-            return responder(res, 200, filas.map(h => ({ id: h.id, titulo: h.titulo, agente: h.agente, jira: (h.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', estado: h.estado, nota: h.nota ?? null, repeticiones: h.repeticiones ?? '', motivo: (h.errores ?? [])[0] ?? '', archivo: h.archivo ?? '', fecha: h.fecha, juez: h.juez ?? '', revisionQA: h.revisionQA ?? null })))
+            return responder(res, 200, filas.map(h => ({ id: h.id, titulo: h.titulo, agente: h.agente, jira: (h.refSuite ?? '').match(/GOOG-\d+/)?.[0] ?? '', estado: h.estado, nota: h.nota ?? null, repeticiones: h.repeticiones ?? '', motivo: (h.errores ?? [])[0] ?? '', archivo: h.archivo ?? '', fecha: h.fecha, juez: h.juez ?? '', revisionQA: h.revisionQA ?? null,
+                ...(h.smoke ? { smoke: true, critico: !!h.critico, veredicto: h.veredicto ?? '' } : {}) })))
         }
         if (url.pathname === '/api/eventos') {
             res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
@@ -682,6 +781,7 @@ const servidor = http.createServer(async (req, res) => {
             const agente = agentes().find(a => a.clave === url.searchParams.get('agente'))
             const nombre = nombreSeguro(url.searchParams.get('nombre') || '')
             if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            if ((agente as any).tipo === 'portal') return responder(res, 400, { error: `${agente.nombre} es una pantalla del portal: sus casos se generan «Desde la HU de Jira».` })
             if (!/\.(pdf|docx|txt|md)$/i.test(nombre)) return responder(res, 400, { error: 'Use un PDF o un Word (.docx). Un Google Docs se descarga como PDF o Word.' })
             if (proceso) return responder(res, 409, { error: 'Ya hay una ejecución en curso. Espere a que termine o deténgala.' })
             const datos = await leerBinario(req, 25 * 1024 * 1024)
@@ -703,11 +803,27 @@ const servidor = http.createServer(async (req, res) => {
             // Quién genera los casos (selector del panel): auto | claude | groq.
             const quien = String(url.searchParams.get('quien') || '')
             const envGenera: Record<string, string> = ['auto', 'claude', 'groq'].includes(quien) ? { GENERAR_PROVEEDOR: quien } : {}
-            const e = iniciar(`Analizar documento · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}`, envGenera, 0, agente.nombre)
+            // HU de Jira (opcional): además de la ficha, casos para cada criterio de aceptación de la HU.
+            const hu = String(url.searchParams.get('hu') || '').trim().toUpperCase()
+            if (hu && !/^[A-Z][A-Z0-9]+-\d+$/.test(hu)) return responder(res, 400, { error: `«${hu}» no es una clave de Jira (ej. GOOG-486).` })
+            const e = iniciar(`Analizar ${hu ? `ficha + HU ${hu}` : 'documento'} · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --documento "${ruta}" --nombre "${nombre}"${adicional}${hu ? ` --hu ${hu}` : ''}`, envGenera, 0, agente.nombre)
             return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
         }
 
         const d = await leerCuerpo(req)
+
+        if (url.pathname === '/api/generar/hu') {
+            // Casos desde la historia de usuario de Jira (criterios de aceptación del PO). Jira solo se lee.
+            const agente = agentes().find(a => a.clave === d.agente)
+            if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
+            // Pantallas del portal (Inicio de sesión, Registro con Google, Recuperación): casos funcionales desde la HU.
+            const hu = String(d.hu || '').trim().toUpperCase()
+            if (!/^[A-Z][A-Z0-9]+-\d+$/.test(hu)) return responder(res, 400, { error: 'Escriba la clave de la HU de Jira (ej. GOOG-486).' })
+            if (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN) return responder(res, 400, { error: 'Faltan JIRA_EMAIL y/o JIRA_API_TOKEN en .env.local.' })
+            const envGenera: Record<string, string> = ['auto', 'claude', 'groq'].includes(d.quien) ? { GENERAR_PROVEEDOR: d.quien } : {}
+            const e = iniciar(`Analizar HU ${hu} · ${agente.nombre}`, `node scripts/generar-casos.mts --agente ${agente.clave} --hu ${hu}`, envGenera, 0, agente.nombre)
+            return e ? responder(res, 409, { error: e }) : responder(res, 200, resumen())
+        }
 
         if (url.pathname === '/api/bug/redactar') {
             // Analiza UNA ejecución CON ERROR contra la ficha y redacta el bug. Jira solo se lee.
@@ -757,7 +873,22 @@ const servidor = http.createServer(async (req, res) => {
                 const cuenta = (v: any) => /^[\w:-]{10,128}$/.test(String(v ?? '')) ? String(v) : ''
                 if ((d.asignado && !cuenta(d.asignado)) || (d.qa && !cuenta(d.qa))) return responder(res, 400, { error: 'La persona elegida para Asignado o QA Assignee no es válida: elíjala de la lista.' })
                 const fechaEjec = new Date(h.fecha).toLocaleString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, docx: datos.docx, caso: h.id, agente: h.agente, ejecucion: fechaEjec, asignado: cuenta(d.asignado), qa: cuenta(d.qa), fallido: d.fallido !== false })
+                // EVIDENCIA elegida en el panel: capturas sugeridas que se dejaron ({ n }) e imágenes agregadas
+                // ({ imagen: base64 JPG/PNG }), en orden. Sin la lista, van todas las sugeridas (como antes).
+                let evidencia: { n?: number, imagen?: Buffer, tipo?: string }[] | undefined
+                if (Array.isArray(d.evidencia)) {
+                    if (d.evidencia.length > 15) return responder(res, 400, { error: 'Máximo 15 imágenes de EVIDENCIA por bug.' })
+                    evidencia = []
+                    for (const e of d.evidencia) {
+                        if (Number.isInteger(e?.n) && e.n >= 0 && e.n < 50) { evidencia.push({ n: e.n }); continue }
+                        const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(e?.imagen ?? ''))
+                        if (!m) return responder(res, 400, { error: 'Una imagen agregada no es JPG ni PNG: quítela y vuelva a agregarla.' })
+                        const imagen = Buffer.from(m[2], 'base64')
+                        if (imagen.length > 10e6) return responder(res, 400, { error: 'Una imagen agregada pesa más de 10 MB.' })
+                        evidencia.push({ imagen, tipo: m[1] })
+                    }
+                }
+                const r = await crearBug({ titulo, descripcion, esperado, prioridad, subtest: datos.jira, pdf: datos.pdf, docx: datos.docx, caso: h.id, agente: h.agente, ejecucion: fechaEjec, asignado: cuenta(d.asignado), qa: cuenta(d.qa), fallido: d.fallido !== false, evidencia })
                 borradoresBug.delete(clave)
                 try {
                     fs.mkdirSync(REGISTRO, { recursive: true })
@@ -837,7 +968,7 @@ const servidor = http.createServer(async (req, res) => {
             // Crea en Jira el Test Execution de un agente que no tiene (después de la confirmación).
             const agente = agentes().find(a => a.clave === d.agente)
             if (!agente) return responder(res, 400, { error: 'Elija un agente.' })
-            if ((agente as any).tipo === 'portal') return responder(res, 400, { error: 'Inicio de sesión ya tiene su Test Execution (GOOG-434).' })
+            if ((agente as any).tipo === 'portal') return responder(res, 400, { error: `${agente.nombre} ya tiene su Test Execution (${(agente as any).te || 'del archivo de casos del portal'}).` })
             if (agente.te) return responder(res, 400, { error: `${agente.nombre} ya tiene Test Execution: ${agente.te}.` })
             const nombre = String(d.nombre || '').trim().replace(/\s+/g, ' ')
             if (nombre.length < 5 || nombre.length > 250) return responder(res, 400, { error: 'Escriba el nombre del Test Execution (5 a 250 caracteres).' })
@@ -1050,6 +1181,8 @@ const servidor = http.createServer(async (req, res) => {
                     precondicion,
                     grupoFicha: String(p.grupoFicha || ''),
                     ...(p.pendiente ? { pendiente: String(p.pendiente).slice(0, 300) } : {}),
+                    // Pantallas del portal: la acción del usuario («Cuando…») y el criterio de la HU.
+                    ...(p.portal ? { portal: true, accion: String(c.accion ?? p.accion ?? '').trim().slice(0, 400), criterioHU: String(p.criterioHU || ''), criterioTexto: String(p.criterioTexto || '').slice(0, 400) } : {}),
                     ...(editado ? { editado: true } : {}),
                     critico: !!c.critico
                 }
@@ -1084,11 +1217,13 @@ const servidor = http.createServer(async (req, res) => {
             }
             if (d.jira) despues.push(`npm run jira:evidencia -- --agente ${agente.clave}`)   // solo vista previa: se confirma aparte
             let error = ''
-            if (d.modo === 'smoke' && (agente as any).tipo === 'portal') return responder(res, 400, { error: 'Inicio de sesión no tiene smoke: use «Todos» o elija casos.' })
+            if (d.modo === 'smoke' && (agente as any).tipo === 'portal') return responder(res, 400, { error: `${agente.nombre} no tiene smoke: use «Todos» o elija casos.` })
             if (d.modo === 'smoke') {
-                const smoke = scripts().includes(`test:smoke:${agente.clave}`) ? `npm run test:smoke:${agente.clave}` : ''
-                if (!smoke) return responder(res, 400, { error: `${agente.nombre} todavía no tiene smoke (test:smoke:${agente.clave}).` })
-                error = iniciar(`Smoke · ${agente.nombre}`, smoke, env, 0, agente.nombre, despues)
+                // Smoke propio (npm run test:smoke:<agente>) o, si no tiene, el smoke automático.
+                const lista = casosSmoke(agente.clave)
+                if (!lista.casos.length) return responder(res, 400, { error: `${agente.nombre} no tiene casos para armar el smoke: importe primero sus casos de Jira.` })
+                const smoke = scripts().includes(`test:smoke:${agente.clave}`) ? `npm run test:smoke:${agente.clave}` : `node scripts/smoke.mts ${agente.clave}`
+                error = iniciar(`Smoke · ${agente.nombre}`, smoke, env, lista.casos.length, agente.nombre, despues)
             } else {
                 // Casos de Jira y pruebas de estrés (-EST-) van por separado: «Todos» son solo los de Jira.
                 const estres = d.modo === 'estres'

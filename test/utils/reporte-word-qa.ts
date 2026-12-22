@@ -318,8 +318,11 @@ class ReporteWordQA implements Reporter {
                 const c = f.capturas.get(t.captura)
                 if (!c) return
                 alguna = true
-                if (r.turnos.length > 1) hijos.push(p(`Turno ${i + 1} · ${horaCorta(c.hora)}`, { color: '595959' }))
-                hijos.push(imagen(c, `${r.id} turno ${i + 1}`))
+                const partes = [c, ...(t.capturasExtra ?? []).map(n => f.capturas.get(n)).filter(Boolean) as typeof c[]]
+                partes.forEach((cp, k) => {
+                    if (r.turnos.length > 1 || partes.length > 1) hijos.push(p([r.turnos.length > 1 ? `Turno ${i + 1}` : '', partes.length > 1 ? `captura ${k + 1} de ${partes.length}` : '', horaCorta(cp.hora)].filter(Boolean).join(' · '), { color: '595959' }))
+                    hijos.push(imagen(cp, `${r.id} turno ${i + 1}${k ? ` parte ${k + 1}` : ''}`))
+                })
             })
             if (!alguna) {
                 const inicial = r.capturaInicial && f.capturas.get(r.capturaInicial)
@@ -571,17 +574,20 @@ export function bloquesPlantilla(filas: (Ejecucion & { previo?: any })[], datos:
 
         // Capturas de todas las repeticiones, en el mismo orden que las conversaciones.
         b.push({ tipo: 'titulo2', texto: 'Evidencia' })
-        b.push({ tipo: 'parrafo', texto: funcional ? 'Una captura de la pantalla al terminar cada paso.' : 'La captura muestra la parte visible de la ventana al recibir cada respuesta; el texto completo de cada respuesta está en «Conversación completa».', color: '7F7F7F', tam: 9 })
+        b.push({ tipo: 'parrafo', texto: funcional ? 'Una captura de la pantalla al terminar cada paso.' : 'Captura de toda la pantalla al recibir cada respuesta (con la dirección del portal y la fecha y hora de Windows); si la respuesta no cabe, se desplaza el chat y se toman más capturas hasta mostrarla completa. El texto de cada respuesta también está en «Conversación completa».', color: '7F7F7F', tam: 9 })
         let alguna = false
         for (const rep of reps) {
             rep.turnos.forEach((t, i) => {
                 const c = f.capturas.get(t.captura)
                 if (!c) return
                 alguna = true
-                const etiqueta = [reps.length > 1 ? `Repetición ${rep.numero} (${rep.estado})` : '', rep.turnos.length > 1 ? (funcional ? `paso ${i + 1}: ${t.mensaje}` : `turno ${i + 1}`) : '', horaCorta(c.hora)].filter(Boolean).join(' · ')
-                b.push({ tipo: 'parrafo', texto: etiqueta, color: '7F7F7F', tam: 10 })
-                const { ancho, alto } = tamañoJpg(c.datos)
-                b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} repeticion ${rep.numero} turno ${i + 1}` })
+                const partes = [c, ...(t.capturasExtra ?? []).map(n => f.capturas.get(n)).filter(Boolean) as typeof c[]]
+                partes.forEach((cp, k) => {
+                    const etiqueta = [reps.length > 1 ? `Repetición ${rep.numero} (${rep.estado})` : '', rep.turnos.length > 1 ? (funcional ? `paso ${i + 1}: ${t.mensaje}` : `turno ${i + 1}`) : '', partes.length > 1 ? `captura ${k + 1} de ${partes.length}` : '', horaCorta(cp.hora)].filter(Boolean).join(' · ')
+                    b.push({ tipo: 'parrafo', texto: etiqueta, color: '7F7F7F', tam: 10 })
+                    const { ancho, alto } = tamañoJpg(cp.datos)
+                    b.push({ tipo: 'imagen', datos: cp.datos, ancho, alto, nombre: `${r.id} repeticion ${rep.numero} turno ${i + 1}${k ? ` parte ${k + 1}` : ''}` })
+                })
             })
         }
         if (!alguna) b.push({ tipo: 'parrafo', texto: '(sin captura)', cursiva: true })

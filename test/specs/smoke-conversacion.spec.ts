@@ -3,7 +3,7 @@ import { CASOS_SMOKE_CONVERSACION } from '../Casos de prueba/casos-smoke/casos-s
 import { CasoDePrueba, ResultadoCaso, Turno, TurnoEjecutado, esEstricto } from '../Casos de prueba/tipos'
 import { ChatAgentePage, enlacesDe } from '../pageobjects/chat-agente.page'
 import { NOTA_MINIMA, OpcionesJuez, calificarConversacion } from '../utils/juez'
-import { ERROR_PORTAL, capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
+import { ERROR_PORTAL, capturar, capturarRespuesta, hoy, mensajeDe, revisar } from '../utils/reglas'
 import { PERFILES, RUBRICA_SIMULADA, siguienteMensaje } from '../utils/usuario-simulado'
 
 // SMOKE DE CONVERSACIÓN CONTINUA · Cree su SAS
@@ -69,10 +69,10 @@ async function enviar(chat: ChatAgentePage, page: Page, testInfo: TestInfo, turn
     }
     const { texto, arbol } = await chat.leerUltimaRespuesta()
     const verificaciones = revisar(turno, texto, arbol)
-    const c = await capturar(page, testInfo, captura)
+    const { captura: c, capturasExtra } = await capturarRespuesta(chat, page, testInfo, captura)
     console.log(`  🤖 Agente (${segundos} s): ${texto.split('\n')[0].slice(0, 120)}…`)
     for (const v of verificaciones) console.log(`     ${v.ok ? '✅' : '❌'} ${v.regla}`)
-    return { t: { mensaje: turno.mensaje, respuesta: texto, segundos, captura: c, verificaciones, enlaces: enlacesDe(arbol, texto) } }
+    return { t: { mensaje: turno.mensaje, respuesta: texto, segundos, captura: c, ...(capturasExtra.length ? { capturasExtra } : {}), verificaciones, enlaces: enlacesDe(arbol, texto) } }
 }
 
 // Reglas → juez → estado. Devuelve el resultado ya decidido.

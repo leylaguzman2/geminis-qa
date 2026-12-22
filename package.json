@@ -11,6 +11,8 @@
     "explorar": "playwright test --project=agentes --grep \"@explorar\"",
     "test": "playwright test --project=agentes --grep @casos",
     "login": "playwright test --project=agentes --grep \"PORTAL-LOGIN-\"",
+    "google": "playwright test --project=agentes --grep \"PORTAL-GOOGLE-\"",
+    "recuperacion": "playwright test --project=agentes --grep \"PORTAL-RECUP-\"",
     "test:smoke": "node scripts/smoke.mts",
     "test:smoke:sas": "node scripts/smoke.mts sas",
     "test:smoke:finanzas": "node scripts/smoke.mts finanzas",
@@ -20,6 +22,7 @@
     "report": "playwright show-report",
     "manual": "node scripts/generar-manual.mts",
     "panel": "node scripts/panel/servidor.mts",
+    "captura:probar": "node scripts/probar-captura.mts",
     "fuentes": "node scripts/fuentes-web.mts",
     "ficha-juez": "node scripts/ficha-juez.mts",
     "casos": "node scripts/elegir-casos.mts",
@@ -52,5 +55,8 @@
     "dotenv": "^18.0.9",
     "groq-sdk": "^1.6.0",
     "unpdf": "^2.2.3"
+  },
+  "optionalDependencies": {
+    "node-screenshots": "0.2.9"
   }
 }

@@ -46,7 +46,15 @@ const JIRA_EMAIL = process.env.JIRA_EMAIL || ''
 const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN || ''
 const CARPETA = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
 
-const PREFIJOS: Record<string, string> = { sas: 'SAS-', finanzas: 'FIN-', nextgen: 'NG-', dui: 'DUI-', consumidor: 'DEF-', opiniones: 'OPI-', login: 'PORTAL-LOGIN-' }
+const PREFIJOS: Record<string, string> = { sas: 'SAS-', finanzas: 'FIN-', nextgen: 'NG-', dui: 'DUI-', consumidor: 'DEF-', opiniones: 'OPI-', login: 'PORTAL-LOGIN-', google: 'PORTAL-GOOGLE-', recuperacion: 'PORTAL-RECUP-' }
+// Módulos del portal (test/Casos de prueba/casos-portal/casos-*.json) que traigan su prefijo.
+try {
+    const carpeta = path.resolve('test/Casos de prueba/casos-portal')
+    for (const f of fs.readdirSync(carpeta).filter(f => /^casos-.+\.json$/.test(f))) {
+        const m = JSON.parse(fs.readFileSync(path.join(carpeta, f), 'utf8'))
+        if (m?.clave && m?.prefijo && !PREFIJOS[m.clave]) PREFIJOS[m.clave] = `${String(m.prefijo).toUpperCase()}-`
+    }
+} catch { /* sin módulos del portal */ }
 // Agentes agregados desde el panel («Agregar agente»): su prefijo está en agentes-extra.json.
 try {
     for (const a of JSON.parse(fs.readFileSync(path.resolve('agentes-extra.json'), 'utf8')) as any[])

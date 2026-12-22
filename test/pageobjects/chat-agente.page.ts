@@ -10,6 +10,44 @@ export class ChatAgentePage {
     // Cuántos encabezados de respuesta había antes del último mensaje enviado: la respuesta de
     // ese mensaje empieza en el encabezado siguiente (puede venir en más de un bloque).
     private inicioRespuesta = -1
+    // Alto del chat (scroll) antes de enviar el último mensaje: ahí empieza lo nuevo (mensaje + respuesta).
+    private alturaAntes = 0
+
+    // Área del chat que se desplaza. El portal usa shadow DOM, así que se busca recorriendo también
+    // los shadowRoot: es el elemento desplazable más grande. Si se da «ir», se desplaza a esa posición.
+    async desplazamiento(ir?: number): Promise<{ top: number, alto: number, total: number, propio: boolean }> {
+        return this.page.evaluate((ir) => {
+            const todos: Element[] = []
+            const visitar = (raiz: Document | ShadowRoot) => { for (const el of Array.from(raiz.querySelectorAll('*'))) { todos.push(el); if ((el as any).shadowRoot) visitar((el as any).shadowRoot) } }
+            visitar(document)
+            let mejor: Element | null = null, area = 0
+            for (const el of todos) {
+                const cs = getComputedStyle(el)
+                if (!/(auto|scroll)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 20) continue
+                const a = el.clientWidth * el.clientHeight
+                if (a > area) { area = a; mejor = el }
+            }
+            const el = (mejor ?? document.scrollingElement ?? document.documentElement) as HTMLElement
+            if (typeof ir === 'number') el.scrollTop = ir
+            return { top: el.scrollTop, alto: el.clientHeight, total: el.scrollHeight, propio: !!mejor }
+        }, ir ?? null).catch(() => ({ top: 0, alto: 0, total: 0, propio: false }))
+    }
+
+    // Posiciones de desplazamiento para ver TODA la última respuesta, de arriba hacia abajo: empieza un
+    // poco antes del mensaje enviado y avanza el 80 % de la pantalla cada vez (hasta 8 capturas).
+    async posicionesRespuesta(): Promise<number[]> {
+        const d = await this.desplazamiento()
+        if (!d.alto || d.total <= d.alto + 20) return [d.top]
+        const fondo = d.total - d.alto
+        const inicio = Math.min(fondo, Math.max(0, (d.propio ? this.alturaAntes : 0) - 80))
+        const paso = Math.max(200, Math.round(d.alto * 0.8))
+        const lista: number[] = []
+        for (let p = inicio; lista.length < 8; p += paso) {
+            lista.push(Math.min(p, fondo))
+            if (p >= fondo) break
+        }
+        return lista
+    }
 
     // El campo "Preguntar a <agente>" no es un textbox: es un editor ProseMirror
     // dentro del shadow DOM de <ucs-search-bar> (los locators lo atraviesan).
@@ -55,6 +93,8 @@ export class ChatAgentePage {
     async preguntar(mensaje: string): Promise<number> {
         const respuestasAntes = await this.encabezadosRespuesta.count()
         this.inicioRespuesta = respuestasAntes
+        const antes = await this.desplazamiento()
+        this.alturaAntes = antes.propio ? antes.total : 0
         const inicio = Date.now()
 
         // Por si la bienvenida aparece tarde: revisión rápida antes de escribir.

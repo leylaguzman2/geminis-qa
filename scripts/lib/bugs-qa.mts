@@ -115,8 +115,8 @@ export async function datosEjecucion(opciones: { resultados: string, raiz: strin
 }
 
 // ---------- EVIDENCIA: capturas de la ejecución ----------
-// Se toman del Word del reporte (las imágenes se llaman «<ID> repeticion N turno M»): las de la
-// Repetición 1, hasta 5 (si hay más, las últimas 5, que es donde suele estar el error).
+// Se toman del Word del reporte (las imágenes se llaman «<ID> repeticion N turno M [parte K]»): las de la
+// Repetición 1, hasta 8 (si hay más, las últimas 8, que es donde suele estar el error).
 export async function capturasEjecucion(docx: string, id: string): Promise<{ nombre: string, etiqueta: string, datos: Buffer }[]> {
     if (!docx || !fs.existsSync(docx)) return []
     try {
@@ -126,16 +126,16 @@ export async function capturasEjecucion(docx: string, id: string): Promise<{ nom
         const doc = String(await zip.file('word/document.xml')?.async('string') ?? '')
         const destino = new Map([...rels.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)].map(m => [m[1], m[2]]))
         const todas = [...doc.matchAll(/<wp:docPr [^>]*name="([^"]*)"[\s\S]*?r:embed="([^"]+)"/g)].map(m => ({ nombre: m[1], rid: m[2] }))
-        const lista = todas.filter(x => new RegExp(`repeticion 1 turno \\d+$`).test(x.nombre))
-        const elegidas = (lista.length ? lista : todas.slice(0, 1)).slice(-5)
+        const lista = todas.filter(x => new RegExp(`repeticion 1 turno \\d+( parte \\d+)?$`).test(x.nombre))
+        const elegidas = (lista.length ? lista : todas.slice(0, 1)).slice(-8)
         const salida: { nombre: string, etiqueta: string, datos: Buffer }[] = []
         for (const [i, x] of elegidas.entries()) {
             const t = destino.get(x.rid)
             if (!t || !/\.jpe?g$/i.test(t)) continue
             const datos: Buffer = await zip.file(`word/${t.replace(/^\/?word\//, '').replace(/^\//, '')}`)?.async('nodebuffer')
             if (!datos) continue
-            const turno = x.nombre.match(/turno (\d+)$/)?.[1]
-            salida.push({ nombre: `EVIDENCIA-${id}-${i + 1}.jpg`, etiqueta: turno ? `EVIDENCIA · turno ${turno}` : 'EVIDENCIA', datos })
+            const turno = x.nombre.match(/turno (\d+)/)?.[1], parte = x.nombre.match(/parte (\d+)$/)?.[1]
+            salida.push({ nombre: `EVIDENCIA-${id}-${i + 1}.jpg`, etiqueta: turno ? `EVIDENCIA · turno ${turno}${parte ? ` (parte ${parte})` : ''}` : 'EVIDENCIA', datos })
         }
         return salida
     } catch { return [] }
@@ -429,14 +429,22 @@ async function personaAsignable(accountId: string) {
     return { accountId: u.accountId, nombre: u.displayName ?? '' }
 }
 
-export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, docx?: string, caso: string, agente?: string, ejecucion?: string, asignado?: string, qa?: string, fallido?: boolean }) {
+export async function crearBug(o: { titulo: string, descripcion: string, esperado: string, prioridad: string, subtest: string, pdf: string, docx?: string, caso: string, agente?: string, ejecucion?: string, asignado?: string, qa?: string, fallido?: boolean, evidencia?: { n?: number, imagen?: Buffer, tipo?: string }[] }) {
     const c = configBug()
     const m = await metadatos()
     const avisos: string[] = []
     // Asignado y QA Assignee: los que eligió la persona en el panel o, si no eligió, quien crea el bug.
     const asignado = o.asignado && o.asignado !== m.yo ? await personaAsignable(o.asignado) : { accountId: m.yo, nombre: m.yoNombre }
     const qaPersona = o.qa && o.qa !== m.yo ? await personaAsignable(o.qa) : { accountId: m.yo, nombre: m.yoNombre }
-    const capturas = await capturasEjecucion(o.docx ?? '', o.caso)
+    const sugeridas = await capturasEjecucion(o.docx ?? '', o.caso)
+    // EVIDENCIA elegida en el panel (capturas sugeridas que se dejaron + imágenes agregadas, en orden);
+    // sin elección, todas las sugeridas. Se numeran de nuevo: EVIDENCIA-<caso>-1, -2…
+    let agregadas = 0
+    const capturas = (o.evidencia ?? sugeridas.map((_, n) => ({ n } as { n?: number, imagen?: Buffer, tipo?: string })))
+        .map(e => e.imagen ? { etiqueta: `EVIDENCIA · imagen agregada ${++agregadas}`, datos: e.imagen, tipo: e.tipo || 'image/jpeg' }
+            : sugeridas[e.n ?? -1] ? { etiqueta: sugeridas[e.n!].etiqueta, datos: sugeridas[e.n!].datos, tipo: 'image/jpeg' } : null)
+        .filter((x): x is { etiqueta: string, datos: Buffer, tipo: string } => !!x)
+        .map((x, i) => ({ ...x, nombre: `EVIDENCIA-${o.caso}-${i + 1}.${x.tipo === 'image/png' ? 'png' : 'jpg'}` }))
     const pdfNombre = o.pdf && fs.existsSync(o.pdf) ? path.basename(o.pdf) : ''
     // Descripción en formato wiki de Jira (API v2): pasos, resultado actual, resultado esperado y EVIDENCIA.
     const descripcionWiki = (conImagenes: boolean) => [
@@ -495,10 +503,10 @@ export async function crearBug(o: { titulo: string, descripcion: string, esperad
     }
     let subidas = 0
     for (const x of capturas) {
-        try { await adjuntar(x.nombre, x.datos, 'image/jpeg'); subidas++ }
+        try { await adjuntar(x.nombre, x.datos, x.tipo); subidas++ }
         catch (e: any) { avisos.push(`No se pudo adjuntar ${x.nombre} (${e.message}).`) }
     }
-    if (!capturas.length) avisos.push('No se encontraron capturas de esta ejecución: el bug va sin imágenes de EVIDENCIA.')
+    if (!capturas.length) avisos.push(o.evidencia ? 'Se quitaron todas las imágenes de EVIDENCIA: el bug va sin imágenes.' : 'No se encontraron capturas de esta ejecución: el bug va sin imágenes de EVIDENCIA.')
     if (pdfNombre) {
         try { await adjuntar(pdfNombre, fs.readFileSync(o.pdf), 'application/pdf') }
         catch (e: any) { avisos.push(`No se pudo adjuntar el PDF (${e.message}): adjúntelo a mano.`) }

@@ -553,7 +553,7 @@ export async function documentoWord({ resultado: r, fecha, capturas }: Ejecucion
         t.respuesta.split('\n').forEach(l => hijos.push(p(l)))
         t.verificaciones.forEach(v => hijos.push(new Paragraph({ bullet: { level: 0 }, children: [
             new TextRun({ text: `${v.ok ? '✅' : '❌'} ${v.regla}`, color: v.ok ? COLOR['PASADO'] : COLOR['CON ERROR'] })] })))
-        if (capturas.has(t.captura)) hijos.push(imagenWord(capturas.get(t.captura)!))
+        for (const nombre of [t.captura, ...(t.capturasExtra ?? [])]) if (capturas.has(nombre)) hijos.push(imagenWord(capturas.get(nombre)!))
     })
 
     const documento = new Document({

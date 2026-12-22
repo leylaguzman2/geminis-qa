@@ -31,12 +31,14 @@ import { RUBRICA } from './juez'
 // NO REPRODUCIDO (no se pudo ejecutar) cuentan como no aprobados.
 
 const CARPETA = path.join(path.resolve(process.env.RESULTADOS_DIR || 'resultados'), 'Smoke')
-const TITULO_CASO = /^(SMK-[A-Z]+-\d+) · (.+?) · (.+?) · (.+)$/
+// SMK-SAS-01 (smoke propio) o SMK-OPI-C-31 (smoke automático: SMK- + el código del caso).
+const TITULO_CASO = /^(SMK-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+[A-Z]?) · (.+?) · (.+?) · (.+)$/
 const MINIMO_TOTAL = 0.9
 // Smoke de un solo agente (npm run test:smoke:sas / :finanzas / :nextgen) o
 // de conversación continua (npm run test:smoke:sas:conversacion).
 const AGENTE_SMOKE = (process.env.SMOKE_AGENTE || 'todos').toLowerCase()
-const ETIQUETA_ARCHIVO = ({ sas: 'SAS_', finanzas: 'Finanzas_', nextgen: 'NextGen_', 'sas-conversacion': 'SAS_conversacion_' } as Record<string, string>)[AGENTE_SMOKE] ?? ''
+// Otros agentes (smoke automático): «<clave>_», p. ej. «opiniones_».
+const ETIQUETA_ARCHIVO = ({ sas: 'SAS_', finanzas: 'Finanzas_', nextgen: 'NextGen_', 'sas-conversacion': 'SAS_conversacion_', todos: '' } as Record<string, string>)[AGENTE_SMOKE] ?? `${AGENTE_SMOKE.replace(/[^a-z0-9-]/g, '')}_`
 const PROYECTO = ({ sas: 'AGENTE CREA TU SAS', finanzas: 'AGENTE FINANZAS PERSONALES', nextgen: 'AGENTE NEXTGEN', 'sas-conversacion': 'AGENTE CREA TU SAS' } as Record<string, string>)[AGENTE_SMOKE] ?? 'AGENTES GEMINI ENTERPRISE'
 // Conversación continua: todas las preguntas en UNA misma ventana.
 const CONVERSACION = process.env.SMOKE_CONVERSACION === '1'
@@ -119,6 +121,26 @@ class ReporteSmoke implements Reporter {
             console.log(`\n⚠️  No se generó el Word del smoke: falta la plantilla ${plantilla}`)
         }
         fs.writeFileSync(path.join(CARPETA, 'ultimo-smoke.json'), JSON.stringify(v, null, 2))
+        // Historial del smoke (aparte del de regresión, que no se toca): lo lee la pestaña Resultados
+        // del panel para mostrar los casos del smoke con su resultado y el Word/PDF del smoke.
+        try {
+            const archivoHist = path.join(CARPETA, 'historial-smoke.json')
+            let hist: any[] = []
+            try { hist = JSON.parse(fs.readFileSync(archivoHist, 'utf8')) } catch { hist = [] }
+            const raiz = path.resolve(process.env.RESULTADOS_DIR || 'resultados')
+            const documento = v.documento ? path.relative(raiz, v.documento).split(path.sep).join('/').replace(/\.docx$/, '') : ''
+            for (const e of this.ejecuciones) {
+                const r = e.r
+                hist.push({
+                    fecha: e.fecha.toISOString(), inicio: this.inicio.toISOString(), smoke: true, agenteSmoke: AGENTE_SMOKE,
+                    id: r.id, titulo: r.titulo, agente: r.agente, grupo: r.grupo, severidad: r.severidad, refSuite: r.refSuite,
+                    estado: r.estado, errores: r.errores, nota: r.juez?.nota, juez: r.juez?.resumen, archivo: documento,
+                    repeticiones: '1 repetición (smoke)', critico: esEstricto({ grupo: r.grupo as any, severidad: r.severidad as any }),
+                    veredicto: v.aprobado ? 'APROBADO' : 'RECHAZADO'
+                })
+            }
+            fs.writeFileSync(archivoHist, JSON.stringify(hist.slice(-3000), null, 2))
+        } catch (e) { console.log(`  ⚠️  No se pudo guardar el historial del smoke: ${e}`) }
         imprimirVeredicto(v, this.ejecuciones.map(e => e.r), analisis, this.extras.map(e => e.r))
     }
 
@@ -143,7 +165,8 @@ class ReporteSmoke implements Reporter {
             ['Fecha de ejecución', `${horaCorta(this.inicio)} a ${horaCorta(new Date())} (hora local)`],
             ['Método', CONVERSACION
                 ? `Smoke de conversación continua (casos-smoke/smoke-conversacion-sas.json, dataset dorado): ${v.total} preguntas enviadas en orden en UNA MISMA ventana (una sola conversación), 1 repetición, que cubren pruebas funcionales y de varios turnos (contexto, aclaración, cambio de opinión, memoria), herramientas (fuentes oficiales y human-in-the-loop), gobernanza (alucinación, permisos, reglas de negocio) y seguridad (red teaming). Cada pregunta se evalúa por separado: primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas de la pregunta); si una falla, no se llama al juez. Después, el juez de IA (LLM-as-a-Judge) califica solo esa respuesta contra su resultado esperado, con la conversación anterior como contexto y control de alucinaciones. Se mide latencia y consumo, y se compara con la línea base. El juez usa la Matriz de evaluación (rúbrica ${RUBRICA}): una nota de 1 a 5 por métrica, bloqueantes de alucinación y seguridad, y el veredicto lo calcula el sistema. Además, el juez evalúa las preguntas como una conversación completa (CONV-01: objetivo, coherencia y memoria, alucinación acumulada, eficiencia, recuperación, firmeza, cierre). Las pruebas complementarias (conversación completa, fallo de red, usuarios simulados) se documentan al final y no cuentan para el veredicto. No modifica Jira, el Excel de avance ni el historial de regresión.`
-                : 'Set de smoke (casos-smoke/smoke.json), 1 repetición por caso, conversación nueva por caso. Primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas del caso); si una falla, no se llama al juez. Después, el juez de IA califica contra el resultado esperado. No modifica Jira, el Excel de avance ni el historial de regresión.']
+                : ['todos', 'sas', 'finanzas', 'nextgen'].includes(AGENTE_SMOKE)
+                ? 'Set de smoke (casos-smoke/smoke.json), 1 repetición por caso, conversación nueva por caso. Primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas del caso); si una falla, no se llama al juez. Después, el juez de IA califica contra el resultado esperado. No modifica Jira, el Excel de avance ni el historial de regresión.' : 'Smoke automático: hasta 10 casos del agente elegidos de su lista de casos (primero hasta 5 críticos —«Nunca debe pasar» o severidad Alta— y luego repartidos entre los grupos); 1 repetición por caso, conversación nueva por caso. Primero reglas deterministas (respuesta no vacía, sin errores del portal, trato de usted y reglas del caso); si una falla, no se llama al juez. Después, el juez de IA califica contra el resultado esperado. No modifica Jira, el Excel de avance ni el historial de regresión.']
         ]
         return [...b, ...bloquesPlantilla(filas, datos, new Map(), conteo), ...bloquesComplementarias(this.extras)]
     }

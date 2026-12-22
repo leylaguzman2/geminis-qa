@@ -78,6 +78,30 @@ export class LoginPortal {
         return new URL(this.page.url()).hostname === HOST_APP
     }
 
+    // ---------- registro con Google (GOOG-407) ----------
+    // «Continuar con Google»: en la pantalla de entrada o en el formulario de Keycloak (#social-google).
+    get botonGoogle(): Locator {
+        return this.page.getByRole('button', { name: /Continuar con Google/i }).or(this.page.getByRole('link', { name: /Continuar con Google/i })).or(this.page.locator('#social-google')).first()
+    }
+
+    // ---------- recuperación de contraseña (GOOG-408) ----------
+    get enlaceOlvido(): Locator {
+        return this.page.getByRole('link', { name: /Olvid[óo] su contraseña/i }).or(this.page.locator('#kc-form-login a[href*="reset-credentials"], a[href*="reset-credentials"]')).first()
+    }
+    get formularioRecuperacion(): Locator { return this.page.locator('#kc-reset-password-form, form[action*="reset-credentials"]').first() }
+    get correoRecuperacion(): Locator { return this.formularioRecuperacion.locator('#username, input[name="username"], input[type="email"]').first() }
+    get botonEnviarRecuperacion(): Locator { return this.formularioRecuperacion.locator('input[type="submit"], button[type="submit"]').first() }
+    get botonReenviar(): Locator {
+        return this.page.getByRole('button', { name: /Reenviar correo/i }).or(this.page.getByRole('link', { name: /Reenviar correo/i })).first()
+    }
+
+    // Llega a la pantalla para pedir el enlace de recuperación (desde el formulario de Keycloak).
+    async irARecuperacion() {
+        await this.irAlFormulario()
+        await this.enlaceOlvido.click({ timeout: 15_000 })
+        await this.formularioRecuperacion.waitFor({ state: 'visible', timeout: 30_000 })
+    }
+
     // Intenta volver al inicio de la plataforma por URL directa.
     async volverAlInicioDirecto() {
         await this.page.goto(URL_AGENTES).catch(() => {})

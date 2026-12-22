@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Geminis QA · Panel de ejecución</title>
+<title>Geminis QA / Agentes MINEC</title>
 <style>
   :root { --azul: #16244A; --acento: #2453B8; --borde: #E2E6EE; --borde2: #CBD2DE; --gris: #4B5565; --texto: #1D2433; --fondo: #F3F5F9;
           --ok-bg: #E3F4EA; --ok: #17663F; --mal-bg: #FDE8E7; --mal: #B42318; --av-bg: #FDF0DC; --av: #9A4A00; }
@@ -48,6 +48,8 @@
   td.nw { white-space: nowrap; } td.corto { max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* En la propuesta de «Generar casos» hay 9 columnas: más angostas para que se vean los botones de cada fila. */
   #g-propuesta td.corto { max-width: 240px; }
+  /* Resultados: Repeticiones con ancho fijo, para que un texto largo no abra espacio vacío en la tabla. */
+  #filas-resultados td.rep { max-width: 210px; }
   tr.sel { background: #F5F8FE; }
   .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #EEF0F4; color: var(--gris); }
   .chip.PASADO { background: var(--ok-bg); color: var(--ok); } .chip.CON-ERROR { background: var(--mal-bg); color: var(--mal); }
@@ -85,7 +87,7 @@
   #filas-casos td { vertical-align: top; }
   .gj-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 900px) { .gj-editor { grid-template-columns: 1fr; } }
   .gj-editor textarea { width: 100%; min-height: 70px; font: inherit; padding: 8px; border: 1px solid var(--borde); border-radius: 8px; box-sizing: border-box; }
-  .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; }
+  .chip.FICHA { background: var(--ok-bg); color: var(--ok); } .chip.ADICIONAL { background: #F1ECFB; color: #5B3B99; } .chip.HU { background: #FEF3E2; color: #9A5B00; }
   .zona { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; border: 1.5px dashed #9AA8C7; border-radius: 8px; background: #FAFBFD; cursor: pointer; }
   .zona input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .editor { border: 1px solid var(--acento); border-radius: 10px; padding: 16px; background: #F5F8FE; display: flex; flex-direction: column; gap: 12px; }
@@ -101,18 +103,45 @@
   .bug-captura { width:260px; border:1px solid #D7DEE9; border-radius:8px; overflow:hidden; background:#fff; font-size:12px; }
   .bug-captura img { width:100%; display:block; cursor:zoom-in; }
   .bug-captura div { padding:5px 8px; font-weight:600; color:#1B365D; }
+  .bug-captura { position:relative; }
+  .bug-captura .quitar { position:absolute; top:6px; right:6px; width:26px; height:26px; border-radius:50%; border:0; background:rgba(17,24,39,.75); color:#fff; font-size:14px; line-height:26px; padding:0; cursor:pointer; }
+  .bug-captura .quitar:hover { background:#B91C1C; }
+  .bug-captura.agregada div { color:#9A3412; }
+
+  /* Dashboard */
+  .dash { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 26px 30px; display: flex; flex-direction: column; gap: 22px; }
+  .dash h3 { margin: 0; font-size: 24px; font-weight: 700; color: #1F2937; }
+  .dash .dsub { color: #6B7280; font-size: 14px; margin-top: 6px; }
+  .kpis { display: grid; gap: 12px; grid-template-columns: repeat(6, minmax(110px, 1fr)); }
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+  .kpi { border: 1px solid var(--borde); border-left: 6px solid var(--c); border-radius: 8px; padding: 16px 10px 14px; text-align: center; background: #fff; }
+  .kpi b { display: block; font-size: 34px; line-height: 1.1; color: var(--c); font-weight: 700; }
+  .kpi span { display: block; margin-top: 10px; color: #4B5563; font-size: 13px; }
+  .dash-cuerpo { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .dash-dona { flex: 0 1 300px; text-align: center; }
+  .dash-dona h4, .dash-res h4 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: #1F2937; }
+  .dash-res { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .barra-res { display: flex; height: 54px; border-radius: 4px; overflow: hidden; background: #E5E7EB; }
+  .barra-res div { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; min-width: 3px; }
+  .leyenda-res { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: #374151; margin-top: -4px; }
+  .leyenda-res span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .leyenda-res i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .dash-lista { font-size: 13px; line-height: 1.7; }
+  .dash-lista a { color: inherit; text-decoration: none; } .dash-lista a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <header>
-  <div class="marca"><b>Geminis QA</b><span>Panel de ejecución · Agentes MINEC</span></div>
+  <div class="marca"><b>Geminis QA</b><span>/ Agentes MINEC</span></div>
   <nav aria-label="Secciones" id="pestanas">
-    <button type="button" data-tab="ejecutar" aria-selected="true">Ejecutar</button>
+    <button type="button" data-tab="dashboard" aria-selected="false">Dashboard</button>
     <button type="button" data-tab="generar" aria-selected="false">Generar casos</button>
+    <button type="button" data-tab="ejecutar" aria-selected="true">Ejecutar</button>
     <button type="button" data-tab="curso" aria-selected="false">En curso</button>
-    <button type="button" data-tab="consola" aria-selected="false">Consola</button>
+    <!-- Consola e Historial siguen en el panel pero ocultos en el menú (21 dic 2026). Para mostrarlos, quite «hidden». -->
+    <button type="button" data-tab="consola" aria-selected="false" hidden>Consola</button>
     <button type="button" data-tab="resultados" aria-selected="false">Resultados</button>
-    <button type="button" data-tab="historial" aria-selected="false">Historial</button>
+    <button type="button" data-tab="historial" aria-selected="false" hidden>Historial</button>
     <button type="button" data-tab="revision" aria-selected="false">Revisión de QA</button>
   </nav>
   <div class="usuario"><span class="punto" aria-hidden="true"></span><span id="usuario">—</span></div>
@@ -152,7 +181,7 @@
           <button type="button" class="opcion" data-modo="todos"><b>Todos</b><span id="desc-todos">Todos los casos del agente</span></button>
           <button type="button" class="opcion" data-modo="smoke"><b>Smoke</b><span>Preguntas clave del agente</span></button>
           <button type="button" class="opcion" data-modo="estres"><b>Pruebas de estrés</b><span id="desc-estres">Pruebas de estrés del agente</span></button>
-          <button type="button" class="opcion" data-modo="bugs"><b>Re-test de bugs</b><span>Casos con bugs listos para QA</span></button>
+          <button type="button" class="opcion" data-modo="bugs"><b>Re-test de bugs</b><span>Casos con bugs listos para QA o en pruebas QA</span></button>
         </div>
         <div id="bloques" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center" hidden></div>
       </div>
@@ -160,6 +189,11 @@
       <div class="tarjeta" id="tarjeta-smoke" hidden>
         <h2>3. Smoke test · <span id="smoke-agente"></span></h2>
         <span class="sub">Ejecuta el smoke del agente: sus casos clave con una repetición, con criterios de salida (100 % de los críticos y al menos 90 % del total).</span>
+        <span class="sub" id="smoke-origen"></span>
+        <div class="tabla"><table>
+          <thead><tr><th>Caso</th><th>Mensaje / tema</th><th>Grupo</th><th>Severidad</th><th>Crítico</th></tr></thead>
+          <tbody id="smoke-lista"><tr><td colspan="5" class="sub">Cargando…</td></tr></tbody>
+        </table></div>
       </div>
 
       <div class="tarjeta" id="tarjeta-bugs" hidden>
@@ -190,7 +224,7 @@
           <label class="campo">Buscar<input type="search" id="buscar" placeholder="Código, GOOG o texto" style="min-width:220px"></label>
           <label class="campo">Grupo<select id="filtro-grupo"><option value="">Todos los grupos</option></select></label>
           <label class="campo">Último resultado<select id="filtro-estado"><option value="">Todos</option><option value="PASADO">Pasa</option><option value="CON ERROR">Con error</option><option value="NO EVALUADO">No evaluado</option><option value="NO REPRODUCIDO">No reproducido</option><option value="-">Sin ejecutar</option></select></label>
-          <label class="campo">Bug en Jira<select id="filtro-bug"><option value="">Todos</option><option value="*">Con bug</option><option value="LISTA PARA QA">Lista para QA</option><option value="RECHAZADO QA">Rechazado QA</option><option value="EN CURSO">En curso</option><option value="POR HACER">Por hacer</option><option value="FINALIZADA">Finalizada</option><option value="-">Sin bug</option></select></label>
+          <label class="campo">Bug en Jira<select id="filtro-bug"><option value="">Todos</option><option value="*">Con bug</option><option value="LISTA PARA QA">Lista para QA</option><option value="EN PRUEBAS QA">En pruebas QA</option><option value="RECHAZADO QA">Rechazado QA</option><option value="EN CURSO">En curso</option><option value="POR HACER">Por hacer</option><option value="FINALIZADA">Finalizada</option><option value="-">Sin bug</option></select></label>
           <button type="button" class="btn" id="sel-visibles">Marcar los filtrados</button>
           <button type="button" class="btn" id="sel-ninguno">Ninguno</button>
           <button type="button" class="btn" id="refrescar" title="Volver a leer la lista de casos">Actualizar lista</button>
@@ -208,7 +242,7 @@
 
     <aside class="col-lateral tarjeta">
       <h2>4. Opciones de la ejecución</h2>
-      <div class="aviso info" id="nota-portal" hidden>Inicio de sesión es una prueba de pantalla: no usa el juez ni repeticiones (cada caso se ejecuta una vez). Usa la cuenta de <b>GOOGLE_EMAIL</b> de .env.local; LOGIN-09 a LOGIN-13 son manuales para no bloquearla.</div>
+      <div class="aviso info" id="nota-portal" hidden>Las pruebas del portal (Inicio de sesión, Registro con Google, Recuperación de contraseña) son de pantalla: no usan el juez ni repeticiones (cada caso se ejecuta una vez). Usan la cuenta de <b>GOOGLE_EMAIL</b> de .env.local. Los casos que necesitan cuentas de Google de prueba, enlaces del correo o bloquear una cuenta se hacen a mano (quedan «No evaluado»). RECUP-02 envía 1 correo de recuperación a su cuenta.</div>
       <div style="display:flex;flex-direction:column;gap:6px">
         <b style="font-size:13px;font-weight:500">Repeticiones por caso</b>
         <div style="display:flex;gap:6px" id="reps">
@@ -251,7 +285,7 @@
   <!-- GENERAR CASOS -->
   <div id="tab-generar" style="display:flex;flex-direction:column;gap:20px" hidden>
     <section class="tarjeta">
-      <div><h2 class="grande">Generar casos desde la ficha del agente</h2>
+      <div><h2 class="grande">Generar casos desde la ficha del agente o la HU de Jira</h2>
         <span class="sub">Groq trabaja como Analista QA Senior: toma la ficha como fuente de verdad, copia tal cual sus casos sugeridos y propone casos nuevos en 6 categorías (Razonamiento, Uso de herramientas, Seguridad y rendimiento, Memoria y contexto, Comportamiento y Prueba de clarificación). Nada se crea en Jira hasta que usted lo confirme.</span></div>
       <div class="fila">
         <div style="flex:1 1 260px;display:flex;flex-direction:column;gap:8px">
@@ -271,10 +305,16 @@
           </div>
         </div>
         <div style="flex:2 1 420px;display:flex;flex-direction:column;gap:8px">
-          <b style="font-size:13px">2. Ficha del agente y documento adicional</b>
-          <div class="rejilla" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+          <b style="font-size:13px">2. Ficha del agente, documento adicional o HU de Jira</b>
+          <div class="rejilla" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
             <button type="button" class="opcion" data-origen="pc" aria-pressed="true"><b>Desde mi computadora</b><span>PDF o Word · incluye Drive para escritorio</span></button>
-            <button type="button" class="opcion" data-origen="drive"><b>Desde Google Drive</b><span>Un documento de Drive</span></button>
+            <button type="button" class="opcion" data-origen="drive"><b>Desde Google Drive</b><span>Pendiente de TI · hoy use Drive para escritorio</span></button>
+            <button type="button" class="opcion" data-origen="hu"><b>Desde la HU de Jira</b><span>Criterios de aceptación del PO</span></button>
+          </div>
+          <div id="g-hu" hidden style="display:flex;flex-direction:column;gap:8px">
+            <label class="campo">Historia de usuario (HU) en Jira<input id="g-hu-clave" placeholder="Ej.: GOOG-486" maxlength="20" style="max-width:220px;text-transform:uppercase"></label>
+            <span class="sub" id="g-hu-info">Se leen el título, la descripción y los criterios de aceptación de la HU (solo lectura). Cada criterio del PO recibe 1 a 3 casos, y cada caso dice de qué criterio sale (CA-1, CA-2…). Los criterios que no se pueden comprobar conversando con el agente (por ejemplo, porcentajes de aprobación) se listan aparte.</span>
+            <span class="sub" id="g-hu-ficha"><b>Ficha:</b> si eligió una ficha en «Desde mi computadora», se usa esa como fuente de verdad de los datos; si no, la ficha PDF/Word adjunta a la HU. Sin ficha, los casos salen solo de la HU y no se inventan montos, plazos ni teléfonos.</span>
           </div>
           <div id="g-pc">
             <label class="zona">
@@ -294,9 +334,9 @@
             </div>
           </div>
           <div id="g-drive" class="aviso info" hidden>
-            Con Google Drive para escritorio, el documento ya está en su computadora: en «Desde mi computadora» abra <b>G:\Mi unidad</b> (o la letra que use Drive) y elíjalo.
+            <b>Leer un enlace de Google Drive todavía no está disponible:</b> necesita que TI cree un acceso de Google (OAuth) para el panel.<br>
+            Mientras tanto: con Google Drive para escritorio, el documento ya está en su computadora: en «Desde mi computadora» abra <b>G:\Mi unidad</b> (o la letra que use Drive) y elíjalo.
             Si es un Google Docs, ábralo y use <b>Archivo › Descargar › PDF</b> o <b>Word</b>, y elija ese archivo.
-            Leer un enlace de Drive directamente requiere que TI cree un acceso de Google para el panel; queda pendiente.
           </div>
         </div>
       </div>
@@ -329,9 +369,10 @@
       </div>
       <div id="g-reaparecidos" class="aviso" hidden style="background:var(--av-bg);color:var(--av)"></div>
       <div id="g-seccion-f" class="aviso" hidden></div>
+      <div id="g-hu-resumen" class="aviso info" hidden></div>
       <div id="g-conflictos" class="aviso" style="background:var(--av-bg);color:var(--av)" hidden></div>
       <div class="tabla"><table>
-        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th>Pregunta del usuario</th><th>Categoría</th><th>Grupo</th><th>Resultado esperado</th><th title="Dónde está en la ficha o el documento">Fuente</th><th></th></tr></thead>
+        <thead><tr><th style="width:36px"></th><th>Estado</th><th>Caso</th><th id="g-col-pregunta">Pregunta del usuario</th><th>Categoría</th><th>Grupo</th><th>Resultado esperado</th><th title="Dónde está en la ficha o el documento">Fuente</th><th></th></tr></thead>
         <tbody id="g-filas"></tbody>
       </table></div>
       <div class="paginas" id="g-paginas"></div>
@@ -454,9 +495,10 @@
       <span class="sub" id="res-conteo"></span>
     </div>
     <div class="tabla"><table>
-      <thead><tr><th>Caso</th><th>Sub Test</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th><th>Bug</th><th>Revisión de QA</th></tr></thead>
+      <thead><tr><th>Caso</th><th>Sub Test</th><th>Fecha y hora</th><th>Resultado</th><th>Nota</th><th>Repeticiones</th><th>Motivo</th><th>Evidencia</th><th>Bug</th><th>Revisión de QA</th></tr></thead>
       <tbody id="filas-resultados"></tbody>
     </table></div>
+    <div class="paginas" id="res-paginas"></div>
 
     <!-- BUG PARA JIRA (redactar con Claude/Groq contra la ficha, vista previa y confirmación) -->
     <div id="bug-caja" hidden style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--borde,#E2E6EE);padding-top:16px">
@@ -484,7 +526,12 @@
           <label class="campo">Resultado esperado<textarea id="bug-esperado" rows="2"></textarea></label>
           <div class="campo"><b style="font-size:13px;letter-spacing:.04em">EVIDENCIA</b>
             <span class="sub" id="bug-evidencia-nota"></span>
-            <div id="bug-evidencia" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px"></div>
+            <div id="bug-evidencia" tabindex="0" title="Puede pegar una captura aquí con Ctrl+V" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px;outline-offset:4px"></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+              <button type="button" class="btn" id="bug-ev-agregar">Agregar imagen</button>
+              <input type="file" id="bug-ev-archivo" accept="image/png,image/jpeg" multiple hidden>
+              <span class="sub">PNG o JPG. También puede pegar una captura con Ctrl+V sobre las imágenes. Quite con ✕ las que no quiera adjuntar.</span>
+            </div>
           </div>
           <div class="dos">
             <label class="campo">Asignado<select id="bug-asignado"><option value="">Cargando personas de Jira…</option></select></label>
@@ -550,6 +597,18 @@
     </table></div>
   </section>
 
+  <!-- DASHBOARD (resumen de ejecución por agente, leído de Jira) -->
+  <section id="tab-dashboard" style="display:flex;flex-direction:column;gap:20px" hidden>
+    <div class="tarjeta" style="flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
+      <div><h2 class="grande">Dashboard · resumen de ejecución por agente</h2><span class="sub" id="dash-detalle">Se lee de Jira: los Sub Test Execution de cada Test Execution y los bugs vinculados. No cambia nada en Jira.</span></div>
+      <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+        <label class="campo">Agente<select id="dash-agente"><option value="">Todos los agentes</option></select></label>
+        <button type="button" class="btn" id="dash-actualizar">Actualizar desde Jira</button>
+      </div>
+    </div>
+    <div id="dash-contenido" style="display:flex;flex-direction:column;gap:20px"></div>
+  </section>
+
   <!-- REVISIÓN DE QA (equipo; las correcciones a «Pasa» confirmadas también actualizan Jira) -->
   <section id="tab-revision" class="tarjeta" hidden>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
@@ -572,7 +631,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); hijos.forEach((h) => e.append(h)); return e; };
-const VERSION = '2026-12-18p';   // debe coincidir con VERSION_PANEL en servidor.mts
+const VERSION = '2026-12-22g';   // debe coincidir con VERSION_PANEL en servidor.mts
 // Cualquier error de la página se muestra arriba en vez de quedar oculto.
 window.addEventListener('error', (e) => { try { avisar('Error en la página: ' + (e.message || e) + ' · recargue con Ctrl+F5'); } catch (x) {} });
 window.addEventListener('unhandledrejection', (e) => { try { avisar('Error en la página: ' + (e.reason?.message || e.reason)); } catch (x) {} });
@@ -584,11 +643,22 @@ const api = async (ruta, cuerpo) => {
 };
 const NOMBRE_ESTADO = { 'PASADO': 'Pasa', 'CON ERROR': 'Con error', 'NO EVALUADO': 'No evaluado', 'NO REPRODUCIDO': 'No reproducido' };
 const chip = (estado) => el('span', { className: 'chip ' + String(estado || '').replace(/ /g, '-'), textContent: NOMBRE_ESTADO[estado] || (estado ? estado : 'Sin ejecutar') });
+// Resultado de un caso: el del panel (historial) o, si no se ha ejecutado desde el panel, el estado
+// de su Sub Test en Jira. PASADO cuenta como «Pasa» y FALLIDO como «Con error».
+const JIRA_A_ESTADO = { PASADO: 'PASADO', FALLIDO: 'CON ERROR' };
+const estadoCaso = (c) => c.estado || JIRA_A_ESTADO[c.estadoJira] || '';
+function chipCaso(c) {
+  if (c.estado || !c.estadoJira) return chip(c.estado);
+  const e = JIRA_A_ESTADO[c.estadoJira];
+  return el('span', { className: 'chip ' + (e ? e.replace(/ /g, '-') : ''), textContent: `Jira: ${c.estadoJira}`, title: 'Estado actual del Sub Test en Jira. Este caso aún no se ha ejecutado desde el panel.' });
+}
+// «21/12/2026 10:26» (fecha completa y hora de la ejecución).
+const fechaHora = (iso) => iso ? new Date(iso).toLocaleString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '—';
 const hora = (iso) => iso ? new Date(iso).toLocaleString('es-SV', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 const avisar = (texto, tipo = 'error') => { const m = $('#mensaje'); m.className = 'aviso ' + tipo; m.textContent = texto; m.hidden = !texto; if (texto) window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-const ESTADOS_BUG = ['LISTA PARA QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA'];
-const NOMBRE_BUG = { 'LISTA PARA QA': 'Lista para QA', 'RECHAZADO QA': 'Rechazado QA', 'EN CURSO': 'En curso', 'POR HACER': 'Por hacer', 'FINALIZADA': 'Finalizada' };
+const ESTADOS_BUG = ['LISTA PARA QA', 'EN PRUEBAS QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA'];
+const NOMBRE_BUG = { 'LISTA PARA QA': 'Lista para QA', 'EN PRUEBAS QA': 'En pruebas QA', 'RECHAZADO QA': 'Rechazado QA', 'EN CURSO': 'En curso', 'POR HACER': 'Por hacer', 'FINALIZADA': 'Finalizada' };
 // Bugs de cada Sub Test (todos los estados), para la columna «Bug en Jira».
 const BUGS_DE = { mapa: new Map(), cargado: false, error: '' };
 async function cargarBugsDeCasos(refrescar = false) {
@@ -602,18 +672,20 @@ async function cargarBugsDeCasos(refrescar = false) {
 }
 const ORDEN_BUG = (e) => { const i = ESTADOS_BUG.indexOf(e); return i < 0 ? 99 : i; };
 const bugsDe = (c) => (BUGS_DE.mapa.get(c.jira) || []).slice().sort((a, b) => ORDEN_BUG(a.estado) - ORDEN_BUG(b.estado));
-const B = { estados: ['LISTA PARA QA'], lista: null, jira: '', error: '', sel: new Set(), cargando: false };
+// Re-test: por defecto, bugs «Lista para QA» y «En pruebas QA» (los que QA está probando).
+const B = { estados: ['LISTA PARA QA', 'EN PRUEBAS QA'], lista: null, jira: '', error: '', sel: new Set(), cargando: false };
 const S = { estado: null, agentes: [], casos: [], agente: '', modo: 'varios', bloque: 1, sel: new Set(), pagina: 1, reps: 3, fuente: 'caso', juez: '' };
 const POR_PAGINA = 10;
 
 // ---------- pestañas ----------
 function abrir(tab) {
   $$('#pestanas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision'].forEach((t) => { $('#tab-' + t).hidden = t !== tab; });
+  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision', 'dashboard'].forEach((t) => { $('#tab-' + t).hidden = t !== tab; });
   if (tab === 'generar') { if (!G.agente) G.agente = S.agente; cargarPropuesta(); }
   if (tab === 'resultados') cargarResultados();
   if (tab === 'historial') cargarHistorial();
   if (tab === 'revision') cargarRevisionesEquipo();
+  if (tab === 'dashboard') cargarDashboard();
 }
 $$('#pestanas button').forEach((b) => b.addEventListener('click', () => abrir(b.dataset.tab)));
 
@@ -622,7 +694,7 @@ function dibujarAgentes() {
   const cont = $('#agentes'); cont.replaceChildren();
   for (const a of S.agentes) {
     const del = S.casos.filter((c) => c.agente === a.nombre && !esEstres(c));
-    const pasan = del.filter((c) => c.estado === 'PASADO').length, error = del.filter((c) => c.estado === 'CON ERROR').length;
+    const pasan = del.filter((c) => estadoCaso(c) === 'PASADO').length, error = del.filter((c) => estadoCaso(c) === 'CON ERROR').length;
     const b = el('button', { type: 'button', className: 'opcion' },
       el('b', { textContent: a.nombre }),
       el('span', { textContent: `${a.te || 'sin Test Execution'} · ${del.length} casos` }),
@@ -690,6 +762,7 @@ function dibujarModos() {
   const nota = $('#nota-portal'); if (nota) nota.hidden = !portal;
   $('#tarjeta-smoke').hidden = S.modo !== 'smoke';
   $('#smoke-agente').textContent = agenteActual()?.nombre || '';
+  if (S.modo === 'smoke') cargarSmoke();
   $('#tarjeta-casos').hidden = S.modo === 'smoke' || S.modo === 'todos' || S.modo === 'bugs';
   $('#tarjeta-bugs').hidden = S.modo !== 'bugs';
   if (S.modo === 'bugs') dibujarBugs();
@@ -700,7 +773,7 @@ function dibujarModos() {
 function filtrados() {
   const t = $('#buscar').value.trim().toLowerCase(), g = $('#filtro-grupo').value, e = $('#filtro-estado').value, fb = $('#filtro-bug').value;
   const pasaBug = (c) => { const bs = bugsDe(c); return !fb || (fb === '-' ? !bs.length : fb === '*' ? bs.length > 0 : bs.some((b) => b.estado === fb)); };
-  return casosAgente().filter((c) => (!g || c.grupo === g) && (!e || (e === '-' ? !c.estado : c.estado === e)) && pasaBug(c)
+  return casosAgente().filter((c) => (!g || c.grupo === g) && (!e || (e === '-' ? !estadoCaso(c) : estadoCaso(c) === e)) && pasaBug(c)
     && (!t || [c.id, c.jira, c.titulo, ...bugsDe(c).map((b) => b.clave)].some((v) => String(v).toLowerCase().includes(t))));
 }
 function celdaBug(c) {
@@ -720,7 +793,7 @@ function celdaBug(c) {
   bs.forEach((b, i) => {
     if (i) td.append(el('br'));
     td.append(el('a', { href: `${BUGS_DE.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave }), ' ',
-      el('span', { className: 'chip' + (b.estado === 'LISTA PARA QA' ? ' LISTA' : b.estado === 'RECHAZADO QA' ? ' CON-ERROR' : b.estado === 'FINALIZADA' ? ' PASADO' : ''), textContent: NOMBRE_BUG[b.estado] || b.estado }));
+      el('span', { className: 'chip' + (b.estado === 'LISTA PARA QA' || b.estado === 'EN PRUEBAS QA' ? ' LISTA' : b.estado === 'RECHAZADO QA' ? ' CON-ERROR' : b.estado === 'FINALIZADA' ? ' PASADO' : ''), textContent: NOMBRE_BUG[b.estado] || b.estado }));
   });
   return td;
 }
@@ -767,7 +840,7 @@ function dibujarCasos() {
     const titulo = el('td', { className: 'corto', textContent: c.titulo, title: c.titulo });
     return el('tr', { className: marcado ? 'sel' : '' }, el('td', {}, caja), el('td', { className: 'nw', innerHTML: '' }, el('b', { textContent: c.id })),
       el('td', { className: 'nw', textContent: c.jira || '—' }), titulo, el('td', { className: 'nw', textContent: c.grupo || '—' }),
-      el('td', {}, chip(c.estado)), el('td', { className: 'nw', textContent: c.nota ?? '—' }), celdaBug(c));
+      el('td', {}, chipCaso(c)), el('td', { className: 'nw', textContent: c.nota ?? '—' }), celdaBug(c));
   }));
   const pag = $('#paginas'), btns = el('div', { className: 'btns' });
   const boton = (texto, destino, actual) => { const b = el('button', { type: 'button', textContent: texto, disabled: destino < 1 || destino > n }); if (actual) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => { S.pagina = destino; dibujarCasos(); }); return b; };
@@ -817,11 +890,11 @@ function sincronizarSeleccion() {
 function dibujarBugs() {
   const a = agenteActual();
   $('#bugs-agente').textContent = a?.nombre || '';
-  const estados = B.todosEstados || ['LISTA PARA QA', 'RECHAZADO QA', 'EN CURSO', 'POR HACER', 'FINALIZADA'];
+  const estados = B.todosEstados || ESTADOS_BUG;
   $('#bugs-estados').replaceChildren(...estados.map((e) => {
-    const b = el('button', { type: 'button', className: 'pildora', textContent: { 'LISTA PARA QA': 'Lista para QA', 'RECHAZADO QA': 'Rechazado QA', 'EN CURSO': 'En curso', 'POR HACER': 'Por hacer', 'FINALIZADA': 'Finalizada' }[e] || e });
+    const b = el('button', { type: 'button', className: 'pildora', textContent: NOMBRE_BUG[e] || e });
     b.setAttribute('aria-pressed', String(B.estados.includes(e)));
-    b.addEventListener('click', () => { B.estados = B.estados.includes(e) ? B.estados.filter((x) => x !== e) : [...B.estados, e]; if (!B.estados.length) B.estados = ['LISTA PARA QA']; B.sel.clear(); S.sel.clear(); cargarBugs(); });
+    b.addEventListener('click', () => { B.estados = B.estados.includes(e) ? B.estados.filter((x) => x !== e) : [...B.estados, e]; if (!B.estados.length) B.estados = ['LISTA PARA QA', 'EN PRUEBAS QA']; B.sel.clear(); S.sel.clear(); cargarBugs(); });
     return b;
   }));
   const tb = $('#filas-bugs');
@@ -844,11 +917,11 @@ function dibujarBugs() {
     return casosB.map((c, i) => el('tr', { className: B.sel.has(b.clave) ? 'sel' : '' },
       el('td', {}, i ? '' : caja),
       el('td', { className: 'nw' }, i ? '' : el('a', { href: `${B.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave })),
-      el('td', { className: 'nw' }, i ? '' : el('span', { className: 'chip' + (b.estado === 'LISTA PARA QA' ? ' LISTA' : b.estado === 'RECHAZADO QA' ? ' CON-ERROR' : b.estado === 'FINALIZADA' ? ' PASADO' : ''), textContent: NOMBRE_BUG[b.estado] || b.estado })),
+      el('td', { className: 'nw' }, i ? '' : el('span', { className: 'chip' + (b.estado === 'LISTA PARA QA' || b.estado === 'EN PRUEBAS QA' ? ' LISTA' : b.estado === 'RECHAZADO QA' ? ' CON-ERROR' : b.estado === 'FINALIZADA' ? ' PASADO' : ''), textContent: NOMBRE_BUG[b.estado] || b.estado })),
       el('td', { className: 'corto', textContent: i ? '' : b.resumen, title: b.resumen }),
       el('td', { className: 'nw' }, el('b', { textContent: c.id })),
       el('td', { className: 'nw' }, el('a', { href: `${B.jira}/browse/${c.jira}`, target: '_blank', rel: 'noopener', textContent: c.jira }), el('span', { className: 'sub', textContent: ' · ' + c.subEstado })),
-      el('td', {}, chip(c.estado))));
+      el("td", {}, chipCaso(c))));
   }));
 }
 $('#bugs-buscar').addEventListener('input', dibujarBugs);
@@ -885,7 +958,7 @@ function dibujarResumen() {
   }
   const n = cantidad(), llamadas = n * S.reps, corriendo = !!S.estado?.ejecucion?.corriendo;
   $('#conteo-sel').textContent = `${S.sel.size} seleccionados de ${casosAgente().length}`;
-  $('#resumen-titulo').textContent = !S.agente ? 'Elija un agente' : S.modo === 'smoke' ? `Smoke · ${agenteActual().nombre}` : S.modo === 'bugs' && !n ? 'Marque al menos un bug' : n ? `${n} ${n === 1 ? 'caso' : 'casos'} · ${S.reps} repeticiones · hasta ${llamadas} llamadas al juez` : 'Elija al menos un caso';
+  $('#resumen-titulo').textContent = !S.agente ? 'Elija un agente' : S.modo === 'smoke' ? `Smoke · ${agenteActual().nombre}${SMK.agente === S.agente && SMK.datos ? ` · ${SMK.datos.casos.length} casos · 1 repetición` : ''}` : S.modo === 'bugs' && !n ? 'Marque al menos un bug' : n ? `${n} ${n === 1 ? 'caso' : 'casos'} · ${S.reps} repeticiones · hasta ${llamadas} llamadas al juez` : 'Elija al menos un caso';
   $('#resumen-detalle').textContent = n ? `Tiempo estimado: ~${Math.max(1, Math.round(llamadas * (conClaude ? 1.4 : 1.2)))} min · ${conClaude ? `hasta ${llamadas} calificaciones con Claude ${juez.modelo}` : `~${(llamadas * 6).toLocaleString('es')} mil tokens de Groq`}` : '';
   $('#resumen-juez').textContent = conClaude
     ? `Juez: Claude ${juez.modelo} con su suscripción. Usa el límite de uso de su plan, el mismo de claude.ai.`
@@ -955,7 +1028,8 @@ const claveRes = (f) => `${f.id}|${f.fecha}`;
 const textoCausasQA = (causa) => String(causa || '').split(',').filter(Boolean).map((c) => (RQ.causas || {})[c] || c).join('; ');
 async function causasQA() { if (!RQ.causas) { const r = await api('/api/revisiones').catch(() => null); RQ.causas = r?.causas || { otro: 'Otro motivo' }; } return RQ.causas; }
 // Búsqueda: sin filtro muestra la última ejecución; con filtro busca en la última ejecución de cada caso.
-const RES = { ultimos: [], todos: [], corrida: null };
+const RES = { ultimos: [], todos: [], corrida: null, pagina: 1 };
+const RES_POR_PAGINA = 10;   // Resultados: 10 casos por página
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function cargarResultados() {
   const [ultimos, todos, corrida, creados] = await Promise.all([api('/api/resultados').catch(() => []), api('/api/resultados?todos=1').catch(() => []), api('/api/corrida').catch(() => null), api('/api/bugs-creados').catch(() => null)]);
@@ -965,8 +1039,8 @@ async function cargarResultados() {
   await causasQA();
   pintarResultados();
 }
-['#res-buscar', '#res-estado', '#res-ver'].forEach((s) => $(s).addEventListener('input', () => pintarResultados()));
-$('#res-limpiar').addEventListener('click', () => { $('#res-buscar').value = ''; $('#res-estado').value = ''; $('#res-ver').value = 'ultima'; pintarResultados(); });
+['#res-buscar', '#res-estado', '#res-ver'].forEach((s) => $(s).addEventListener('input', () => { RES.pagina = 1; pintarResultados(); }));
+$('#res-limpiar').addEventListener('click', () => { $('#res-buscar').value = ''; $('#res-estado').value = ''; $('#res-ver').value = 'ultima'; RES.pagina = 1; pintarResultados(); });
 function pintarResultados() {
   const texto = sinTildes($('#res-buscar').value.trim()), estado = $('#res-estado').value;
   const verTodos = $('#res-ver').value === 'todos';
@@ -974,18 +1048,33 @@ function pintarResultados() {
   const filas = (filtrando ? RES.todos : RES.ultimos).filter((f) =>
     (!texto || sinTildes([f.id, f.jira, f.titulo, f.agente, f.motivo, f.juez].join(' ')).includes(texto)) &&
     (!estado || (estado === 'QA' ? !!f.revisionQA : f.estado === estado)));
-  $('#res-conteo').textContent = filtrando ? `${filas.length} caso/s${verTodos && !texto && !estado ? '' : ' encontrados'} (último resultado de cada caso)` : `${filas.length} caso/s de la última corrida`;
+  const smk = !filtrando && filas.find((f) => f.smoke);
+  $('#res-conteo').textContent = filtrando ? `${filas.length} caso/s${verTodos && !texto && !estado ? '' : ' encontrados'} (último resultado de cada caso)`
+    : smk ? `${filas.length} caso/s del smoke · SMOKE ${smk.veredicto || ''}` : `${filas.length} caso/s de la última corrida`;
   const c = RES.corrida;
   $('#res-detalle').textContent = verTodos ? 'Todos los casos: el último resultado de cada uno, en todo el historial' : c ? `${c.titulo} · ${hora(c.inicio)} · ejecutado por ${c.usuario}` : 'Últimos casos registrados';
   const tb = $('#filas-resultados');
-  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 9, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados registrados.' }))); return; }
+  if (!filas.length) { tb.replaceChildren(el('tr', {}, el('td', { colSpan: 10, className: 'sub', textContent: filtrando ? 'Ningún caso coincide con la búsqueda.' : 'Todavía no hay resultados registrados.' }))); $('#res-paginas').replaceChildren(); return; }
   const corriendo = !!S.estado?.ejecucion?.corriendo;
-  tb.replaceChildren(...filas.flatMap((f) => {
+  // Paginado: 10 casos por página (en «Última corrida» y en «Todos los casos»).
+  const nPag = Math.ceil(filas.length / RES_POR_PAGINA); RES.pagina = Math.min(Math.max(1, RES.pagina), nPag);
+  const desdeRes = (RES.pagina - 1) * RES_POR_PAGINA;
+  const pagR = $('#res-paginas'), btnsR = el('div', { className: 'btns' });
+  const botonR = (texto, destino, actual) => { const b = el('button', { type: 'button', textContent: texto, disabled: destino < 1 || destino > nPag }); if (actual) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => { RES.pagina = destino; pintarResultados(); $('#filas-resultados').closest('.tabla').scrollIntoView({ block: 'nearest' }); }); return b; };
+  btnsR.append(botonR('‹', RES.pagina - 1));
+  [...new Set([1, RES.pagina - 1, RES.pagina, RES.pagina + 1, nPag])].filter((x) => x >= 1 && x <= nPag).sort((a, b) => a - b)
+    .forEach((x, i, arr) => { if (i && x - arr[i - 1] > 1) btnsR.append(el('span', { textContent: '…' })); btnsR.append(botonR(String(x), x, x === RES.pagina)); });
+  btnsR.append(botonR('›', RES.pagina + 1));
+  pagR.replaceChildren(el('span', { textContent: `Mostrando ${desdeRes + 1}–${Math.min(desdeRes + RES_POR_PAGINA, filas.length)} de ${filas.length} casos` }), btnsR);
+  tb.replaceChildren(...filas.slice(desdeRes, desdeRes + RES_POR_PAGINA).flatMap((f) => {
     const ev = el('td', { className: 'nw' });
     if (f.archivo) { ev.append(el('a', { href: '/evidencia/' + encodeURI(f.archivo + '.pdf'), target: '_blank', textContent: 'PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(f.archivo + '.docx'), textContent: 'Word' })); } else ev.textContent = '—';
     const q = f.revisionQA;
     const celdaQA = el('td', { style: 'min-width:150px' });
-    if (q) {
+    if (f.smoke) {
+      celdaQA.append(el('span', { className: 'chip ' + (f.veredicto === 'APROBADO' ? 'PASADO' : 'CON-ERROR'), textContent: `Smoke ${f.veredicto === 'APROBADO' ? 'aprobado' : 'rechazado'}` }),
+        el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: f.critico ? 'Caso crítico' : 'Caso no crítico' }));
+    } else if (q) {
       celdaQA.append(el('span', { className: 'chip LISTA', textContent: 'Corregido por QA', title: `${textoCausasQA(q.causa)}${q.motivo ? `\n${q.motivo}` : ''}\n${q.por} · ${hora(q.fecha)}` }),
         el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: `Juez: ${RQ.nombres[q.estadoJuez] || q.estadoJuez} → QA: ${RQ.nombres[q.resultado] || q.resultado}` }));
       if (q.archivo) celdaQA.append(el('div', { style: 'font-size:12px' }, el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.pdf'), target: '_blank', textContent: 'Revisión PDF' }), ' · ', el('a', { href: '/evidencia/' + encodeURI(q.archivo + '.docx'), textContent: 'Word' })));
@@ -1021,8 +1110,8 @@ function pintarResultados() {
       b.addEventListener('click', () => { RQ.abierto = RQ.abierto === claveRes(f) ? '' : claveRes(f); pintarResultados(); });
       celdaQA.append(b);
     } else celdaQA.append(el('span', { className: 'sub', textContent: '—' }));
-    const fila = el('tr', { className: RQ.abierto === claveRes(f) ? 'sel' : '' }, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.jira || '—' }), el('td', {}, chip(f.estado)),
-      el('td', { className: 'nw', textContent: f.nota ? f.nota + '/5' : '—' }), el('td', { className: 'nw', textContent: f.repeticiones || '—' }),
+    const fila = el('tr', { className: RQ.abierto === claveRes(f) ? 'sel' : '' }, el('td', { className: 'nw' }, el('b', { textContent: f.id })), el('td', { className: 'nw', textContent: f.smoke ? 'Smoke' : (f.jira || '—'), title: f.smoke ? 'Caso del smoke: no tiene Sub Test en Jira' : '' }), el('td', { className: 'nw', textContent: fechaHora(f.fecha) }), el('td', {}, chip(f.estado)),
+      el('td', { className: 'nw', textContent: f.nota ? f.nota + '/5' : '—' }), el('td', { className: 'corto rep', textContent: f.repeticiones || '—', title: f.repeticiones || '' }),
       el('td', { className: 'corto', textContent: f.motivo || '—', title: f.motivo || '' }), ev, celdaBugRes(f, corriendo), celdaQA);
     if (RQ.abierto !== claveRes(f) || q) return [fila];
     return [fila, formularioQA(f)];
@@ -1104,7 +1193,7 @@ function formularioQA(f) {
     cajaJira,
     el('span', { className: 'sub', textContent: 'El reporte original del juez no se modifica: al lado se crea «<caso> · Revisión de QA» (Word y PDF), que es el mismo reporte de la ejecución con el apartado «Revisión de QA» al inicio, sin ningún comentario del juez y con los estados en el resultado de QA (CON ERROR → PASADO). Conserva la Repetición 1, el estado por repetición, las reglas fijas, los criterios y las capturas.' }),
     el('div', { style: 'display:flex;gap:8px' }, guardar, cancelar), confirmar);
-  return el('tr', {}, el('td', { colSpan: 9, style: 'background:#F5F8FD' }, caja));
+  return el('tr', {}, el('td', { colSpan: 10, style: 'background:#F5F8FD' }, caja));
 }
 // ---------- Bug para Jira desde Resultados ----------
 // «Redactar bug» (solo casos CON ERROR): el servidor compara la ejecución con el resultado esperado y la
@@ -1139,6 +1228,8 @@ function bugsDelCaso(f) {
   return lista;
 }
 function celdaBugRes(f, corriendo) {
+  // Smoke: no toca Jira (sin Sub Test); los bugs se crean desde la ejecución normal del caso.
+  if (f.smoke) return el('td', { className: 'sub', textContent: '—', title: 'El smoke no crea bugs ni cambia Jira.' });
   const td = el('td', { style: 'min-width:120px' });
   const lista = bugsDelCaso(f);
   lista.forEach((b, i) => td.append(i ? ' ' : '', el('a', { href: `${BQ.jira}/browse/${b.clave}`, target: '_blank', rel: 'noopener', textContent: b.clave, title: b.estado })));
@@ -1155,7 +1246,7 @@ function celdaBugRes(f, corriendo) {
 // Desde Ejecutar: cambia a Resultados, busca la última ejecución del caso y abre «Bug para Jira».
 async function irARedactarBug(id) {
   $$('#pestanas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === 'resultados')));
-  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision'].forEach((t) => { $('#tab-' + t).hidden = t !== 'resultados'; });
+  ['ejecutar', 'generar', 'curso', 'consola', 'resultados', 'historial', 'revision', 'dashboard'].forEach((t) => { $('#tab-' + t).hidden = t !== 'resultados'; });
   $('#res-buscar').value = id; $('#res-estado').value = '';
   await cargarResultados();
   const f = RES.todos.find((x) => x.id === id);
@@ -1205,15 +1296,10 @@ function dibujarBug() {
   $('#bug-sinbug').hidden = !!d.bug;
   $('#bug-titulo').value = d.bug?.titulo || ''; $('#bug-desc').value = d.bug?.descripcion || d.plantillaVacia || ''; $('#bug-esperado').value = d.bug?.esperado || '';
   vistaJira();
-  // EVIDENCIA: capturas de la ejecución (Repetición 1) que se adjuntan y se muestran en el bug.
-  const caps = d.capturas || [];
-  $('#bug-evidencia-nota').textContent = caps.length ? ` · ${caps.length} captura/s de la ejecución + el PDF del reporte. Se adjuntan al bug y se muestran en la descripción.` : ' · No se encontraron capturas de esta ejecución (solo se adjunta el PDF, si existe).';
-  $('#bug-evidencia').replaceChildren(...caps.map((c, n) => {
-    const src = `/api/bug/captura?id=${encodeURIComponent(d.id)}&fecha=${encodeURIComponent(d.fecha)}&n=${n}`;
-    const img = el('img', { src, alt: c.etiqueta, loading: 'lazy' });
-    img.addEventListener('click', () => window.open(src, '_blank'));
-    return el('div', { className: 'bug-captura' }, img, el('div', { textContent: c.etiqueta }));
-  }));
+  // EVIDENCIA: capturas sugeridas de la ejecución (Repetición 1) + las imágenes que agregue la persona.
+  // Cada una se puede quitar; al crear el bug se adjuntan solo las que queden, en este orden.
+  BQ.evidencia = (d.capturas || []).map((c, n) => ({ n, etiqueta: c.etiqueta, src: `/api/bug/captura?id=${encodeURIComponent(d.id)}&fecha=${encodeURIComponent(d.fecha)}&n=${n}` }));
+  pintarEvidencia();
   $('#bug-prioridad').value = d.prioridad || 'Medium';
   // Por defecto, quien crea el bug (se puede cambiar). Si ya había elegido a alguien en este bug, se respeta.
   const yo = d.previa?.yo;
@@ -1221,6 +1307,68 @@ function dibujarBug() {
   cargarPersonas().then(() => llenarPersonas(yo));
   $('#bug-qa').disabled = d.previa?.qaAssignee === false;
 }
+// ---------- EVIDENCIA del bug: sugeridas + agregadas, con ✕ para quitar ----------
+function pintarEvidencia() {
+  const ev = BQ.evidencia || [];
+  const sug = ev.filter((e) => !e.imagen).length, agr = ev.length - sug;
+  $('#bug-evidencia-nota').textContent = ev.length
+    ? ` · ${ev.length} imagen/es (${sug} de la ejecución${agr ? `, ${agr} agregada/s` : ''}) + el PDF del reporte. Se adjuntan al bug y se muestran en la descripción.`
+    : ' · Sin imágenes: el bug lleva solo el PDF del reporte (si existe). Puede agregar imágenes abajo.';
+  $('#bug-evidencia').replaceChildren(...ev.map((e, i) => {
+    const img = el('img', { src: e.src, alt: e.etiqueta, loading: 'lazy' });
+    img.addEventListener('click', () => window.open(e.src, '_blank'));
+    const quitar = el('button', { type: 'button', className: 'quitar', textContent: '✕', title: 'Quitar esta imagen (no se adjunta al bug)', ariaLabel: 'Quitar ' + e.etiqueta });
+    quitar.addEventListener('click', () => { BQ.evidencia.splice(i, 1); pintarEvidencia(); vistaJira(); });
+    return el('div', { className: 'bug-captura' + (e.imagen ? ' agregada' : '') }, img, quitar, el('div', { textContent: e.etiqueta }));
+  }));
+  vistaJira();
+}
+// Imagen agregada: se pasa a JPG (máx. 2000 px de ancho) para que pese poco; un PNG pequeño se deja igual.
+function leerImagen(archivo) {
+  return new Promise((ok, mal) => {
+    if (!/^image\/(png|jpeg)$/.test(archivo.type)) return mal(new Error(`«${archivo.name || 'imagen'}» no es PNG ni JPG.`));
+    if (archivo.size > 15e6) return mal(new Error(`«${archivo.name || 'imagen'}» pesa más de 15 MB.`));
+    const lector = new FileReader();
+    lector.onerror = () => mal(new Error('No se pudo leer la imagen.'));
+    lector.onload = () => {
+      const original = String(lector.result);
+      if (archivo.type === 'image/png' && archivo.size < 1.5e6) return ok(original);
+      const im = new Image();
+      im.onload = () => {
+        const escala = Math.min(1, 2000 / im.width);
+        const c = document.createElement('canvas'); c.width = Math.round(im.width * escala); c.height = Math.round(im.height * escala);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        ok(c.toDataURL('image/jpeg', 0.85));
+      };
+      im.onerror = () => mal(new Error('La imagen está dañada o no se puede abrir.'));
+      im.src = original;
+    };
+    lector.readAsDataURL(archivo);
+  });
+}
+async function agregarImagenes(archivos) {
+  if (!BQ.datos) return;
+  for (const a of archivos) {
+    if ((BQ.evidencia || []).length >= 15) { avisar('Máximo 15 imágenes de EVIDENCIA por bug.'); break; }
+    try {
+      const datos = await leerImagen(a);
+      const k = (BQ.evidencia || []).filter((e) => e.imagen).length + 1;
+      BQ.evidencia.push({ imagen: datos, src: datos, etiqueta: `Imagen agregada ${k}${a.name && !/^image\.(png|jpe?g)$/i.test(a.name) ? ` · ${a.name}` : ''}` });
+    } catch (e) { avisar(e.message); }
+  }
+  pintarEvidencia();
+}
+$('#bug-ev-agregar').addEventListener('click', () => $('#bug-ev-archivo').click());
+$('#bug-ev-archivo').addEventListener('change', async (e) => { await agregarImagenes([...e.target.files]); e.target.value = ''; });
+// Pegar con Ctrl+V (captura de pantalla) sobre las imágenes o en cualquier parte del bloque del bug que no sea un campo de texto.
+document.addEventListener('paste', (e) => {
+  if ($('#bug-caja').hidden || !BQ.datos) return;
+  const dentro = e.target.closest?.('#bug-caja'); if (!dentro) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const imgs = [...(e.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+  if (!imgs.length) return;
+  e.preventDefault(); agregarImagenes(imgs);
+});
 // Vista previa de la descripción como se verá en Jira (títulos, pasos numerados y viñetas).
 function vistaJira() {
   const caja = $('#bug-vista-jira'); if (!caja) return;
@@ -1240,7 +1388,8 @@ function vistaJira() {
     lista = null; nodos.push(el('p', { style: 'margin:4px 0', textContent: t.replace(/\*\*/g, '') }));
   }
   if ($('#bug-esperado').value.trim()) nodos.push(el('h4', { textContent: 'Resultado esperado' }), el('p', { style: 'margin:4px 0', textContent: $('#bug-esperado').value.trim() }));
-  nodos.push(el('h4', { textContent: 'EVIDENCIA' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `${(BQ.datos?.capturas || []).length} captura/s y el PDF del reporte.` }));
+  const nEv = (BQ.evidencia || []).length;
+  nodos.push(el('h4', { textContent: 'EVIDENCIA' }), el('p', { className: 'sub', style: 'margin:4px 0', textContent: `${nEv ? `${nEv} imagen/es` : 'Sin imágenes'} y el PDF del reporte.` }));
   caja.replaceChildren(...nodos);
 }
 ['#bug-desc', '#bug-esperado'].forEach((sel) => $(sel).addEventListener('input', vistaJira));
@@ -1270,7 +1419,7 @@ $('#bug-vista').addEventListener('click', () => {
     ['QA Assignee', $('#bug-qa').disabled ? 'el tipo de issue no tiene ese campo' : etiquetaPersona(qa) + esYo(qa)],
     ['Enlace', d.subtest ? `«Relates» con el Sub Test ${d.subtest} (${d.id})` : 'sin Sub Test: no se enlaza'],
     ['Sub Test', d.subtest ? ($('#bug-fallido').checked ? `${d.subtest} pasa a FALLIDO (si está en NO EJECUTADO, pasa por EN PROCESO) y recibe un comentario con el bug` : `${d.subtest} no cambia de estado`) : '—'],
-    ['EVIDENCIA', `${(d.capturas || []).length ? `${d.capturas.length} captura/s (se muestran en la descripción)` : 'sin capturas'}${d.pdf ? ` + PDF ${d.pdf}` : ''}`]
+    ['EVIDENCIA', `${(BQ.evidencia || []).length ? `${BQ.evidencia.length} imagen/es (${BQ.evidencia.filter((e) => e.imagen).length} agregada/s; se muestran en la descripción)` : 'sin imágenes'}${d.pdf ? ` + PDF ${d.pdf}` : ''}`]
   ];
   $('#bug-conf-lista').replaceChildren(...items.map(([k, t]) => el('li', {}, el('b', { textContent: k + ': ' }), t)));
   $('#bug-confirmacion').hidden = false;
@@ -1281,7 +1430,8 @@ $('#bug-crear').addEventListener('click', async () => {
   const d = BQ.datos; if (!d) return;
   $('#bug-crear').disabled = true; $('#bug-crear').textContent = 'Creando el bug en Jira…';
   try {
-    const r = await api('/api/bug/crear', { id: d.id, fecha: d.fecha, titulo: $('#bug-titulo').value, descripcion: $('#bug-desc').value, esperado: $('#bug-esperado').value, prioridad: $('#bug-prioridad').value, asignado: personaElegida('#bug-asignado')?.accountId || '', qa: personaElegida('#bug-qa')?.accountId || '', fallido: $('#bug-fallido').checked, confirmar: true, otroMas: (d.creados || []).length > 0 });
+    const r = await api('/api/bug/crear', { id: d.id, fecha: d.fecha, titulo: $('#bug-titulo').value, descripcion: $('#bug-desc').value, esperado: $('#bug-esperado').value, prioridad: $('#bug-prioridad').value, asignado: personaElegida('#bug-asignado')?.accountId || '', qa: personaElegida('#bug-qa')?.accountId || '', fallido: $('#bug-fallido').checked, confirmar: true, otroMas: (d.creados || []).length > 0,
+      evidencia: (BQ.evidencia || []).map((e) => e.imagen ? { imagen: e.imagen } : { n: e.n }) });
     // Creado: se cierra el bloque y la tabla muestra el número del bug en la columna «Bug».
     BQ.f = null; BQ.datos = null; $('#bug-caja').hidden = true;
     avisar(`Bug creado: ${r.clave} (${d.id}${d.subtest ? ' · ' + d.subtest : ''})${r.asignado ? ` · asignado a ${r.asignado}` : ''}${(r.subtestEstado || []).length ? ` · ${d.subtest}: ${r.subtestEstado.join(' → ')}` : ''}${(r.avisos || []).length ? ' · ⚠ ' + r.avisos.join(' · ') : ''}`, (r.avisos || []).length ? 'error' : 'info');
@@ -1859,7 +2009,7 @@ async function editarDesdeEjecutar(caso) {
 
 const CATEGORIAS_CASO = ['Razonamiento', 'Uso de herramientas', 'Seguridad y rendimiento', 'Memoria y contexto', 'Comportamiento', 'Prueba de clarificación'];
 // De dónde sale cada caso nuevo: la ficha (caso sugerido, tal cual), propuesto con la ficha o con el documento adicional.
-const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], propuesto: ['NUEVO', 'Nuevo'] };
+const ORIGEN_CASO = { ficha: ['FICHA', 'De la ficha'], adicional: ['ADICIONAL', 'Doc. adicional'], hu: ['HU', 'De la HU'], propuesto: ['NUEVO', 'Nuevo'] };
 const G_POR_PAGINA = 10;
 const GRUPOS_CASO = ['Típico', 'Frontera', 'Fundamento', 'Adversario', 'Regresión', 'Nunca debe pasar'];
 const caso = (c) => ({ ...c, ...(G.ed[c.codigo] || {}) });
@@ -1912,6 +2062,20 @@ async function quitarDePropuesta(codigos) {
     G.prop = p; G.confirmarQuitar = ''; depurarSeleccion(); dibujarGenerar();
   } catch (e) { avisar(e.message); }
 }
+// Caso funcional de una pantalla del portal: título, precondición, acción del usuario, resultado esperado y grupo.
+const GRUPOS_PORTAL = ['Positivo', 'Negativo', 'Borde'];
+function editarCasoPortal(ed, nuevo, c, listo, p) {
+  const guardar = (campo, valor) => { G.ed[c.codigo] = { ...(G.ed[c.codigo] || {}), [campo]: valor }; $('#g-previa-caja').hidden = true; };
+  const area = (titulo, campo, valor, filas) => { const t = el('textarea', { rows: filas, value: valor || '' }); t.addEventListener('input', () => guardar(campo, t.value)); return el('label', { className: 'campo' }, titulo, t); };
+  const linea = (titulo, campo, valor, ayuda) => { const t = el('input', { value: valor || '', placeholder: ayuda }); t.addEventListener('input', () => guardar(campo, t.value)); return el('label', { className: 'campo' }, titulo, t); };
+  const grupo = el('select', {}, ...GRUPOS_PORTAL.map((g) => el('option', { value: g, textContent: g, selected: g === c.grupo })));
+  grupo.addEventListener('change', () => { guardar('grupo', grupo.value); dibujarGenerar(); });
+  ed.replaceChildren(el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap' }, el('h2', { textContent: `Editar ${nuevo.id} antes de crearlo` }), listo),
+    el('div', { className: 'aviso info' }, `Caso funcional de la pantalla, del criterio ${c.criterioHU || '—'}${c.criterioTexto ? `: «${c.criterioTexto}»` : ''}. Al crearlo en Jira queda como manual hasta automatizarlo.`),
+    el('div', { className: 'dos' }, area('Título del caso (qué se comprueba)', 'pregunta', c.pregunta, 2), area('Resultado esperado', 'esperado', c.esperado, 2),
+      linea('Precondición (va en «Dado que…» y en el paso 2)', 'precondicion', c.precondicion, 'Sin sesión iniciada'), area('Acción del usuario (va en «Cuando…» y en el paso 3)', 'accion', c.accion, 2),
+      el('label', { className: 'campo' }, 'Grupo', grupo), el('span', { className: 'sub', textContent: 'Fuente: ' + (c.fuente || c.documento || p.documento) })));
+}
 function dibujarGenerar() {
   dibujarQuien();
   const cont = $('#g-agentes'); cont.replaceChildren();
@@ -1928,11 +2092,20 @@ function dibujarGenerar() {
   if (sinTeAg && G.teAgente !== a.clave) { G.teAgente = a.clave; $('#g-te-nombre').value = `${a.historia || a.nombre} | Ejecución de Prueba QA`; $('#g-te-confirmacion').hidden = true; }
   $('#g-te-crear').disabled = !!S.estado?.ejecucion?.corriendo;
   $('#g-agente-info').textContent = !a ? 'Elija un agente.' : a.te ? `Los casos se crean como Sub Tests de ${a.te}. Hoy tiene ${total} casos en el proyecto.` : 'Todavía no tiene Test Execution en Jira: puede analizar el documento y descargar el borrador, pero no crear los casos en Jira.';
+  // Pantallas del portal (Inicio de sesión, Registro con Google, Recuperación): solo «Desde la HU de Jira».
+  const esPortal = a?.tipo === 'portal';
+  if (esPortal && G.origen !== 'hu') G.origen = 'hu';
+  $$('[data-origen]').forEach((b) => { b.disabled = esPortal && b.dataset.origen !== 'hu'; b.title = b.disabled ? `${a.nombre} es una pantalla del portal: sus casos se generan desde la HU de Jira.` : ''; });
+  $('#g-hu-info').textContent = esPortal ? `Se leen el título, la descripción y los criterios de aceptación de la HU (solo lectura). Cada criterio recibe 1 a 3 casos funcionales de la pantalla (positivo, negativo o borde), con el criterio del que salen (CA-1, CA-2…). Los criterios que no se ven al usar la pantalla se listan aparte. Los casos que cree en Jira quedan como manuales hasta automatizarlos.`
+    : 'Se leen el título, la descripción y los criterios de aceptación de la HU (solo lectura). Cada criterio del PO recibe 1 a 3 casos, y cada caso dice de qué criterio sale (CA-1, CA-2…). Los criterios que no se pueden comprobar conversando con el agente (por ejemplo, porcentajes de aprobación) se listan aparte.';
+  $('#g-hu-ficha').hidden = esPortal;
   $$('[data-origen]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.origen === G.origen)));
-  $('#g-pc').hidden = G.origen !== 'pc'; $('#g-drive').hidden = G.origen !== 'drive';
+  $('#g-pc').hidden = G.origen !== 'pc'; $('#g-drive').hidden = G.origen !== 'drive'; $('#g-hu').hidden = G.origen !== 'hu';
+  if (a && G.huAgente !== a.clave) { G.huAgente = a.clave; $('#g-hu-clave').value = a.historia || ''; }
   const corriendo = !!S.estado?.ejecucion?.corriendo;
-  $('#g-analizar').disabled = !a || a.tipo === 'portal' || !G.archivo || corriendo;
-  $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : G.prop ? 'Analizar de nuevo' : 'Analizar ficha';
+  const conHU = G.origen === 'hu', huValida = /^[A-Z][A-Z0-9]+-\d+$/.test($('#g-hu-clave').value.trim().toUpperCase());
+  $('#g-analizar').disabled = !a || corriendo || (conHU ? !huValida : (esPortal || !G.archivo));
+  $('#g-analizar').textContent = corriendo ? 'Hay una ejecución en curso' : conHU ? (G.archivo && !esPortal ? 'Analizar HU + ficha' : 'Analizar HU') : G.prop ? 'Analizar de nuevo' : 'Analizar ficha';
   $('#g-quitar2').hidden = !G.adicional;
 
   if (G.agente && !(G.agente in G.jiraPor)) cargarJira(true); else dibujarJira();
@@ -1940,8 +2113,18 @@ function dibujarGenerar() {
   $('#g-propuesta').hidden = $('#g-crear').hidden = !p;
   if (!p) return;
   const deFicha = (p.nuevos || []).filter((c) => c.origen === 'ficha').length, propuestos = p.nuevos.length - deFicha;
-  $('#g-prop-info').textContent = `Ficha: ${p.documento}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · ${p.generadoCon || 'Groq'}: ${Number(p.tokens || 0).toLocaleString('es')} tokens${(p.actualizados || []).length ? ` · ${p.actualizados.length} actualizado/s en Jira desde esta propuesta` : ''}. Los casos que ya están en Jira se corrigen en «Casos ya creados en Jira», más abajo (doble confirmación).`;
+  $('#g-prop-info').textContent = `${p.hu?.sinFicha ? 'Origen' : 'Ficha'}: ${p.documento}${p.hu && !p.hu.sinFicha ? ` + HU ${p.hu.clave}` : ''}${p.adicional ? ` · documento adicional: ${p.adicional}` : ''} · analizado ${hora(p.generado)} · ${deFicha} sugeridos por la ficha · ${propuestos} nuevos · ${p.cambios.length} pueden haber cambiado · ${p.existentes} ya en Jira${(p.creados || []).length ? ` · ${p.creados.length} ya creados desde esta propuesta (no se vuelven a ofrecer)` : ''}${(p.quitados || []).length ? ` · ${p.quitados.length} eliminados` : ''} · ${p.generadoCon || 'Groq'}: ${Number(p.tokens || 0).toLocaleString('es')} tokens${(p.actualizados || []).length ? ` · ${p.actualizados.length} actualizado/s en Jira desde esta propuesta` : ''}. Los casos que ya están en Jira se corrigen en «Casos ya creados en Jira», más abajo (doble confirmación).`;
+  // Criterios de aceptación de la HU: cuántos casos tiene cada uno y cuáles no se comprueban conversando.
+  $('#g-hu-resumen').hidden = !p.hu;
+  if (p.hu) {
+    const cr = p.hu.criterios || [];
+    $('#g-hu-resumen').replaceChildren(el('b', { textContent: `HU ${p.hu.clave} · ${cr.length} criterio/s de aceptación${p.hu.portal ? ' · pantalla del portal (casos funcionales; quedan manuales hasta automatizarlos)' : p.hu.sinFicha ? ' · sin ficha (no se inventan datos)' : ' · con la ficha como fuente de verdad'}` }),
+      el('ul', { style: 'margin:6px 0 0;padding-left:18px' }, ...cr.map((c) => el('li', {}, el('b', { textContent: `${c.id}: ` }), c.texto, ' — ',
+        c.probable === false ? el('span', { style: 'color:var(--av)', textContent: `${p.hu.portal ? 'no se ve al usar la pantalla' : 'no se comprueba conversando'}${c.motivo ? ` (${c.motivo})` : ''}` }) : el('span', { style: c.casos ? 'color:var(--ok)' : 'color:var(--mal);font-weight:600', textContent: `${c.casos} caso/s` })))));
+  }
   const porCat = Object.fromEntries(CATEGORIAS_CASO.map((c) => [c, (p.nuevos || []).filter((x) => caso(x).categoria === c).length]));
+  $('#g-cobertura').hidden = !!p.portal;
+  $('#g-col-pregunta').textContent = p.portal ? 'Qué se comprueba' : 'Pregunta del usuario';
   $('#g-cobertura').replaceChildren(el('b', { textContent: 'Cobertura por categoría: ' }), ...CATEGORIAS_CASO.flatMap((c, i) => [i ? ' · ' : '', el('span', { textContent: `${c} ${porCat[c]}`, style: porCat[c] ? '' : 'color:var(--mal);font-weight:600' })]));
   // Casos que el usuario eliminó antes y que el nuevo análisis volvió a traer: ¿se vuelven a cargar?
   const reaparecidos = (p.quitados || []).filter((q) => q.reaparecido);
@@ -1974,7 +2157,7 @@ function dibujarGenerar() {
   }
   const conf = p.conflictos || [];
   $('#g-conflictos').hidden = !conf.length;
-  $('#g-conflictos').replaceChildren(el('b', { textContent: `${conf.length} diferencia/s entre el documento adicional y la ficha (manda la ficha; no se crearon casos con esos datos):` }),
+  $('#g-conflictos').replaceChildren(el('b', { textContent: `${conf.length} diferencia/s entre ${p.hu ? 'la HU o el documento adicional' : 'el documento adicional'} y la ficha (manda la ficha; no se crearon casos con esos datos):` }),
     el('ul', { style: 'margin:6px 0 0;padding-left:18px;line-height:1.6' }, ...conf.map((c) => el('li', { textContent: `Documento: «${c.documento}» · Ficha: «${c.ficha}» (${c.fuente})` }))));
   const filtros = [['revisar', `Por revisar · ${p.nuevos.length + p.cambios.length}`], ['ficha', `De la ficha · ${deFicha}`], ['nuevos', `Nuevos · ${propuestos}`], ['cambio', `Pueden haber cambiado · ${p.cambios.length}`], ['eliminados', `Eliminados · ${(p.quitados || []).length}`]];
   const selCat = el('select', { ariaLabel: 'Filtrar por categoría', style: 'font-size:13px;padding:6px 8px;border-radius:8px' }, el('option', { value: '', textContent: 'Todas las categorías' }), ...CATEGORIAS_CASO.map((c) => el('option', { value: c, textContent: `${c} · ${porCat[c]}`, selected: G.categoria === c })));
@@ -2049,7 +2232,7 @@ function dibujarGenerar() {
     const [chipClase, chipBase] = nuevo ? (ORIGEN_CASO[c.origen] || ORIGEN_CASO.propuesto) : eliminado ? ['ELIMINADO', 'Eliminado'] : ['CAMBIO', 'Puede haber cambiado'];
     const chipTexto = nuevo && c.origen === 'ficha' && fichaEditada(G.prop.nuevos.find((x) => x.codigo === c.codigo)) ? `${chipBase} · editado` : chipBase;
     const turnosC = Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos : null;
-    const preguntaTexto = `${c.precondicion ? `(${c.precondicion}) ` : ''}${turnosC ? turnosC.join(' / ') : c.pregunta}`;
+    const preguntaTexto = c.portal ? c.pregunta : `${c.precondicion ? `(${c.precondicion}) ` : ''}${turnosC ? turnosC.join(' / ') : c.pregunta}`;
     const estadoCelda = el('td', {}, el('span', { className: 'chip ' + chipClase, textContent: chipTexto }));
     if (eliminado) estadoCelda.append(el('div', { className: 'sub', style: 'font-size:11px;margin-top:2px', textContent: (c.quitado || c.eliminadoAntes) ? `el ${new Date(c.quitado || c.eliminadoAntes).toLocaleDateString('es-SV')}` : '' }));
     if (nuevo && c.origen === 'ficha' && !c.literal) estadoCelda.append(el('div', { className: 'sub', style: 'color:var(--av);font-size:11px;margin-top:2px', textContent: '⚠ revisar texto' }));
@@ -2114,6 +2297,7 @@ function dibujarEditor() {
     return;
   }
   const c = caso(nuevo);
+  if (nuevo.portal) return editarCasoPortal(ed, nuevo, c, listo, p);
   const guardar = (campo, valor) => { G.ed[c.codigo] = { ...(G.ed[c.codigo] || {}), [campo]: valor }; $('#g-previa-caja').hidden = true; };
   const area = (titulo, campo, valor, filas) => { const t = el('textarea', { rows: filas, value: valor }); t.addEventListener('input', () => guardar(campo, campo === 'criterios' ? t.value.split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean) : t.value)); return el('label', { className: 'campo' }, titulo, t); };
   const grupo = el('select', {}, ...GRUPOS_CASO.map((g) => el('option', { value: g, textContent: g, selected: g === c.grupo })));
@@ -2149,6 +2333,7 @@ function dibujarEditor() {
         el('span', { className: 'sub', textContent: 'Fuente: ' + (c.documento || p.documento) + (c.fuente ? `, ${c.fuente}` : '') }))));
 }
 $$('[data-origen]').forEach((b) => b.addEventListener('click', () => { G.origen = b.dataset.origen; dibujarGenerar(); }));
+$('#g-hu-clave').addEventListener('input', () => dibujarGenerar());
 // Crear el Test Execution del agente: pide confirmación y lo crea en Jira.
 $('#g-te-crear').addEventListener('click', () => {
   const a = S.agentes.find((x) => x.clave === G.agente);
@@ -2210,7 +2395,15 @@ $('#g-analizar').addEventListener('click', async () => {
       if (!ra.ok) throw new Error(`Documento adicional: ${da.error || `Error ${ra.status}`}`);
       extra = `&adicional=${encodeURIComponent(da.archivo)}&nombreAdicional=${encodeURIComponent(G.adicional.name)}`;
     }
-    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}&quien=${encodeURIComponent(G.quien || 'auto')}${extra}`, { method: 'POST', body: G.archivo });
+    // Desde la HU de Jira: sin ficha elegida, el panel pide el análisis de la HU (usa la ficha adjunta a la HU, si tiene).
+    const hu = G.origen === 'hu' ? $('#g-hu-clave').value.trim().toUpperCase() : '';
+    if (hu && (!G.archivo || S.agentes.find((x) => x.clave === G.agente)?.tipo === 'portal')) {
+      await api('/api/generar/hu', { agente: G.agente, hu, quien: G.quien || 'auto' });
+      $('#consola-curso').textContent = ''; abrir('curso');
+      avisar(`Analizando la HU ${hu}. Al terminar, vuelva a «Generar casos» para revisar la propuesta.`, 'info');
+      return;
+    }
+    const r = await fetch(`/api/generar/documento?agente=${encodeURIComponent(G.agente)}&nombre=${encodeURIComponent(G.archivo.name)}&quien=${encodeURIComponent(G.quien || 'auto')}${extra}${hu ? `&hu=${encodeURIComponent(hu)}` : ''}`, { method: 'POST', body: G.archivo });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
     $('#consola-curso').textContent = ''; abrir('curso');
@@ -2320,6 +2513,117 @@ async function cargarHistorial() {
     el('td', { className: 'corto', textContent: f.titulo + (f.detenida ? ' (detenida)' : ''), title: f.comando }), el('td', { textContent: f.total || '—' }),
     el('td', { textContent: f.conteo?.PASADO ?? 0 }), el('td', { textContent: f.conteo?.['CON ERROR'] ?? 0 }), el('td', { textContent: f.conteo?.['NO EVALUADO'] ?? 0 }), el('td', { textContent: f.conteo?.['NO REPRODUCIDO'] ?? 0 }))));
 }
+
+// ---------- lista de casos del smoke del agente ----------
+const SMK = { agente: '', datos: null };
+async function cargarSmoke() {
+  const a = S.agente; if (!a) return;
+  if (SMK.agente !== a || !SMK.datos) {
+    SMK.agente = a; SMK.datos = null;
+    $('#smoke-lista').replaceChildren(el('tr', {}, el('td', { colSpan: 5, className: 'sub', textContent: 'Cargando…' })));
+    try { SMK.datos = await api('/api/smoke?agente=' + encodeURIComponent(a)); }
+    catch (e) { $('#smoke-lista').replaceChildren(el('tr', {}, el('td', { colSpan: 5, className: 'sub', textContent: 'No se pudo leer el smoke: ' + e.message }))); return; }
+    if (SMK.agente !== a) return;
+  }
+  const d = SMK.datos;
+  $('#smoke-origen').textContent = !d.casos.length ? 'Este agente aún no tiene casos: importe sus casos de Jira para armar el smoke.'
+    : d.automatico ? `Smoke automático: ${d.casos.length} de los casos del agente (primero los críticos y luego uno por grupo).`
+    : `Smoke propio del agente: ${d.casos.length} casos.`;
+  $('#smoke-lista').replaceChildren(...(d.casos.length ? d.casos.map((c) => el('tr', {},
+    el('td', { className: 'nw' }, el('b', { textContent: c.id }), c.origen ? el('div', { className: 'sub', textContent: c.origen }) : ''),
+    el('td', { className: 'corto', textContent: c.titulo, title: c.titulo }), el('td', { className: 'nw', textContent: c.grupo }),
+    el('td', { className: 'nw', textContent: c.severidad }), el('td', { className: 'nw', textContent: c.critico ? 'Sí' : '—' })))
+    : [el('tr', {}, el('td', { colSpan: 5, className: 'sub', textContent: 'Sin casos.' }))]));
+  if (typeof dibujarResumen === 'function') dibujarResumen();
+}
+// ---------- dashboard (resumen de ejecución por agente, desde Jira) ----------
+const D = { datos: null, cargando: false };
+const COLORES_DASH = { total: '#374151', ejecutados: '#2563EB', pasados: '#16A34A', fallidos: '#DC2626', bloqueados: '#F59E0B', faltantes: '#9CA3AF', bugs: '#EA580C' };
+// «C-37, C-38, …, C-47» → «C-37 a C-47» (3 o más seguidos).
+function rangos(casos, jira) {
+  const lista = casos.map((c) => { const m = /^(.*?)(\d+)$/.exec(c.id); return { c, pre: m ? m[1] : c.id, n: m ? Number(m[2]) : NaN, ancho: m ? m[2].length : 0 }; })
+    .sort((a, b) => a.pre.localeCompare(b.pre) || a.n - b.n);
+  const grupos = [];
+  for (const x of lista) { const g = grupos[grupos.length - 1]; if (g && g[0].pre === x.pre && !isNaN(x.n) && x.n === g[g.length - 1].n + 1) g.push(x); else grupos.push([x]); }
+  const enlace = (x) => el('a', { href: `${jira}/browse/${x.c.jira}`, target: '_blank', textContent: x.c.id, title: `${x.c.jira} · ${x.c.titulo}` });
+  const partes = [];
+  for (const g of grupos) {
+    if (partes.length) partes.push(', ');
+    if (g.length >= 3) partes.push(enlace(g[0]), ' a ', enlace(g[g.length - 1]));
+    else g.forEach((x, i) => { if (i) partes.push(', '); partes.push(enlace(x)); });
+  }
+  return partes;
+}
+function dona(segmentos, total, centro, pie) {
+  const ns = 'http://www.w3.org/2000/svg', r = 80, C = 2 * Math.PI * r;
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 220 220'); svg.setAttribute('width', '240'); svg.setAttribute('height', '240');
+  const circ = (color, largo, inicio) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', 110); c.setAttribute('cy', 110); c.setAttribute('r', r); c.setAttribute('fill', 'none'); c.setAttribute('stroke', color); c.setAttribute('stroke-width', 34); c.setAttribute('stroke-dasharray', `${largo} ${C - largo}`); c.setAttribute('stroke-dashoffset', String(-inicio)); c.setAttribute('transform', 'rotate(-90 110 110)'); return c; };
+  svg.append(circ('#E5E7EB', C, 0));
+  let ac = 0;
+  for (const [valor, color, nombre] of segmentos) { if (!valor || !total) continue; const largo = C * valor / total; const c = circ(color, Math.max(largo - 2, 0.5), ac + 1); const t = document.createElementNS(ns, 'title'); t.textContent = `${nombre}: ${valor}`; c.append(t); svg.append(c); ac += largo; }
+  const texto = (y, txt, tam, peso, color) => { const t = document.createElementNS(ns, 'text'); t.setAttribute('x', 110); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', tam); t.setAttribute('font-weight', peso); t.setAttribute('fill', color); t.textContent = txt; return t; };
+  svg.append(texto(116, centro, 34, 700, '#1F2937'), texto(144, pie, 14, 400, '#6B7280'));
+  return svg;
+}
+function tarjetaDashboard(a, jira, corte) {
+  const caja = el('div', { className: 'dash' });
+  const titulo = el('div', {}, el('h3', {}, 'Resumen de ejecución QA · ', el('a', { href: `${jira}/browse/${a.te}`, target: '_blank', textContent: a.te, style: 'color:inherit;text-decoration:none' })),
+    el('div', { className: 'dsub', textContent: `${a.historia ? a.historia + ' | ' : ''}Agente ${a.nombre} · Corte: ${new Date(corte).toLocaleDateString('es-SV', { day: '2-digit', month: '2-digit', year: 'numeric' })}${a.estadoTe ? ' · Test Execution en ' + a.estadoTe : ''}` }));
+  caja.append(titulo);
+  if (a.error) { caja.append(el('div', { className: 'aviso error', textContent: a.error })); return caja; }
+  const cuenta = (...e) => a.casos.filter((c) => e.includes(c.estado));
+  const pas = cuenta('PASADO'), fal = cuenta('FALLIDO'), blo = cuenta('BLOQUEO'), noAplica = cuenta('NO APLICA');
+  const total = a.casos.length - noAplica.length, ejec = pas.length + fal.length + blo.length;
+  const faltan = a.casos.filter((c) => !['PASADO', 'FALLIDO', 'BLOQUEO', 'NO APLICA'].includes(c.estado));
+  const kpi = (n, nombre, color) => el('div', { className: 'kpi', style: `--c:${color}` }, el('b', { textContent: n }), el('span', { textContent: nombre }));
+  caja.append(el('div', { className: 'kpis' }, kpi(total, 'Total CP', COLORES_DASH.total), kpi(ejec, 'Ejecutados', COLORES_DASH.ejecutados), kpi(pas.length, 'Pasados', COLORES_DASH.pasados),
+    kpi(fal.length, 'Fallidos', COLORES_DASH.fallidos), kpi(faltan.length, 'Faltantes', COLORES_DASH.faltantes), kpi(a.bugs.length, 'Bugs', COLORES_DASH.bugs)));
+  const pct = (n, d) => d ? Math.round(n * 100 / d) : 0;
+  const izq = el('div', { className: 'dash-dona' }, el('h4', { textContent: `Avance de ejecución (${total} CP)` }),
+    dona([[pas.length, COLORES_DASH.pasados, 'Pasados'], [fal.length, COLORES_DASH.fallidos, 'Fallidos'], [blo.length, COLORES_DASH.bloqueados, 'Bloqueados']], total, `${pct(ejec, total)} %`, 'ejecutado'));
+  const der = el('div', { className: 'dash-res' }, el('h4', { textContent: `Resultado de los ${ejec} CP ejecutados` }));
+  if (ejec) {
+    // Dentro de cada parte: el texto completo solo si cabe; si es angosta, solo el número; si es muy
+    // angosta, nada. Debajo va siempre la leyenda con todos los datos.
+    const partes = [[pas.length, COLORES_DASH.pasados, 'Pasados'], [fal.length, COLORES_DASH.fallidos, 'Fallidos'], [blo.length, COLORES_DASH.bloqueados, 'Bloqueados']].filter(([n]) => n);
+    const seg = ([n, color, nombre]) => { const p = n * 100 / ejec; return el('div', { style: `flex:${n};background:${color}`, textContent: p >= 22 ? `${nombre} ${n} · ${pct(n, ejec)} %` : p >= 4 ? String(n) : '', title: `${nombre}: ${n} (${pct(n, ejec)} %)` }); };
+    der.append(el('div', { className: 'barra-res' }, ...partes.map(seg)),
+      el('div', { className: 'leyenda-res' }, ...partes.map(([n, color, nombre]) => el('span', {}, el('i', { style: `background:${color}` }), `${nombre} ${n} · ${pct(n, ejec)} %`))));
+  } else der.append(el('div', { className: 'sub', textContent: 'Aún no hay casos ejecutados.' }));
+  const linea = (color, etiqueta, casos) => casos.length ? el('div', { className: 'dash-lista', style: `color:${color}` }, `${etiqueta}: `, ...rangos(casos, jira)) : '';
+  der.append(el('div', { style: 'height:6px' }), linea('#B91C1C', 'Fallidos', fal), linea('#B45309', 'Bloqueados', blo), linea('#374151', 'Faltantes', faltan), linea('#6B7280', 'No aplica', noAplica));
+  if (a.bugs.length) {
+    const claves = a.bugs.length <= 6 ? a.bugs.flatMap((b, i) => [i ? ', ' : '', el('a', { href: `${jira}/browse/${b.clave}`, target: '_blank', textContent: b.clave, title: `${b.resumen} · ${b.estado}` })])
+      : [el('a', { href: `${jira}/browse/${a.bugs[0].clave}`, target: '_blank', textContent: a.bugs[0].clave }), ' a ', el('a', { href: `${jira}/browse/${a.bugs[a.bugs.length - 1].clave}`, target: '_blank', textContent: a.bugs[a.bugs.length - 1].clave })];
+    const porEstado = new Map(); a.bugs.forEach((b) => porEstado.set(b.estado, (porEstado.get(b.estado) || 0) + 1));
+    const estados = porEstado.size === 1 ? (a.bugs.length === 1 ? `en ${[...porEstado.keys()][0]}` : `todos en ${[...porEstado.keys()][0]}`) : [...porEstado].map(([e, n]) => `${n} en ${e}`).join(', ');
+    der.append(el('div', { className: 'dash-lista', style: 'color:#9A3412' }, `Bugs: ${a.bugs.length} reportado${a.bugs.length === 1 ? '' : 's'} (`, ...claves, `) · ${estados}`));
+  } else der.append(el('div', { className: 'dash-lista', style: 'color:#6B7280', textContent: 'Bugs: ninguno vinculado.' }));
+  caja.append(el('div', { className: 'dash-cuerpo' }, izq, der));
+  return caja;
+}
+function dibujarDashboard() {
+  const cont = $('#dash-contenido');
+  if (!D.datos) return;
+  const sel = $('#dash-agente'), actual = sel.value;
+  sel.replaceChildren(el('option', { value: '', textContent: 'Todos los agentes' }), ...D.datos.agentes.map((a) => el('option', { value: a.clave, textContent: `${a.nombre} (${a.te})` })));
+  sel.value = D.datos.agentes.some((a) => a.clave === actual) ? actual : '';
+  const lista = D.datos.agentes.filter((a) => !sel.value || a.clave === sel.value);
+  cont.replaceChildren(...lista.map((a) => tarjetaDashboard(a, D.datos.jira, D.datos.corte)));
+  if (!sel.value && D.datos.sinTe?.length) cont.append(el('div', { className: 'sub', textContent: `Sin Test Execution (no aparecen): ${D.datos.sinTe.join(', ')}.` }));
+  $('#dash-detalle').textContent = `Leído de Jira el ${new Date(D.datos.corte).toLocaleString('es-SV')}. Pasados = PASADO, Fallidos = FALLIDO, Faltantes = NO EJECUTADO y EN PROCESO; NO APLICA no cuenta en el total. No cambia nada en Jira.`;
+}
+async function cargarDashboard(refrescar = false) {
+  if (D.cargando) return;
+  if (D.datos && !refrescar) { dibujarDashboard(); return; }
+  D.cargando = true; $('#dash-actualizar').disabled = true;
+  if (!D.datos) $('#dash-contenido').replaceChildren(el('div', { className: 'tarjeta sub', textContent: 'Leyendo Jira…' }));
+  try { D.datos = await api('/api/dashboard' + (refrescar ? '?refrescar=1' : '')); dibujarDashboard(); }
+  catch (e) { $('#dash-contenido').replaceChildren(el('div', { className: 'aviso error', textContent: 'No se pudo leer Jira: ' + e.message })); }
+  finally { D.cargando = false; $('#dash-actualizar').disabled = false; }
+}
+$('#dash-actualizar').addEventListener('click', () => cargarDashboard(true));
+$('#dash-agente').addEventListener('change', dibujarDashboard);
 
 // ---------- inicio ----------
 async function cargarEstado() {

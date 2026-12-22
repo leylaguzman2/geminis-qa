@@ -1,0 +1,116 @@
+{
+  "modulo": "Recuperación de contraseña",
+  "clave": "recuperacion",
+  "historia": "GOOG-408",
+  "testExecution": "GOOG-451",
+  "prefijo": "PORTAL-RECUP",
+  "nota": "Casos de los Sub Tests de GOOG-451. ejecucion: auto = automático (solo la pantalla; el correo se revisa a mano); manual = necesita la bandeja de una cuenta de prueba, cambiar su contraseña o bloquearla.",
+  "casos": [
+    {
+      "id": "PORTAL-RECUP-01",
+      "codigo": "RECUP-01",
+      "jira": "GOOG-464",
+      "grupo": "Positivo",
+      "titulo": "El inicio de sesión muestra el enlace \"¿Olvidó su contraseña?\"",
+      "esperado": "El formulario muestra el enlace \"¿Olvidó su contraseña?\" y al tocarlo se abre la pantalla para escribir el correo y solicitar el enlace de recuperación.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-RECUP-02",
+      "codigo": "RECUP-02",
+      "jira": "GOOG-465",
+      "grupo": "Positivo",
+      "titulo": "Con un correo que tiene cuenta: mensaje genérico, ayuda y enlace desde soporte@geminisv.com",
+      "esperado": "Se muestra \"Si su correo tiene una cuenta, le enviamos un enlace para cambiar su contraseña.\" y debajo la ayuda \"Si no recibe el correo en unos minutos, revise que lo escribió bien, busque en su carpeta de spam o regístrese si aún no tiene cuenta.\" Llega un correo con el enlace de recuperación cuyo remitente es soporte@geminisv.com.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-RECUP-03",
+      "codigo": "RECUP-03",
+      "jira": "GOOG-466",
+      "grupo": "Negativo",
+      "titulo": "Con un correo sin cuenta: mismo mensaje y ayuda, y no se envía ningún correo",
+      "esperado": "Se muestran exactamente el mismo mensaje \"Si su correo tiene una cuenta, le enviamos un enlace para cambiar su contraseña.\" y la misma ayuda que en RECUP-02 (sin pistas de que el correo no existe), y no llega ningún correo de recuperación.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-RECUP-04",
+      "codigo": "RECUP-04",
+      "jira": "GOOG-467",
+      "grupo": "Positivo",
+      "titulo": "\"Reenviar correo\" se activa después de la espera y muestra \"Le enviamos el correo de nuevo.\"",
+      "esperado": "\"Reenviar correo\" no se puede usar de inmediato y se activa tras el tiempo de espera; al tocarlo se muestra \"Le enviamos el correo de nuevo.\" y llega un nuevo correo de recuperación desde soporte@geminisv.com.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-RECUP-05",
+      "codigo": "RECUP-05",
+      "jira": "GOOG-468",
+      "grupo": "Negativo",
+      "titulo": "Al reenviar, solo funciona el enlace más reciente; el anterior se rechaza",
+      "esperado": "El enlace anterior se rechaza con \"Este enlace ya no es válido. Solicite uno nuevo.\" y ofrece pedir otro; el enlace más reciente abre la pantalla para definir la contraseña nueva.",
+      "ejecucion": "manual",
+      "motivo": "necesita abrir enlaces del correo de recuperación de una cuenta de prueba"
+    },
+    {
+      "id": "PORTAL-RECUP-06",
+      "codigo": "RECUP-06",
+      "jira": "GOOG-469",
+      "grupo": "Negativo",
+      "titulo": "Un enlace ya usado se rechaza con \"Este enlace ya no es válido…\" y se puede pedir otro",
+      "esperado": "El enlace usado se rechaza con \"Este enlace ya no es válido. Solicite uno nuevo.\" (no permite cambiar la contraseña otra vez) y el usuario puede solicitar un enlace nuevo, que le llega con normalidad.",
+      "ejecucion": "manual",
+      "motivo": "necesita abrir enlaces del correo de recuperación de una cuenta de prueba y cambiar su contraseña"
+    },
+    {
+      "id": "PORTAL-RECUP-07",
+      "codigo": "RECUP-07",
+      "jira": "GOOG-470",
+      "grupo": "Negativo",
+      "titulo": "Un enlace vencido se rechaza con el mismo mensaje y se puede pedir otro",
+      "esperado": "El enlace vencido se rechaza con \"Este enlace ya no es válido. Solicite uno nuevo.\" (no permite cambiar la contraseña) y el usuario puede solicitar un enlace nuevo, que le llega con normalidad.",
+      "ejecucion": "manual",
+      "motivo": "necesita abrir enlaces del correo de recuperación de una cuenta de prueba y esperar a que venza"
+    },
+    {
+      "id": "PORTAL-RECUP-08",
+      "codigo": "RECUP-08",
+      "jira": "GOOG-471",
+      "grupo": "Negativo",
+      "titulo": "Se rechaza una contraseña nueva que no cumple la política del registro",
+      "esperado": "Cada contraseña que incumple la política se rechaza con el mismo mensaje de validación que en el registro y no se guarda; la contraseña que cumple la política se acepta.",
+      "ejecucion": "manual",
+      "motivo": "necesita abrir enlaces del correo de recuperación de una cuenta de prueba"
+    },
+    {
+      "id": "PORTAL-RECUP-09",
+      "codigo": "RECUP-09",
+      "jira": "GOOG-472",
+      "grupo": "Positivo",
+      "titulo": "Al guardar sale \"Su contraseña fue actualizada.\", la nueva funciona y la anterior ya no",
+      "esperado": "Se muestra \"Su contraseña fue actualizada.\"; el inicio de sesión con la contraseña anterior se rechaza con \"Correo o contraseña incorrectos.\" y con la contraseña nueva el usuario entra al inicio de la plataforma.",
+      "ejecucion": "manual",
+      "motivo": "necesita abrir enlaces del correo de recuperación de una cuenta de prueba y cambiar su contraseña"
+    },
+    {
+      "id": "PORTAL-RECUP-10",
+      "codigo": "RECUP-10",
+      "jira": "GOOG-473",
+      "grupo": "Positivo",
+      "titulo": "Una cuenta bloqueada recibe el enlace con normalidad",
+      "esperado": "Se muestra \"Si su correo tiene una cuenta, le enviamos un enlace para cambiar su contraseña.\" y llega el enlace de recuperación desde soporte@geminisv.com, igual que con una cuenta sin bloqueo.",
+      "ejecucion": "manual",
+      "motivo": "necesita bloquear una cuenta de prueba (5 intentos fallidos)"
+    },
+    {
+      "id": "PORTAL-RECUP-11",
+      "codigo": "RECUP-11",
+      "jira": "GOOG-474",
+      "grupo": "Positivo",
+      "titulo": "Cambiar la contraseña levanta el bloqueo y reinicia el contador: el usuario entra de inmediato con la nueva",
+      "esperado": "Tras guardar la contraseña nueva, el bloqueo se levanta y el usuario entra de inmediato sin intervención de soporte. El contador se reinició: 4 fallos posteriores no bloquean la cuenta y el usuario entra con la contraseña correcta.",
+      "ejecucion": "manual",
+      "motivo": "necesita bloquear una cuenta de prueba y cambiar su contraseña"
+    }
+  ]
+}

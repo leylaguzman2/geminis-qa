@@ -129,6 +129,80 @@ Se abre `http://localhost:4000`. Deje abierta la ventana de PowerShell mientras 
 - **Agregar agente**: nombre, ID del agente en Gemini, Test Execution de Jira,
   prefijo y ficha. Sus casos se traen de los Sub Tests (Jira solo se lee).
 
+### Generar casos desde la HU de Jira
+
+En «Generar casos» › paso 2 › «Desde la HU de Jira»: escriba la clave de la historia (se propone la del
+agente, p. ej. GOOG-486) y pulse «Analizar HU». Jira solo se lee.
+- Se analizan los criterios de aceptación que definió el PO: cada criterio recibe de 1 a 3 casos
+  (positivo y negativo o de borde) y cada caso dice de qué criterio sale (fuente «HU GOOG-486 · CA-2»).
+- Los criterios que no se comprueban conversando con el agente (porcentajes de aprobación, registro de
+  bugs…) se listan aparte con el motivo.
+- Ficha: la que eligió en «Desde mi computadora» («Analizar HU + ficha») o, si no eligió, la ficha
+  PDF/Word adjunta a la HU. La ficha manda en los datos. Sin ficha no se inventan montos, plazos ni teléfonos.
+- La propuesta se revisa y se crea en Jira igual que la de la ficha (chip «De la HU»).
+- Terminal: npm run generar -- --agente dui --hu GOOG-486 (con --documento "ficha.pdf" para HU + ficha).
+
+Pantallas del portal (Inicio de sesión GOOG-406, Registro con Google GOOG-407, Recuperación de contraseña
+GOOG-408): solo se generan «Desde la HU de Jira» (las otras opciones quedan desactivadas).
+- Cada criterio recibe de 1 a 3 casos funcionales de la pantalla (Positivo, Negativo o Borde) con título,
+  precondición, acción del usuario y resultado esperado; todo se puede editar antes de crearlo.
+- Se crean como Sub Tests del Test Execution del módulo (GOOG-434, GOOG-450 o GOOG-451) con el mismo
+  formato que los existentes (LOGIN-16, GOOGLE-12, RECUP-12…), y se agregan a test/Casos de prueba/casos-portal
+  como manuales: aparecen en «Ejecutar» como NO EVALUADO hasta que se automaticen.
+- Terminal: npm run generar -- --agente login --hu GOOG-406
+
+«Desde Google Drive»: leer un enlace de Drive necesita que TI cree un acceso de Google (OAuth) para el panel;
+mientras tanto, use Drive para escritorio (G:\Mi unidad) desde «Desde mi computadora».
+
+### Resultados del smoke
+
+Después de un smoke, la pestaña Resultados muestra sus casos (SMK-…), con el veredicto «Smoke aprobado /
+rechazado», si cada caso es crítico y el Word/PDF del smoke. No tienen Sub Test, bug ni corrección de QA
+porque el smoke no toca Jira. Se guardan aparte, en resultados/Smoke/historial-smoke.json.
+
+### Smoke
+
+En Ejecutar › «Smoke», el paso 3 muestra los casos que va a correr (1 repetición, criterios: 100 % de
+los críticos y al menos 90 % del total).
+- Cree su SAS, Finanzas y NextGen: su smoke propio (casos-smoke/smoke.json, SMK-SAS/FIN/NG-01 a 10).
+- Los demás agentes (DUI, Defensa del consumidor, Opiniones y los que se agreguen): smoke automático,
+  hasta 10 de sus casos: primero hasta 5 críticos («Nunca debe pasar» o severidad Alta) y luego del
+  grupo con menos casos elegidos. Se identifican como SMK-<caso> (p. ej. SMK-OPI-C-31).
+- Desde la terminal: node scripts/smoke.mts <agente> (p. ej. opiniones).
+
+### EVIDENCIA del bug
+
+En «Redactar bug», la EVIDENCIA trae las capturas sugeridas de la ejecución. Cada imagen tiene una ✕
+para quitarla; «Agregar imagen» (o Ctrl+V sobre las imágenes) suma PNG o JPG propias (máx. 15).
+Al crear el bug se adjuntan solo las que quedan, en ese orden, como EVIDENCIA-<caso>-1, -2…
+
+### Pruebas del portal (épica GOOG-1)
+
+Tres tarjetas en el paso 1, una por historia de la épica «Registro e inicio de sesión»:
+
+| Tarjeta | HU | Test Execution | Casos | Automáticos |
+|---|---|---|---|---|
+| Inicio de sesión | GOOG-406 | GOOG-434 | PORTAL-LOGIN-01 a 15 | LOGIN-01 a 08, 14, 15 |
+| Registro con Google | GOOG-407 | GOOG-450 | PORTAL-GOOGLE-01 a 11 | GOOGLE-01, 05, 11 |
+| Recuperación de contraseña | GOOG-408 | GOOG-451 | PORTAL-RECUP-01 a 11 | RECUP-01 a 04 |
+
+Son pruebas de pantalla (sin juez ni repeticiones). Los demás casos necesitan cuentas de Google de
+prueba, enlaces del correo o bloquear una cuenta: quedan «No evaluado» y se hacen a mano.
+RECUP-02 envía 1 correo de recuperación a la cuenta de GOOGLE_EMAIL (no cambia la contraseña).
+Desde la terminal: `npm run login`, `npm run google`, `npm run recuperacion`.
+
+### Dashboard
+
+Pestaña **Dashboard**: un resumen de ejecución por agente, leído de Jira (no cambia nada en Jira).
+Por cada Test Execution muestra Total CP, Ejecutados, Pasados, Fallidos, Faltantes y Bugs, la dona
+de avance, la barra de resultado de los ejecutados, la lista de casos fallidos y faltantes (con
+enlace a Jira) y los bugs vinculados con su estado.
+
+- Pasados = PASADO · Fallidos = FALLIDO · Bloqueados = BLOQUEO (cuentan como ejecutados).
+- Faltantes = NO EJECUTADO y EN PROCESO. NO APLICA no cuenta en el total.
+- Bugs = incidencias de tipo Error o Bug vinculadas al Test Execution o a sus Sub Tests.
+- «Actualizar desde Jira» vuelve a leer los datos (si no, se reutilizan por 2 minutos).
+
 ## Seguridad
 
 - El panel solo se abre en su computadora (127.0.0.1); nadie de la red puede entrar.

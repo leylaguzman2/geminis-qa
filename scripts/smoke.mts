@@ -51,9 +51,11 @@ if (valor('--etiqueta')) opciones.ETIQUETA_VERSION = valor('--etiqueta')!
 if (valor('--simulados')) opciones.SIMULADOS = String(Math.max(0, Number(valor('--simulados')) || 0))
 if (valor('--sim-turnos')) opciones.SIM_TURNOS = String(Math.max(1, Number(valor('--sim-turnos')) || 4))
 if (args.includes('--sin-resiliencia')) opciones.SMOKE_RESILIENCIA = '0'
-const elegido = AGENTES[clave]
+// Cualquier otro agente (dui, consumidor, opiniones o uno nuevo): smoke automático con hasta 10 de sus
+// casos (ver elegirSmoke en test/Casos de prueba/casos-smoke/casos-smoke.ts).
+const elegido = AGENTES[clave] ?? (/^[a-z0-9][a-z0-9-]*$/.test(clave) ? { patron: 'SMK-', etiqueta: `${clave} (smoke automático: hasta 10 casos del agente)`, meta: 10 } : undefined)
 if (!elegido) {
-    console.log(`❌ Agente "${clave}" desconocido. Usa: ${Object.keys(AGENTES).join(', ')}`)
+    console.log(`❌ Agente "${clave}" desconocido. Usa: ${Object.keys(AGENTES).join(', ')} o la clave de otro agente`)
     process.exit(1)
 }
 

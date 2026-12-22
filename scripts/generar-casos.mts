@@ -14,6 +14,12 @@ import { ErrorClaude, claudeConfig, consumoClaude, preguntarAClaude, sesionClaud
 //   1) Analizar (no toca Jira, solo lo lee). Groq trabaja como Analista QA Senior:
 //      npm run generar -- --agente finanzas --documento "G:\Mi unidad\QA MINEC\Ficha_Finanzas_v3.pdf"
 //      npm run generar -- --agente finanzas --documento "Ficha.pdf" --adicional "Otro_documento.pdf"
+//      npm run generar -- --agente dui --hu GOOG-486                       (desde la HU de Jira)
+//      npm run generar -- --agente dui --documento "Ficha.pdf" --hu GOOG-486 (HU + ficha)
+//      → --hu: lee la historia de usuario de Jira (solo lectura) y genera casos para cada CRITERIO DE
+//        ACEPTACIÓN que definió el PO (cada caso dice de qué criterio sale: CA-1, CA-2…). Con ficha
+//        (la elegida o, si no se elige, la ficha PDF/Word adjunta a la HU), la ficha sigue siendo la
+//        fuente de verdad de los datos; sin ficha no se inventan montos, plazos ni teléfonos.
 //      → --documento es la FICHA DEL AGENTE: la fuente de verdad. Sus casos sugeridos se
 //        copian tal cual (se revisa que coincidan palabra por palabra) y con el resto de
 //        la ficha se proponen casos nuevos.
@@ -68,7 +74,9 @@ const teDe = (clave: string, fijo = '') => process.env[`TE_${clave.toUpperCase()
     || (CLAVE_ANTERIOR[clave] ? process.env[`TE_${CLAVE_ANTERIOR[clave].toUpperCase()}`] || teCreados[CLAVE_ANTERIOR[clave]]?.te : '') || fijo
 
 // historia: la HU de Jira del agente (el Test Execution se vincula a ella y va en su misma épica).
-const AGENTES: Record<string, { nombre: string, te: string, prefijo: string, historia?: string }> = {
+// portal: módulo de pantallas del portal (Inicio de sesión, Registro con Google, Recuperación): no es un agente de chat.
+type AgenteGen = { nombre: string, te: string, prefijo: string, historia?: string, portal?: boolean, archivoPortal?: string, codigoPrefijo?: string }
+const AGENTES: Record<string, AgenteGen> = {
     // TE_SAS, TE_FINANZAS y TE_NEXTGEN de .env.local también se respetan (antes estaban fijos).
     sas: { nombre: 'Cree su SAS', te: teDe('sas', 'GOOG-203'), prefijo: 'SAS', historia: 'GOOG-199' },
     finanzas: { nombre: 'Finanzas personales', te: teDe('finanzas', 'GOOG-248'), prefijo: 'FIN', historia: 'GOOG-200' },
@@ -87,6 +95,17 @@ try {
         if (a?.clave && a?.prefijo && !AGENTES[a.clave]) AGENTES[a.clave] = { nombre: a.nombre, te: teDe(a.clave, a.testExecution || ''), prefijo: a.prefijo, historia: a.historia }
     }
 } catch { /* sin agentes extra */ }
+// Módulos del portal: uno por archivo de test/Casos de prueba/casos-portal (casos LOGIN-01, GOOGLE-01, RECUP-01…).
+const CARPETA_PORTAL = path.resolve('test', 'Casos de prueba', 'casos-portal')
+try {
+    for (const f of fs.readdirSync(CARPETA_PORTAL).filter(f => /^casos-.+\.json$/.test(f))) {
+        const m = JSON.parse(fs.readFileSync(path.join(CARPETA_PORTAL, f), 'utf8'))
+        if (!m?.clave || AGENTES[m.clave]) continue
+        const prefijo = String(m.prefijo || `PORTAL-${String(m.clave).toUpperCase()}`)
+        const codigoPrefijo = String(m.casos?.[0]?.codigo ?? '').replace(/-\d+$/, '') || prefijo.replace(/^PORTAL-/, '')
+        AGENTES[m.clave] = { nombre: m.modulo, te: m.testExecution || '', prefijo, historia: m.historia, portal: true, archivoPortal: path.join(CARPETA_PORTAL, f), codigoPrefijo }
+    }
+} catch { /* sin módulos del portal */ }
 
 const argumento = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined }
 const salir = (texto: string): never => { console.log(`❌ ${texto}`); process.exit(1) }
@@ -171,6 +190,252 @@ function adfATexto(nodo: any): string {
     if (nodo.type === 'heading') return `\n## ${hijos}\n`
     if (['paragraph', 'listItem', 'tableRow'].includes(nodo.type)) return `${hijos}\n`
     return hijos
+}
+
+// ---------- Historia de usuario (HU) de Jira: criterios de aceptación del PO ----------
+type HU = { clave: string, titulo: string, texto: string, criterios: string[], adjuntos: { nombre: string, url: string, tamano: number }[] }
+async function leerHU(claveHU: string): Promise<HU> {
+    const r = await jira(`/rest/api/3/issue/${encodeURIComponent(claveHU)}?fields=*all&expand=names`)
+    if (r.status === 404) salir(`No encuentro la HU ${claveHU} en Jira (o no tiene permiso para verla).`)
+    if (!r.ok) salir(`Jira respondió ${r.status} al leer la HU ${claveHU}.`)
+    const d: any = await r.json()
+    let texto = adfATexto(d.fields?.description).replace(/\n{3,}/g, '\n\n').trim()
+    // Campo propio «Criterios de aceptación» (si el proyecto lo tiene) además de la descripción.
+    for (const [id, nombre] of Object.entries(d.names ?? {})) {
+        const v = d.fields?.[id]
+        if (!/criterio/i.test(String(nombre)) || !v) continue
+        texto += `\n\n## ${nombre}\n${typeof v === 'string' ? v : adfATexto(v)}`
+    }
+    // Criterios: las líneas de la sección «Criterios de aceptación» (viñetas o números), sin marcas de lista.
+    const seccion = texto.match(/##\s*Criterios? de aceptaci[oó]n[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i)?.[1] ?? ''
+    const criterios = seccion.split('\n').map(x => x.replace(/^\s*(?:[-*•]|\d+[.)]|CA-?\d+[.:)]?)\s*/i, '').trim()).filter(x => x.length > 3)
+    const adjuntos = (d.fields?.attachment ?? []).map((a: any) => ({ nombre: String(a.filename ?? ''), url: String(a.content ?? ''), tamano: Number(a.size ?? 0) }))
+    return { clave: claveHU, titulo: String(d.fields?.summary ?? ''), texto, criterios, adjuntos }
+}
+// La ficha adjunta a la HU (PDF o Word con «ficha» en el nombre; si no, el único PDF/Word adjunto).
+async function descargarFichaDeHU(hu: HU): Promise<string | null> {
+    const docs = hu.adjuntos.filter(a => /\.(pdf|docx)$/i.test(a.nombre) && a.tamano < 25 * 1024 * 1024)
+    const elegido = docs.find(a => /ficha/i.test(a.nombre)) ?? (docs.length === 1 ? docs[0] : undefined)
+    if (!elegido) return null
+    const r = await fetch(elegido.url, { headers: { Authorization: `Basic ${AUTH}` } })
+    if (!r.ok) { console.log(`   ⚠️  No se pudo descargar la ficha adjunta a ${hu.clave} (${elegido.nombre}): Jira respondió ${r.status}.`); return null }
+    const carpeta = path.join(CARPETA, 'documentos')
+    fs.mkdirSync(carpeta, { recursive: true })
+    const ruta = path.join(carpeta, `${hu.clave}-${elegido.nombre.replace(/[^\w.\- ]/g, '_')}`)
+    fs.writeFileSync(ruta, Buffer.from(await r.arrayBuffer()))
+    return ruta
+}
+
+const TAREA_HU = `TAREA (el texto es una HISTORIA DE USUARIO de Jira, escrita por el PO, con sus CRITERIOS DE ACEPTACIÓN):
+1. «criterios»: cada criterio de aceptación de la HU, en orden, con id CA-1, CA-2… y su texto TAL CUAL. Si la HU no
+   los numera, numéralos tú. Para cada uno, «probable»: true si se puede comprobar conversando con el agente
+   (leyendo sus respuestas); false si es un criterio de proceso o de métricas que no se ve en una conversación
+   (porcentajes de aprobación, registrar bugs, plazos del equipo…), con el «motivo» en una frase.
+2. «nuevos»: para CADA criterio probable, de 1 a 3 casos que lo prueben (uno positivo y, si aplica, uno negativo o
+   de borde), cada uno con «criterio_hu»: "CA-n". El esperado y los criterios del caso dicen cómo se cumple ese
+   criterio de aceptación. Los datos (montos, plazos, requisitos, teléfonos, enlaces) salen SOLO de la FICHA si se
+   da; si no hay ficha, no inventes datos concretos: el esperado describe el comportamiento que pide el criterio.
+3. «conflictos»: si la HU contradice la ficha: [{"criterio":"CA-n","detalle":""}] (manda la ficha).
+No repitas casos que ya existen o que ya se propusieron.
+JSON: {"criterios":[{"id":"CA-1","texto":"","probable":true,"motivo":""}],"nuevos":[${'{"criterio_hu":"CA-1",'}${'"pregunta":"","turnos":[],"esperado":"","criterios":[""],"categoria":"","grupo":"","fuente":"","critico":false,"pendiente":""}'}],"conflictos":[]}`
+
+// Casos de la HU: una llamada con toda la HU y, si quedan criterios probables sin casos, otra solo para esos.
+async function casosDeHU(hu: HU, contexto: { ficha?: string, ya: string, propuestos: () => string, repetido: (p: string) => boolean }) {
+    const base = `HU ${hu.clave} · ${hu.titulo}\n\n${hu.texto.slice(0, 12_000)}`
+        + (hu.criterios.length ? `\n\nCRITERIOS DE ACEPTACIÓN DETECTADOS (${hu.criterios.length}):\n${hu.criterios.map((c, i) => `CA-${i + 1}. ${c}`).join('\n')}` : '')
+        + (contexto.ficha ? `\n\nRESUMEN DE LA FICHA (fuente de verdad de los datos):\n${contexto.ficha}` : '\n\nNO HAY FICHA en este análisis: la fuente es la HU; no inventes montos, plazos, teléfonos ni enlaces.')
+        + `\n\nCASOS QUE YA EXISTEN EN JIRA:\n${contexto.ya || '(ninguno)'}`
+    const r = await preguntar(`${TAREA_HU}\n\n${base}\n\nCASOS YA PROPUESTOS:\n${contexto.propuestos()}`)
+    const criterios: { id: string, texto: string, probable: boolean, motivo: string }[] = (r?.criterios ?? []).map((c: any, i: number) => ({
+        id: /^CA-\d+$/i.test(String(c?.id ?? '')) ? String(c.id).toUpperCase() : `CA-${i + 1}`, texto: normalizar(String(c?.texto ?? '').trim()),
+        probable: c?.probable !== false, motivo: normalizar(String(c?.motivo ?? '').trim())
+    })).filter((c: any) => c.texto)
+    if (!criterios.length) hu.criterios.forEach((t, i) => criterios.push({ id: `CA-${i + 1}`, texto: t, probable: true, motivo: '' }))
+    const casos: any[] = []
+    const agregar = (lista: any[]) => {
+        for (const n of lista ?? []) {
+            if (!n?.pregunta || !n?.esperado || contexto.repetido(String(n.pregunta)) || casos.some(x => normal(x.pregunta) === normal(String(n.pregunta)))) continue
+            const id = String(n.criterio_hu ?? '').toUpperCase().match(/CA-?\d+/)?.[0]?.replace(/^CA-?/, 'CA-') ?? ''
+            const crit = criterios.find(c => c.id === id)
+            casos.push(limpiarCaso({ ...n, fuente: `HU ${hu.clave}${id ? ` · ${id}` : ''}` }, { origen: 'hu', documento: `HU ${hu.clave}`, criterioHU: id, criterioTexto: crit?.texto ?? '' }))
+        }
+    }
+    agregar(r?.nuevos ?? [])
+    const sinCasos = criterios.filter(c => c.probable && !casos.some(x => x.criterioHU === c.id))
+    if (sinCasos.length) {
+        console.log(`   Criterios sin casos todavía: ${sinCasos.map(c => c.id).join(', ')} → se piden aparte`)
+        const r2 = await preguntar(`${TAREA_HU}\n\nSOLO estos criterios todavía no tienen casos: propón de 1 a 3 casos para cada uno en «nuevos» (deja «criterios» igual).\n${sinCasos.map(c => `${c.id}. ${c.texto}`).join('\n')}\n\n${base}\n\nCASOS YA PROPUESTOS:\n${contexto.propuestos()}\n${casos.map(c => `- (${c.criterioHU}) ${c.pregunta}`).join('\n')}`)
+        agregar(r2?.nuevos ?? [])
+    }
+    const conflictos = (r?.conflictos ?? []).filter((c: any) => c?.detalle).map((c: any) => ({ documento: `HU ${hu.clave}${c.criterio ? ` · ${c.criterio}` : ''}: ${c.detalle}`, ficha: 'Manda la ficha', fuente: `HU ${hu.clave}` }))
+    const resumen = criterios.map(c => ({ ...c, casos: casos.filter(x => x.criterioHU === c.id).length }))
+    console.log(`   HU ${hu.clave}: ${criterios.length} criterio/s de aceptación · ${resumen.filter(c => c.casos).length} con casos · ${criterios.filter(c => !c.probable).length} no se comprueban conversando · ${casos.length} caso/s`)
+    return { casos, criterios: resumen, conflictos }
+}
+
+// ---------- HU de una pantalla del portal (no es un agente de chat) ----------
+const TAREA_HU_PORTAL = `TAREA (el texto es una HISTORIA DE USUARIO de Jira de una PANTALLA DEL PORTAL, no de un agente de chat, con sus
+CRITERIOS DE ACEPTACIÓN):
+1. «criterios»: cada criterio de aceptación de la HU, en orden, con id CA-1, CA-2… y su texto TAL CUAL. Si la HU no
+   los numera, numéralos tú. «probable»: true si se puede comprobar usando la pantalla en el navegador (ver elementos,
+   escribir, tocar botones, mensajes, redirecciones, correos que llegan); false si es de proceso, métricas o
+   configuración interna que no se ve al usar la pantalla, con el «motivo» en una frase.
+2. «nuevos»: para CADA criterio probable, de 1 a 3 casos funcionales que lo prueben (uno positivo y, si aplica, uno
+   negativo o de borde), cada uno con:
+   «criterio_hu»: "CA-n"; «titulo»: una frase que dice qué se comprueba; «precondicion»: lo que debe estar listo antes
+   (o vacío); «accion»: lo que hace el usuario (va en «Cuando…»); «esperado»: lo que debe verse o pasar;
+   «grupo»: "Positivo", "Negativo" o "Borde".
+   Los textos exactos (mensajes, botones, enlaces) salen SOLO de la HU; si la HU no los da, describe el
+   comportamiento sin inventar textos.
+No repitas casos que ya existen en Jira o que ya se propusieron.
+JSON: {"criterios":[{"id":"CA-1","texto":"","probable":true,"motivo":""}],"nuevos":[{"criterio_hu":"CA-1","titulo":"","precondicion":"","accion":"","esperado":"","grupo":"Positivo"}]}`
+const GRUPOS_PORTAL = ['Positivo', 'Negativo', 'Borde']
+
+async function casosDeHUPortal(hu: HU, contexto: { ya: string, repetido: (t: string) => boolean }) {
+    const base = `HU ${hu.clave} · ${hu.titulo}\n\n${hu.texto.slice(0, 12_000)}`
+        + (hu.criterios.length ? `\n\nCRITERIOS DE ACEPTACIÓN DETECTADOS (${hu.criterios.length}):\n${hu.criterios.map((c, i) => `CA-${i + 1}. ${c}`).join('\n')}` : '')
+        + `\n\nCASOS QUE YA EXISTEN EN JIRA:\n${contexto.ya || '(ninguno)'}`
+    const r = await preguntar(`${TAREA_HU_PORTAL}\n\n${base}`)
+    const criterios: { id: string, texto: string, probable: boolean, motivo: string }[] = (r?.criterios ?? []).map((c: any, i: number) => ({
+        id: /^CA-\d+$/i.test(String(c?.id ?? '')) ? String(c.id).toUpperCase() : `CA-${i + 1}`, texto: normalizar(String(c?.texto ?? '').trim()),
+        probable: c?.probable !== false, motivo: normalizar(String(c?.motivo ?? '').trim())
+    })).filter((c: any) => c.texto)
+    if (!criterios.length) hu.criterios.forEach((t, i) => criterios.push({ id: `CA-${i + 1}`, texto: t, probable: true, motivo: '' }))
+    const casos: any[] = []
+    const agregar = (lista: any[]) => {
+        for (const n of lista ?? []) {
+            const titulo = normalizar(String(n?.titulo ?? '').trim()), esperado = normalizar(String(n?.esperado ?? '').trim())
+            if (!titulo || !esperado || contexto.repetido(titulo) || casos.some(x => normal(x.titulo) === normal(titulo))) continue
+            const id = String(n.criterio_hu ?? '').toUpperCase().match(/CA-?\d+/)?.[0]?.replace(/^CA-?/, 'CA-') ?? ''
+            const crit = criterios.find(c => c.id === id)
+            casos.push({
+                pregunta: titulo, titulo, accion: normalizar(String(n?.accion ?? '').trim()), precondicion: normalizar(String(n?.precondicion ?? '').trim()),
+                esperado, grupo: GRUPOS_PORTAL.includes(n?.grupo) ? n.grupo : 'Positivo', categoria: '', criterios: [], critico: false,
+                fuente: `HU ${hu.clave}${id ? ` · ${id}` : ''}`, origen: 'hu', documento: `HU ${hu.clave}`, criterioHU: id, criterioTexto: crit?.texto ?? '', portal: true
+            })
+        }
+    }
+    agregar(r?.nuevos ?? [])
+    const sinCasos = criterios.filter(c => c.probable && !casos.some(x => x.criterioHU === c.id))
+    if (sinCasos.length) {
+        console.log(`   Criterios sin casos todavía: ${sinCasos.map(c => c.id).join(', ')} → se piden aparte`)
+        const r2 = await preguntar(`${TAREA_HU_PORTAL}\n\nSOLO estos criterios todavía no tienen casos: propón de 1 a 3 casos para cada uno en «nuevos» (deja «criterios» igual).\n${sinCasos.map(c => `${c.id}. ${c.texto}`).join('\n')}\n\n${base}\n\nCASOS YA PROPUESTOS:\n${casos.map(c => `- (${c.criterioHU}) ${c.titulo}`).join('\n')}`)
+        agregar(r2?.nuevos ?? [])
+    }
+    const resumen = criterios.map(c => ({ ...c, casos: casos.filter(x => x.criterioHU === c.id).length }))
+    console.log(`   HU ${hu.clave}: ${criterios.length} criterio/s de aceptación · ${resumen.filter(c => c.casos).length} con casos · ${criterios.filter(c => !c.probable).length} no se comprueban en la pantalla · ${casos.length} caso/s`)
+    return { casos, criterios: resumen }
+}
+const codigosPortalLocales = (agente: AgenteGen): string[] => { try { return (JSON.parse(fs.readFileSync(agente.archivoPortal!, 'utf8')).casos ?? []).map((c: any) => String(c.codigo ?? '')) } catch { return [] } }
+const numeroPortal = (c: string) => Number(String(c ?? '').match(/-(\d+)$/)?.[1] ?? 0)
+
+async function analizarHUPortal(clave: string, hu: HU) {
+    const agente = AGENTES[clave]
+    console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
+    const ya = agente.te ? await existentes(agente.te) : []
+    const listaYa = ya.map(e => `${e.codigo} | ${e.mensaje.slice(0, 120)}`).join('\n')
+    const yaTextos = new Set(ya.map(e => normal(e.mensaje)))
+    const r = await casosDeHUPortal(hu, { ya: listaYa, repetido: (t: string) => yaTextos.has(normal(t)) })
+    const usados = new Set([...ya.map(e => e.codigo), ...codigosPortalLocales(agente)])
+    let mayor = Math.max(0, ...[...usados].map(numeroPortal))
+    for (const n of r.casos) {
+        do { n.codigo = `${agente.codigoPrefijo}-${String(++mayor).padStart(2, '0')}` } while (usados.has(n.codigo))
+        n.id = `${agente.prefijo}-${String(numeroPortal(n.codigo)).padStart(2, '0')}`
+    }
+    fs.mkdirSync(CARPETA, { recursive: true })
+    const archivo = path.join(CARPETA, `propuesta-${clave}.json`)
+    fs.writeFileSync(archivo, JSON.stringify({
+        generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te, portal: true,
+        documento: `HU ${hu.clave} (pantalla del portal)`, adicional: '', existentes: ya.length, tokens, generadoCon: nombreGenerador,
+        categorias: [], porCategoria: {}, seccionF: null, nuevos: r.casos, cambios: [], conflictos: [], quitados: [],
+        hu: { clave: hu.clave, titulo: hu.titulo, criterios: r.criterios, sinFicha: true, portal: true }
+    }, null, 2))
+    console.log(`\n💾 Propuesta desde la HU ${hu.clave}: ${r.casos.length} casos funcionales · ${ya.length} ya existentes en ${agente.te}`)
+    console.log(`   ${nombreGenerador}: ${tokens.toLocaleString('es')} tokens · ${path.relative(process.cwd(), archivo)}`)
+    console.log('   Nada se creó en Jira. Revise la propuesta en el panel («Generar casos»). Los casos nuevos quedan como manuales hasta automatizarlos.')
+}
+
+// Sub Test de una pantalla del portal: mismo formato que los de GOOG-434/450/451.
+function descripcionPortal(c: any) {
+    const accion = c.accion || 'realiza la acción del caso'
+    return {
+        type: 'doc', version: 1, content: [
+            titulo('Descripción (BDD / Gherkin)'),
+            parrafo(t(`Dado que el usuario abre la pantalla de entrada del Piloto GeminiSV${c.precondicion ? ` (${c.precondicion})` : ' (sin sesión iniciada)'}`), br,
+                t(`Cuando ${accion}`), br, t(`Entonces ${String(c.esperado).charAt(0).toLowerCase()}${String(c.esperado).slice(1)}`)),
+            titulo('Pasos a reproducir'),
+            parrafo(t('1. Abrir la pantalla de entrada del Piloto GeminiSV.'), br, t(`2. Preparar la precondición: ${c.precondicion || 'no tener sesión iniciada'}.`), br,
+                t(`3. ${accion.charAt(0).toUpperCase()}${accion.slice(1)}.`), br, t('4. Comparar el resultado con el resultado esperado.')),
+            titulo('Resultado esperado'),
+            parrafo(t(c.esperado)),
+            ...(c.criterioHU ? [parrafo(t('Criterio de aceptación:', [{ type: 'strong' }]), t(` ${c.documento || 'HU'} · ${c.criterioHU}${c.criterioTexto ? ` — ${c.criterioTexto}` : ''}`))] : [])
+        ]
+    }
+}
+
+async function crearPortal(clave: string, datos: any, confirmar: boolean) {
+    const agente = AGENTES[clave]
+    const formato = new RegExp(`^${agente.codigoPrefijo}-\\d+$`)
+    const casos: any[] = (datos.casos ?? []).filter((c: any) => c?.pregunta && c?.esperado && formato.test(c?.codigo ?? ''))
+    if (!casos.length) salir('No hay casos marcados para crear.')
+    const proyecto = agente.te.split('-')[0]
+    const ya = await existentes(agente.te)
+    const usados = new Set([...ya.map(e => e.codigo), ...codigosPortalLocales(agente)])
+    const enPropuesta: string[] = (() => { try { return (JSON.parse(fs.readFileSync(path.join(CARPETA, `propuesta-${clave}.json`), 'utf8')).nuevos ?? []).map((n: any) => n.codigo) } catch { return [] } })()
+    let mayor = Math.max(0, ...[...usados].map(numeroPortal), ...casos.map(c => numeroPortal(c.codigo)), ...enPropuesta.map(numeroPortal))
+    const yaExisten: { codigo: string, jira: string }[] = []
+    const aCrear = casos.filter(c => {
+        const dup = ya.find(e => normal(e.mensaje) === normal(c.pregunta))
+        if (dup) { console.log(`  ⏭  ${c.codigo} ya existe como ${dup.clave}: no se crea`); yaExisten.push({ codigo: c.codigo, jira: dup.clave }); return false }
+        if (usados.has(c.codigo)) { const libre = `${agente.codigoPrefijo}-${String(++mayor).padStart(2, '0')}`; console.log(`  🔢 ${c.codigo} ya está ocupado: se crea como ${libre}`); c.codigoPropuesta = c.codigo; c.codigo = libre }
+        usados.add(c.codigo)
+        return true
+    })
+    console.log(`\n${confirmar ? '📤 Creando' : '👀 Vista previa:'} ${aCrear.length} Sub Test/s en ${agente.te} (${agente.nombre})`)
+    for (const c of aCrear) console.log(`  • ${c.codigo} | ${c.pregunta} (${c.grupo})`)
+    if (!confirmar) { console.log('\n   No se creó nada. Para crear, confirme en el panel.'); return }
+    const creados: any[] = []
+    for (const c of aCrear) {
+        const r = await jira('/rest/api/3/issue', {
+            method: 'POST', body: JSON.stringify({
+                fields: {
+                    project: { key: proyecto }, issuetype: { id: TIPO_SUBTEST }, parent: { key: agente.te },
+                    summary: `${c.codigo} | ${String(c.pregunta).slice(0, 220)} (${c.grupo})`,
+                    description: descripcionPortal(c), labels: ['generado-desde-hu']
+                }
+            })
+        })
+        if (!r.ok) { console.log(`  ❌ ${c.codigo}: Jira respondió ${r.status} ${(await r.text()).slice(0, 300)}`); continue }
+        const d: any = await r.json()
+        creados.push({ ...c, jira: d.key })
+        console.log(`  ✅ ${d.key} · ${c.codigo} | ${c.pregunta}`)
+    }
+    if (creados.length) {
+        // Se agregan al archivo de casos del portal como manuales: aparecen en «Ejecutar» (NO EVALUADO) hasta automatizarlos.
+        const modulo = JSON.parse(fs.readFileSync(agente.archivoPortal!, 'utf8'))
+        for (const c of creados) {
+            modulo.casos = (modulo.casos ?? []).filter((x: any) => x.jira !== c.jira && x.codigo !== c.codigo)
+            modulo.casos.push({
+                id: `${agente.prefijo}-${String(numeroPortal(c.codigo)).padStart(2, '0')}`, codigo: c.codigo, jira: c.jira, grupo: c.grupo, titulo: c.pregunta, esperado: c.esperado,
+                ejecucion: 'manual', motivo: `caso nuevo desde la ${c.documento || 'HU'}${c.criterioHU ? ` (${c.criterioHU})` : ''}: todavía no está automatizado`,
+                ...(c.precondicion ? { precondicion: c.precondicion } : {}), ...(c.accion ? { accion: c.accion } : {}), ...(c.criterioHU ? { criterioHU: c.criterioHU } : {})
+            })
+        }
+        fs.writeFileSync(agente.archivoPortal!, JSON.stringify(modulo, null, 2))
+        console.log(`\n💾 ${creados.length} caso/s agregados a ${path.relative(process.cwd(), agente.archivoPortal!)} como manuales: ya aparecen en «Ejecutar».`)
+    }
+    const rutaPropuesta = path.join(CARPETA, `propuesta-${clave}.json`)
+    const listos = [...creados.map(c => ({ codigo: c.codigoPropuesta ?? c.codigo, jira: c.jira, codigoJira: c.codigo })), ...yaExisten.map(x => ({ ...x, codigoJira: '', yaExistia: true }))]
+    if (listos.length && fs.existsSync(rutaPropuesta)) {
+        try {
+            const prop = JSON.parse(fs.readFileSync(rutaPropuesta, 'utf8'))
+            const fuera = new Set(listos.map(x => x.codigo))
+            prop.nuevos = (prop.nuevos ?? []).filter((n: any) => !fuera.has(n.codigo))
+            prop.creados = [...(prop.creados ?? []), ...listos.map(x => ({ ...x, fecha: new Date().toISOString() }))]
+            fs.writeFileSync(rutaPropuesta, JSON.stringify(prop, null, 2))
+        } catch (e: any) { console.log(`  ⚠️  No se pudo actualizar la propuesta del panel: ${e?.message ?? e}`) }
+    }
+    console.log(`\n✔ Creados: ${creados.map(c => c.jira).join(', ') || 'ninguno'} · no se cambió ningún estado ni caso existente.`)
 }
 
 type Existente = { clave: string, codigo: string, mensaje: string, grupo: string, esperado: string, estado: string, fuente?: string, tieneCriterios?: boolean }
@@ -676,7 +941,7 @@ function limpiarCaso(n: any, extra: Record<string, any>) {
     }
 }
 
-async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string) {
+async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string, hu?: HU) {
     const agente = AGENTES[clave]
     const nombreFicha = argumento('nombre') || path.basename(rutaFicha)   // el panel pasa el nombre original
     const nombreAdicional = rutaAdicional ? (argumento('nombre-adicional') || path.basename(rutaAdicional)) : ''
@@ -958,6 +1223,14 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
         yaEnJiraF.push(`${s.codigoFicha} → ${mejores.map(({ e }) => e.clave).join(' o ')} (es el mismo caso con otras palabras: queda sin marcar; vea «Ya en Jira» en la fila)`)
         console.log(`  🔗 ${s.codigoFicha} parece estar ya en Jira: ${mejores.map(({ e }) => `${e.codigo} · ${e.clave} (${e.estado || 'sin estado'})`).join(' o ')}`)
     }
+    // HU de Jira (--hu): casos para cada criterio de aceptación del PO, con los datos de la ficha.
+    let resumenHU: any = null
+    if (hu) {
+        console.log(`\n📋 Analizando los criterios de aceptación de la HU ${hu.clave} (con la ficha como fuente de verdad)`)
+        const r = await casosDeHU(hu, { ficha: resumenFicha(), ya: listaYa, propuestos: yaPropuestos, repetido })
+        nuevos.push(...r.casos); conflictos.push(...r.conflictos)
+        resumenHU = { clave: hu.clave, titulo: hu.titulo, criterios: r.criterios }
+    }
     if (descartadosF.length) console.log(`   🗑️  ${descartadosF.length} caso/s nuevo/s descartado/s porque la sección F ya los trae: ${descartadosF.join(' · ')}`)
     // Un caso propuesto que resultó ser uno de los sugeridos por la ficha se quita.
     const deFicha = new Set(sugeridos.map(s => normal(s.pregunta)))
@@ -968,7 +1241,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
 
     // Códigos: los sugeridos conservan el de la ficha si está libre; el resto sigue al mayor.
     const usados = new Set(ya.map(e => e.codigo))
-    const numero = (c: string) => Number(c.match(/^C-(\d+)$/)?.[1] ?? 0)
+    const numero = (c: string) => Number(String(c ?? "").match(/(?:^|-)C-(\d+)$/)?.[1] ?? 0)   // «C-07» o «DUI-C-07»
     let mayor = Math.max(0, ...ya.map(e => numero(e.codigo)), ...sugeridos.map(s => numero(s.codigoFicha)))
     const siguiente = () => `C-${String(++mayor).padStart(2, '0')}`
     for (const s of sugeridos) { s.codigo = /^C-\d+$/.test(s.codigoFicha) && !usados.has(s.codigoFicha) ? s.codigoFicha : siguiente(); usados.add(s.codigo) }
@@ -1002,7 +1275,7 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     fs.writeFileSync(archivo, JSON.stringify({
         generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te,
         documento: nombreFicha, adicional: nombreAdicional, existentes: ya.length, tokens, generadoCon: nombreGenerador,
-        categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: ofrecidos, cambios, conflictos,
+        categorias: CATEGORIAS, porCategoria, seccionF: resumenF, nuevos: ofrecidos, cambios, conflictos, ...(resumenHU ? { hu: resumenHU } : {}),
         quitados, ...(quitados.length ? { avisoEliminados: 'pendiente' } : {})
     }, null, 2))
     if (quitados.length) console.log(`   🗂  ${quitados.length} caso/s que usted eliminó antes volvieron a salir: quedan eliminados y el panel le preguntará si los vuelve a cargar.`)
@@ -1020,6 +1293,47 @@ async function analizar(clave: string, rutaFicha: string, rutaAdicional?: string
     console.log('   Nada se creó en Jira. Revise la propuesta en el panel («Generar casos»).')
 }
 
+// ---------- Generar desde la HU (--hu sin --documento) ----------
+// Si la HU tiene la ficha adjunta (PDF/Word), se usa como fuente de verdad (análisis completo de la ficha + HU).
+// Si no, se generan los casos solo desde la HU, sin inventar datos.
+async function analizarDesdeHU(clave: string, claveHU: string) {
+    const agente = AGENTES[clave]
+    if ((await elegirGenerador()) === 'groq' && !process.env.GROQ_API_KEY) salir('Falta GROQ_API_KEY en .env.local.')
+    console.log(`\n📋 Leyendo la HU ${claveHU} de Jira (solo lectura)`)
+    const hu = await leerHU(claveHU)
+    console.log(`   «${hu.titulo}» · ${hu.criterios.length} criterio/s de aceptación encontrados en la descripción${hu.adjuntos.length ? ` · ${hu.adjuntos.length} adjunto/s` : ''}`)
+    if (hu.texto.length < 40) salir(`La HU ${claveHU} casi no tiene descripción: no hay criterios de aceptación que analizar.`)
+    if (agente.portal) return analizarHUPortal(clave, hu)
+    const ficha = await descargarFichaDeHU(hu)
+    if (ficha) {
+        console.log(`   📘 La HU trae la ficha adjunta (${path.basename(ficha)}): se usa como fuente de verdad.`)
+        return analizar(clave, ficha, undefined, hu)
+    }
+    console.log('   (la HU no trae una ficha adjunta: los casos salen solo de la HU, sin inventar datos)')
+    if (agente.te) console.log(`📥 Leyendo los casos que ya existen en ${agente.te} (Jira, solo lectura)`)
+    const ya = agente.te ? await existentes(agente.te) : []
+    const listaYa = ya.map(e => `${e.codigo} | ${e.mensaje.slice(0, 90)} | esperado: ${e.esperado.slice(0, 90)}`).join('\n')
+    const yaTextos = new Set(ya.map(e => normal(e.mensaje)))
+    const r = await casosDeHU(hu, { ya: listaYa, propuestos: () => '(ninguno)', repetido: (p: string) => yaTextos.has(normal(p)) })
+    const usados = new Set(ya.map(e => e.codigo))
+    const numero = (c: string) => Number(String(c ?? "").match(/(?:^|-)C-(\d+)$/)?.[1] ?? 0)   // «C-07» o «DUI-C-07»
+    let mayor = Math.max(0, ...ya.map(e => numero(e.codigo)))
+    for (const n of r.casos) { do { n.codigo = `C-${String(++mayor).padStart(2, '0')}` } while (usados.has(n.codigo)); n.id = `${agente.prefijo}-${n.codigo}` }
+    fs.mkdirSync(CARPETA, { recursive: true })
+    const archivo = path.join(CARPETA, `propuesta-${clave}.json`)
+    const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, r.casos.filter(x => x.categoria === c).length]))
+    fs.writeFileSync(archivo, JSON.stringify({
+        generado: new Date().toISOString(), agente: clave, nombreAgente: agente.nombre, te: agente.te,
+        documento: `HU ${hu.clave} (sin ficha)`, adicional: '', existentes: ya.length, tokens, generadoCon: nombreGenerador,
+        categorias: CATEGORIAS, porCategoria, seccionF: null, nuevos: r.casos, cambios: [], conflictos: r.conflictos, quitados: [],
+        hu: { clave: hu.clave, titulo: hu.titulo, criterios: r.criterios, sinFicha: true }
+    }, null, 2))
+    console.log(`\n💾 Propuesta desde la HU ${hu.clave}: ${r.casos.length} casos · ${ya.length} ya existentes`)
+    console.log(`   Por categoría: ${CATEGORIAS.map(c => `${c} ${porCategoria[c]}`).join(' · ')}`)
+    console.log(`   ${nombreGenerador}: ${tokens.toLocaleString('es')} tokens · ${path.relative(process.cwd(), archivo)}`)
+    console.log('   Nada se creó en Jira. Revise la propuesta en el panel («Generar casos»).')
+}
+
 // ---------- Crear en Jira ----------
 
 const parrafo = (...partes: any[]) => ({ type: 'paragraph', content: partes })
@@ -1029,7 +1343,8 @@ const titulo = (text: string) => ({ type: 'heading', attrs: { level: 3 }, conten
 
 // Estado del caso según de dónde salió (va en la línea «Fuente:» de Jira y en el JSON).
 const estadoDe = (c: any) => c.origen === 'ficha' ? `Nuevo (caso sugerido de la ficha${c.codigoFicha ? ` ${c.codigoFicha}` : ''}${c.editado ? ', editado en el panel' : ''})`
-    : c.origen === 'adicional' ? 'Nuevo (generado desde documento adicional)' : 'Nuevo (generado desde documento)'
+    : c.origen === 'adicional' ? 'Nuevo (generado desde documento adicional)'
+    : c.origen === 'hu' ? `Nuevo (generado desde la ${c.documento || 'HU'}${c.criterioHU ? `, criterio de aceptación ${c.criterioHU}` : ''})` : 'Nuevo (generado desde documento)'
 const turnosDe = (c: any): string[] => Array.isArray(c.turnos) && c.turnos.length > 1 ? c.turnos : [c.pregunta]
 // Lo que va en el resumen de Jira: la pregunta, o todos los mensajes de la conversación separados por « / ».
 const textoCompleto = (c: any) => turnosDe(c).join(' / ')
@@ -1270,6 +1585,7 @@ async function crear(clave: string, rutaJson: string, confirmar: boolean) {
     if (!agente.te) salir(`${agente.nombre} todavía no tiene Test Execution en Jira: no se puede crear. Descargue el borrador desde el panel.`)
     if (!fs.existsSync(rutaJson)) salir(`No encuentro ${rutaJson}`)
     const datos = JSON.parse(fs.readFileSync(rutaJson, 'utf8'))
+    if (agente.portal) return crearPortal(clave, datos, confirmar)
     const casos: any[] = (datos.casos ?? []).filter((c: any) => c?.pregunta && c?.esperado && /^C-\d+$/.test(c?.codigo ?? ''))
     if (!casos.length) salir('No hay casos marcados para crear.')
     const proyecto = agente.te.split('-')[0]
@@ -1428,5 +1744,15 @@ else if (argumento('crear')) await crear(clave, path.resolve(argumento('crear')!
 else if (process.argv.includes('--listar-jira')) await listarJira(clave)
 else if (argumento('quitar-criterios')) await quitarCriterios(clave, path.resolve(argumento('quitar-criterios')!), process.argv.includes('--confirmar'))
 else if (argumento('actualizar')) await actualizar(clave, path.resolve(argumento('actualizar')!), process.argv.includes('--confirmar'))
-else if (argumento('documento')) await analizar(clave, path.resolve(argumento('documento')!), argumento('adicional') ? path.resolve(argumento('adicional')!) : undefined)
+else if (AGENTES[clave].portal && (argumento('documento') || process.argv.includes('--crear-te'))) salir(`${AGENTES[clave].nombre} es una pantalla del portal: sus casos se generan desde la HU de Jira (--hu).`)
+else if (argumento('documento')) {
+    const claveHU = (argumento('hu') || '').toUpperCase()
+    if (claveHU && !/^[A-Z][A-Z0-9]+-\d+$/.test(claveHU)) salir(`«${claveHU}» no es una clave de Jira (ej. GOOG-486).`)
+    await analizar(clave, path.resolve(argumento('documento')!), argumento('adicional') ? path.resolve(argumento('adicional')!) : undefined, claveHU ? await leerHU(claveHU) : undefined)
+}
+else if (argumento('hu')) {
+    const claveHU = argumento('hu')!.toUpperCase()
+    if (!/^[A-Z][A-Z0-9]+-\d+$/.test(claveHU)) salir(`«${claveHU}» no es una clave de Jira (ej. GOOG-486).`)
+    await analizarDesdeHU(clave, claveHU)
+}
 else salir('Use --documento "ficha.pdf" (y opcional --adicional "otro.pdf") para analizar, o --crear archivo.json para crear en Jira.')

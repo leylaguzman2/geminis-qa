@@ -181,10 +181,12 @@ export function bloquesComplementarias(extras: Ejecucion[]): Bloque[] {
         if (noCumple.length) { b.push({ tipo: 'parrafo', texto: 'Observaciones:', negrita: true, color: '1B365D' }); b.push({ tipo: 'vinetas', textos: noCumple }) }
         if (r.juez?.resumen) b.push({ tipo: 'parrafo', texto: `Nota del juez: ${r.juez.resumen}`, color: '7F7F7F', tam: 10 })
         r.turnos.forEach((t, i) => {
-            const c = capturas.get(t.captura)
-            if (!c) return
-            const { ancho, alto } = tamañoJpg(c.datos)
-            b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} turno ${i + 1}` })
+            for (const [k, nombre] of [t.captura, ...(t.capturasExtra ?? [])].entries()) {
+                const c = capturas.get(nombre)
+                if (!c) continue
+                const { ancho, alto } = tamañoJpg(c.datos)
+                b.push({ tipo: 'imagen', datos: c.datos, ancho, alto, nombre: `${r.id} turno ${i + 1}${k ? ` parte ${k + 1}` : ''}` })
+            }
         })
     }
     return b

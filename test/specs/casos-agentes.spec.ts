@@ -6,7 +6,7 @@ import {
 } from '../Casos de prueba/tipos'
 import { ChatAgentePage, enlacesDe } from '../pageobjects/chat-agente.page'
 import { calificarConversacion } from '../utils/juez'
-import { capturar, hoy, mensajeDe, revisar } from '../utils/reglas'
+import { capturar, capturarRespuesta, hoy, mensajeDe, revisar } from '../utils/reglas'
 
 // Ejecuta los casos de "test/Casos de prueba" (una prueba por caso). Se eligen
 // con el menú (npm run casos) o todos juntos con npm test. Cada caso termina
@@ -71,8 +71,8 @@ async function ejecutarRepeticion(page: Page, testInfo: TestInfo, caso: CasoDePr
         }
         const { texto, arbol } = await chat.leerUltimaRespuesta()
         const verificaciones = revisar(turno, texto, arbol)
-        const captura = await capturar(page, testInfo, `${prefijo}-${n}-turno`)
-        rep.turnos.push({ mensaje: turno.mensaje, respuesta: texto, segundos, captura, verificaciones, enlaces: enlacesDe(arbol, texto) })
+        const { captura, capturasExtra } = await capturarRespuesta(chat, page, testInfo, `${prefijo}-${n}-turno`)
+        rep.turnos.push({ mensaje: turno.mensaje, respuesta: texto, segundos, captura, ...(capturasExtra.length ? { capturasExtra } : {}), verificaciones, enlaces: enlacesDe(arbol, texto) })
         console.log(`  🤖 Agente (${segundos} s): ${texto.split('\n')[0].slice(0, 120)}…`)
         for (const v of verificaciones) {
             console.log(`     ${v.ok ? '✅' : '❌'} ${v.regla}${v.fragmento ? ` → «${v.fragmento}»` : ''}`)

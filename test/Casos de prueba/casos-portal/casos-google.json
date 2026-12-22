@@ -1,0 +1,117 @@
+{
+  "modulo": "Registro con Google",
+  "clave": "google",
+  "historia": "GOOG-407",
+  "testExecution": "GOOG-450",
+  "prefijo": "PORTAL-GOOGLE",
+  "nota": "Casos de los Sub Tests de GOOG-450. ejecucion: auto = automático; manual = necesita cuentas de Google de prueba, la consola de Keycloak o correos reales.",
+  "casos": [
+    {
+      "id": "PORTAL-GOOGLE-01",
+      "codigo": "GOOGLE-01",
+      "jira": "GOOG-452",
+      "grupo": "Positivo",
+      "titulo": "\"Continuar con Google\" pasa por Keycloak; la app no se conecta a Google por separado",
+      "esperado": "La redirección pasa por el dominio de Keycloak (endpoint del proveedor de identidad de Google, ej. /realms/.../broker/google/...) antes de llegar a accounts.google.com, y al volver de Google regresa por Keycloak; la aplicación no llama a Google por separado.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-GOOGLE-02",
+      "codigo": "GOOGLE-02",
+      "jira": "GOOG-453",
+      "grupo": "Positivo",
+      "titulo": "Un usuario sin cuenta se registra con Google y no se le pide contraseña",
+      "esperado": "Se crea la cuenta en Keycloak con el correo de Google, el usuario llega al inicio de la plataforma y en ningún paso se le pide crear una contraseña.",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google de prueba sin registrar en el Piloto (crea una cuenta)"
+    },
+    {
+      "id": "PORTAL-GOOGLE-03",
+      "codigo": "GOOGLE-03",
+      "jira": "GOOG-455",
+      "grupo": "Positivo",
+      "titulo": "Un usuario registrado con Google inicia sesión con \"Continuar con Google\"",
+      "esperado": "El usuario entra al inicio de la plataforma; el menú de perfil muestra el mismo nombre y correo de su cuenta (no se crea una cuenta nueva).",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google de prueba registrada en GOOGLE-02"
+    },
+    {
+      "id": "PORTAL-GOOGLE-04",
+      "codigo": "GOOGLE-04",
+      "jira": "GOOG-456",
+      "grupo": "Positivo",
+      "titulo": "El registro con correo y contraseña sigue funcionando igual",
+      "esperado": "El registro con correo y contraseña se completa sin cambios en el flujo, y el usuario puede iniciar sesión con esas credenciales y llegar al inicio de la plataforma.",
+      "ejecucion": "manual",
+      "motivo": "crea una cuenta nueva y necesita un correo nuevo con acceso a su bandeja"
+    },
+    {
+      "id": "PORTAL-GOOGLE-05",
+      "codigo": "GOOGLE-05",
+      "jira": "GOOG-457",
+      "grupo": "Positivo",
+      "titulo": "Un usuario que ya existía conserva su cuenta, su contraseña y su acceso",
+      "esperado": "El usuario entra con su contraseña de siempre, sin pasos nuevos ni pedidos de vinculación; el perfil muestra su mismo nombre y correo y conserva su acceso.",
+      "ejecucion": "auto"
+    },
+    {
+      "id": "PORTAL-GOOGLE-06",
+      "codigo": "GOOGLE-06",
+      "jira": "GOOG-458",
+      "grupo": "Negativo",
+      "titulo": "Un correo registrado con Google no puede crear una segunda cuenta con contraseña",
+      "esperado": "Keycloak no crea una cuenta nueva: el correo sigue correspondiendo a una sola cuenta (se rechaza el registro o se dirige al usuario a su cuenta existente), y en la consola de Keycloak solo existe un usuario con ese correo.",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google de prueba (GOOGLE-02) y revisar la consola de Keycloak"
+    },
+    {
+      "id": "PORTAL-GOOGLE-07",
+      "codigo": "GOOGLE-07",
+      "jira": "GOOG-459",
+      "grupo": "Positivo",
+      "titulo": "Un usuario con contraseña que entra con Google y el mismo correo llega a su cuenta existente",
+      "esperado": "El usuario entra a su misma cuenta (mismo nombre, correo y datos), la identidad de Google queda vinculada a ella y en la consola de Keycloak sigue existiendo un solo usuario con ese correo.",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google de prueba con el mismo correo de una cuenta con contraseña"
+    },
+    {
+      "id": "PORTAL-GOOGLE-08",
+      "codigo": "GOOGLE-08",
+      "jira": "GOOG-460",
+      "grupo": "Positivo",
+      "titulo": "Después de entrar con Google, ese usuario sigue pudiendo entrar con correo y contraseña",
+      "esperado": "El usuario entra con su correo y su contraseña a la misma cuenta a la que llegó con Google; vincular Google no anuló ni cambió su contraseña.",
+      "ejecucion": "manual",
+      "motivo": "depende de GOOGLE-07 (cuenta de Google de prueba)"
+    },
+    {
+      "id": "PORTAL-GOOGLE-09",
+      "codigo": "GOOGLE-09",
+      "jira": "GOOG-461",
+      "grupo": "Negativo",
+      "titulo": "Se rechaza una cuenta de Google con correo no verificado",
+      "esperado": "El usuario no entra a la plataforma, ve el mensaje \"No se pudo completar el acceso con Google. Intente de nuevo o entre con su correo.\" y no se crea ninguna cuenta en Keycloak con ese correo.",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google con correo no verificado"
+    },
+    {
+      "id": "PORTAL-GOOGLE-10",
+      "codigo": "GOOGLE-10",
+      "jira": "GOOG-462",
+      "grupo": "Negativo",
+      "titulo": "Si el usuario cancela el acceso con Google, ve el mensaje de error y no se crea ni cambia ninguna cuenta",
+      "esperado": "En ambos intentos se muestra \"No se pudo completar el acceso con Google. Intente de nuevo o entre con su correo.\", el usuario no entra, no se crea una cuenta nueva y la cuenta existente queda sin cambios.",
+      "ejecucion": "manual",
+      "motivo": "necesita una cuenta de Google de prueba para llegar a la pantalla de Google y cancelar"
+    },
+    {
+      "id": "PORTAL-GOOGLE-11",
+      "codigo": "GOOGLE-11",
+      "jira": "GOOG-463",
+      "grupo": "Negativo",
+      "titulo": "Si el acceso con Google falla, ve el mismo mensaje y no se crea ni cambia ninguna cuenta",
+      "esperado": "Se muestra \"No se pudo completar el acceso con Google. Intente de nuevo o entre con su correo.\", el usuario no entra, no se crea ninguna cuenta y ninguna cuenta existente cambia; el usuario puede volver a intentarlo o entrar con su correo.",
+      "ejecucion": "auto"
+    }
+  ]
+}

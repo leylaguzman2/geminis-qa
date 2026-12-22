@@ -1,4 +1,8 @@
 import { Page, TestInfo } from '@playwright/test'
+import { spawnSync } from 'child_process'
+import fs from 'fs'
+import path from 'path'
+import type { ChatAgentePage } from '../pageobjects/chat-agente.page'
 import { Turno, Verificacion } from '../Casos de prueba/tipos'
 
 // Reglas fijas (sin IA) que revisan cada respuesta del agente, y utilidades
@@ -61,13 +65,76 @@ export function revisar(turno: Turno, texto: string, arbol: string): Verificacio
     return verificaciones
 }
 
-// JPG con calidad 60 (y no PNG): las capturas van dentro del Word y el PDF de
-// evidencia, y así cada una pesa una fracción sin perder legibilidad.
+// Captura de TODA la pantalla de Windows (como la tecla Impr Pant, 18 dic 2026): así la evidencia
+// muestra la barra del navegador con la dirección del portal y la barra de tareas con la fecha y la
+// hora. La toma PowerShell (.NET) en la pantalla donde está la ventana del navegador, que se trae al
+// frente antes. Mientras corren las pruebas no tape la ventana del navegador.
+// Se usa la captura de la página (Playwright) si no es Windows, si el navegador corre oculto, si
+// CAPTURA_PANTALLA=0 en .env.local o si la captura de Windows falla.
+// El script de PowerShell está en scripts/captura-pantalla.ps1. Se ejecuta codificado
+// (-EncodedCommand: sin problemas de comillas y sin depender de la directiva de ejecución de scripts)
+// y, si eso falla, con -File. Para probarlo: npm run captura:probar
+const SCRIPT_PANTALLA = path.join(typeof __dirname !== 'undefined' ? path.resolve(__dirname, '..', '..') : process.cwd(), 'scripts', 'captura-pantalla.ps1')
+export function ejecutarCapturaWindows(env: Record<string, string>): { ok: boolean, detalle: string } {
+    if (!fs.existsSync(SCRIPT_PANTALLA)) return { ok: false, detalle: `no está ${SCRIPT_PANTALLA}` }
+    const codificado = Buffer.from(fs.readFileSync(SCRIPT_PANTALLA, 'utf8').replace(/^\uFEFF/, ''), 'utf16le').toString('base64')
+    const formas = [['-EncodedCommand', codificado], ['-File', SCRIPT_PANTALLA]]
+    const errores: string[] = []
+    for (const forma of formas) {
+        fs.rmSync(env.CAPTURA_RUTA, { force: true })
+        const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...forma],
+            { env: { ...process.env, ...env }, timeout: 25_000, windowsHide: true, encoding: 'utf8' })
+        if (fs.existsSync(env.CAPTURA_RUTA) && fs.statSync(env.CAPTURA_RUTA).size > 0) return { ok: true, detalle: (r.stdout || '').trim() }
+        errores.push(`${forma[0]}: ${(r.stderr || r.error?.message || r.stdout || 'sin detalle').trim().replace(/#< CLIXML[\s\S]*$/, '').replace(/\s+/g, ' ').slice(0, 300)}`)
+    }
+    return { ok: false, detalle: errores.join(' | ') }
+}
+const PANTALLA_COMPLETA = process.platform === 'win32' && process.env.CAPTURA_PANTALLA !== '0'
+let avisoPantalla = false
+async function capturaDePantalla(page: Page, ruta: string): Promise<boolean> {
+    if (!PANTALLA_COMPLETA) return false
+    try {
+        const oculto = await page.evaluate(() => navigator.webdriver && !window.outerWidth).catch(() => false)
+        if (oculto) return false
+        await page.bringToFront().catch(() => {})
+        await page.waitForTimeout(300)
+        // Un punto dentro de la ventana del navegador, en píxeles reales, para elegir su monitor.
+        const p = await page.evaluate(() => ({ x: Math.round((window.screenX + 50) * devicePixelRatio), y: Math.round((window.screenY + 50) * devicePixelRatio) })).catch(() => ({ x: 0, y: 0 }))
+        const titulo = (await page.title().catch(() => '')).replace(/[*?\[\]`]/g, '').slice(0, 60)
+        const r = ejecutarCapturaWindows({ CAPTURA_RUTA: ruta, CAPTURA_X: String(p.x), CAPTURA_Y: String(p.y), CAPTURA_TITULO: titulo })
+        if (r.ok) return true
+        if (!avisoPantalla) { avisoPantalla = true; console.log(`  ⚠️  No se pudo capturar toda la pantalla de Windows; se usa la captura de la página. Detalle: ${r.detalle} · Pruebe: npm run captura:probar`) }
+    } catch (e) { if (!avisoPantalla) { avisoPantalla = true; console.log(`  ⚠️  Captura de pantalla de Windows: ${e}; se usa la captura de la página.`) } }
+    return false
+}
+
+// JPG (y no PNG): las capturas van dentro del Word y el PDF de evidencia, y así cada una pesa una
+// fracción sin perder legibilidad.
 export async function capturar(page: Page, testInfo: TestInfo, nombre: string): Promise<string> {
     const ruta = testInfo.outputPath(`${nombre}.jpg`)
-    await page.screenshot({ path: ruta, type: 'jpeg', quality: 60 }).catch(() => {})
+    if (!(await capturaDePantalla(page, ruta))) await page.screenshot({ path: ruta, type: 'jpeg', quality: 60 }).catch(() => {})
     await testInfo.attach(`captura:${nombre}`, { path: ruta, contentType: 'image/jpeg' }).catch(() => {})
     return nombre
+}
+
+// Evidencia de una respuesta: toda la pantalla de Windows (con la dirección y la hora) y, si la
+// respuesta no cabe, se desplaza el chat hacia abajo y se toman más capturas hasta que se ve completa.
+// Devuelve la primera captura y las siguientes («<nombre>-p2», «-p3»…). Al final deja el chat abajo.
+export async function capturarRespuesta(chat: ChatAgentePage, page: Page, testInfo: TestInfo, nombre: string): Promise<{ captura: string, capturasExtra: string[] }> {
+    const posiciones = await chat.posicionesRespuesta().catch(() => [] as number[])
+    if (posiciones.length <= 1) {
+        if (posiciones.length) { await chat.desplazamiento(posiciones[0]); await page.waitForTimeout(400) }
+        return { captura: await capturar(page, testInfo, nombre), capturasExtra: [] }
+    }
+    const nombres: string[] = []
+    for (const [i, pos] of posiciones.entries()) {
+        await chat.desplazamiento(pos)
+        await page.waitForTimeout(500)
+        nombres.push(await capturar(page, testInfo, i ? `${nombre}-p${i + 1}` : nombre))
+    }
+    const d = await chat.desplazamiento()
+    await chat.desplazamiento(d.total)
+    return { captura: nombres[0], capturasExtra: nombres.slice(1) }
 }
 
 export const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\x1b\[[0-9;]*m/g, '').split('\n')[0]

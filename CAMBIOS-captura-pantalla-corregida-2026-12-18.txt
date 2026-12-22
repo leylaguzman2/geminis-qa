@@ -1,6 +1,37 @@
 CAMBIOS · Fichas por agente, Corregir resultado → Jira y bugs · 18 dic 2026 · panel v2026-12-18f
 =================================================================================================
-Este zip incluye TODO lo de hoy (v2026-12-18a a 18p): aplique solo este.
+Este zip incluye TODO lo de hoy (v2026-12-18a a 18s): aplique solo este.
+
+00000000000. Corrección de la captura de toda la pantalla (18s)
+- En la 18r la captura de Windows fallaba y se usaba la de la página (sin barra del navegador ni hora).
+  El script de PowerShell ahora está en su propio archivo (scripts/captura-pantalla.ps1) y se ejecuta
+  con -File, sin pasarlo por la línea de comandos.
+- Nuevo comando para probarla sola: npm run captura:probar → deja «prueba-captura-pantalla.jpg» en el
+  Escritorio. Si falla, muestra el motivo.
+- Si en una prueba falla, la consola muestra el motivo completo.
+
+0000000000. Evidencias: toda la pantalla de Windows, como Impr Pant (18r)
+- Cada captura es de TODA la pantalla de Windows: se ve la barra del navegador con la dirección del
+  portal y la barra de tareas con la fecha y la hora, igual que con la tecla Impr Pant.
+- Antes de cada captura, la prueba trae al frente la ventana del navegador de la prueba.
+- Mientras corren las pruebas, no tape la ventana del navegador ni use la computadora para otra cosa:
+  la captura toma lo que se ve en la pantalla.
+- Si la captura de Windows falla (o en una computadora que no es Windows, o con el navegador oculto),
+  se usa la captura de la página, como antes, y la consola lo avisa una vez.
+- Para usar solo la captura de la página: CAPTURA_PANTALLA=0 en .env.local.
+- Incluye también lo de la v18q (respuestas largas en varias capturas), que se había quitado.
+
+000000000. Evidencias con la respuesta completa (18q)
+- Si la respuesta del agente no cabe en la pantalla, la prueba desplaza el chat hacia abajo y toma
+  más capturas hasta que se ve toda la respuesta: la primera empieza en el mensaje enviado y cada una
+  avanza el 80 % de la pantalla (se repite un poco para no perder líneas), hasta 8 por turno.
+- El Word/PDF de evidencia las pone en orden: «turno N · captura 1 de 3 · hora».
+- «Redactar bug» adjunta también esas capturas (Repetición 1, hasta 8) como EVIDENCIA.
+- Aplica a casos de prueba, smoke y conversación continua desde la próxima ejecución (las ejecuciones
+  anteriores quedan como estaban).
+- Archivos: test/pageobjects/chat-agente.page.ts, test/utils/reglas.ts, test/specs/casos-agentes.spec.ts,
+  test/specs/smoke-conversacion.spec.ts, test/utils/reporte-word-qa.ts, test/utils/analisis-conversacion.ts,
+  test/utils/reporte-casos.ts, test/Casos de prueba/tipos.ts, test/tipos.ts, scripts/lib/bugs-qa.mts.
 
 00000000. Documento sin el motivo de QA y texto de la opción «Sin ficha» (18p)
 - El documento de la corrección («<caso> · Revisión de QA») ya no lleva la fila «Motivo de QA»: el
@@ -119,5 +150,5 @@ Archivos
 Cómo aplicarlo
 1. Cierre el panel.
 2. Copie el contenido de este zip sobre C:\Users\Usuario\Desktop\geminys-qa y acepte reemplazar.
-3. npm run panel y recargue con Ctrl+F5. Arriba a la derecha debe decir v2026-12-18p.
+3. npm run panel y recargue con Ctrl+F5. Arriba a la derecha debe decir v2026-12-18s.
 No hace falta npm install. No se toca .env.local, resultados ni evidencias.
